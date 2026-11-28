@@ -35,7 +35,7 @@ class ForestChouChouLe {
         )
 
         // 屏蔽的任务名称关键词
-        private val BLOCKED_NAMES = setOf("开宝箱")
+        private val BLOCKED_NAMES = setOf("开宝箱", "礼盒", "故宫", "日历")
 
         // 游戏内达成类任务关键字（必须在游戏内杀怪/通关/付费，无法自动化）
         private val IN_GAME_ACHIEVEMENT_KEYWORDS = setOf(
@@ -200,7 +200,6 @@ class ForestChouChouLe {
      * 执行抽奖逻辑
      */
     private fun processLottery(s: Scene) {
-        syncDrawAssetAfterTaskAward(s)
         val enterResp = AntForestRpcCall.enterDrawActivityopengreen(s.id, s.code, SOURCE).toJson() ?: return
         if (!enterResp.check()) return
 

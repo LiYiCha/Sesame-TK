@@ -562,12 +562,14 @@ object LuckyStarRpcCall {
             // 对齐 幸运星.py signin：copyId 仅在有值时附加，缺失不阻断签到
             if (copyId.isNotEmpty()) put("copyId", copyId)
             // 对齐 py 注释「实测必传」：今日奖励的 actCode / sceneCode / prizeMark / signInDay，
-            // 缺任意一个都会返回 FAIL_BIZ_REWARD_MODE_NOT_SIGNIN_AND_RECEIVE
+            // 缺任意一个都会返回 FAIL_BIZ_REWARD_MODE_NOT_SIGNIN_AND_RECEIVE；保留原始 JSON 类型（如 signInDay 为整型）
             if (award != null) {
-                award.optString("actCode").takeIf { it.isNotEmpty() }?.let { put("actCode", it) }
-                award.optString("sceneCode").takeIf { it.isNotEmpty() }?.let { put("sceneCode", it) }
-                award.optString("prizeMark").takeIf { it.isNotEmpty() }?.let { put("prizeMark", it) }
-                award.optString("signInDay").takeIf { it.isNotEmpty() }?.let { put("signInDay", it) }
+                for (key in arrayOf("actCode", "sceneCode", "prizeMark", "signInDay")) {
+                    val v = award.opt(key)
+                    if (v != null && v != JSONObject.NULL && v.toString().isNotEmpty()) {
+                        put(key, v)
+                    }
+                }
             }
         }
         val headers = mapOf("asac" to ASAC_SIGNIN)
@@ -581,16 +583,28 @@ object LuckyStarRpcCall {
             listOf(Pair(API_RECORD_SIGNIN, "1.1"), Pair(API_SIGNIN, "1.0"))
         }
 
+        var primaryResult: ElemeMtopUtil.MtopResult? = null
         var lastResult = ElemeMtopUtil.MtopResult(isSuccess = false, isNotLogin = false, errorMsg = "未执行")
-        for ((api, ver) in order) {
-            lastResult = ElemeMtopUtil.execute(api, data.toString(), cookie, method = "GET", version = ver, extraHeaders = headers)
-            if (lastResult.isSuccess) {
-                break
+        for ((idx, pair) in order.withIndex()) {
+            val (api, ver) = pair
+            val res = ElemeMtopUtil.execute(api, data.toString(), cookie, method = "GET", version = ver, extraHeaders = headers)
+            if (idx == 0) {
+                primaryResult = res
             }
-            val err = "${lastResult.errorCode} ${lastResult.errorMsg}"
+            lastResult = res
+            if (res.isSuccess) {
+                return res
+            }
+            val err = "${res.errorCode} ${res.errorMsg}"
             if (err.contains("已签到") || err.contains("REPEAT") || err.contains("ALREADY")) {
-                break
+                return res
             }
+        }
+        // 若兜底接口仅因模式不匹配/下线失败，返回主接口的真实失败结果，避免掩盖真实原因
+        val lastErr = "${lastResult.errorCode} ${lastResult.errorMsg}"
+        val isFallbackModeMismatch = lastErr.contains("REWARD_MODE_NOT_SIGNIN_AND_RECEIVE") || lastErr.contains("NOT_FOUNDED")
+        if (primaryResult != null && !primaryResult.isSuccess && isFallbackModeMismatch) {
+            return primaryResult
         }
         return lastResult
     }

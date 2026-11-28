@@ -13,12 +13,15 @@ import java.util.Objects;
 
 import fansirsqi.xposed.sesame.data.General;
 import fansirsqi.xposed.sesame.hook.ExtendHandle;
+import fansirsqi.xposed.sesame.hook.config.ConfigApplyManager;
 import fansirsqi.xposed.sesame.hook.lifecycle.LifecycleManager;
 import fansirsqi.xposed.sesame.hook.rpc.debug.DebugRpc;
 import fansirsqi.xposed.sesame.hook.scheduler.AlarmScheduler;
 import fansirsqi.xposed.sesame.task.otherTask2.SeckillScheduler;
+import fansirsqi.xposed.sesame.util.Files;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.StringUtil;
+import fansirsqi.xposed.sesame.util.XpFrameworkDetector;
 import fansirsqi.xposed.sesame.util.maps.UserMap;
 
 /**
@@ -69,6 +72,14 @@ public class SesameReceiver extends BroadcastReceiver {
                         callback.onInitHandler(true, "broadcast_restart");
                     }
                     break;
+                case "com.eg.android.AlipayGphone.sesame.configApply":
+                    // 配置热更新：原地更新配置并记录待运行模块，不启动任务
+                    ConfigApplyManager.onConfigApply(intent);
+                    break;
+                case "com.eg.android.AlipayGphone.sesame.runChangedModules":
+                    // 运行变更：仅启动待运行的模块
+                    ConfigApplyManager.onRunChangedModules(intent);
+                    break;
                 case "com.eg.android.AlipayGphone.sesame.execute":
                     if (callback != null) {
                         callback.onInitHandler(false, "broadcast_execute");
@@ -84,10 +95,14 @@ public class SesameReceiver extends BroadcastReceiver {
                         Intent reply = new Intent(General.ACTION_STATUS_REPLY);
                         try {
                             reply.setPackage(General.MODULE_PACKAGE_NAME);
-                            String env = fansirsqi.xposed.sesame.util.XpFrameworkDetector.getEnvironmentSummary();
-                            reply.putExtra("framework", fansirsqi.xposed.sesame.util.XpFrameworkDetector.getFrameworkSummary());
+                            String env = XpFrameworkDetector.getEnvironmentSummary();
+                            reply.putExtra("framework", XpFrameworkDetector.getFrameworkSummary());
                             reply.putExtra("xp_env", env);
-                            fansirsqi.xposed.sesame.util.Files.saveXpEnv(env);
+                            String npatchMode = XpFrameworkDetector.detectNPatchMode(context);
+                            reply.putExtra("npatch_mode", npatchMode);
+                            // 写入 DataStore，供 UI 进程冷启动读取
+                            XpFrameworkDetector.saveNPatchMode(npatchMode);
+                            Files.saveXpEnv(env);
                         } catch (Throwable ignored) {}
                         context.sendBroadcast(reply);
                     } catch (Throwable th) {
@@ -204,6 +219,8 @@ public class SesameReceiver extends BroadcastReceiver {
     private static IntentFilter getIntentFilter() {
         IntentFilter intentFilter = new IntentFilter();
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.restart"); // 重启支付宝服务的动作
+        intentFilter.addAction("com.eg.android.AlipayGphone.sesame.configApply"); // 配置热更新
+        intentFilter.addAction("com.eg.android.AlipayGphone.sesame.runChangedModules"); // 运行变更模块
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.execute"); // 执行特定命令的动作
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.reLogin"); // 重新登录支付宝的动作
         intentFilter.addAction(General.ACTION_STATUS_QUERY); // 查询支付宝状态的动作

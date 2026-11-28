@@ -259,6 +259,24 @@ class FlashSaleModule : BaseFlashSaleTask() {
     }
 
     /**
+     * 停止任务：除基类取消协程外，还必须取消 TASK_EXECUTOR 中所有已提交的兑换子任务，
+     * 否则模块被关闭后，等待整点的子任务仍会在目标时间继续执行兑换。
+     */
+    override fun stopTask() {
+        super.stopTask()
+        synchronized(subTaskFutures) {
+            subTaskFutures.values.forEach { future ->
+                try {
+                    future.cancel(true)
+                } catch (e: Exception) {
+                    Log.printStackTrace("FlashSaleModule stopTask err", e)
+                }
+            }
+            subTaskFutures.clear()
+        }
+    }
+
+    /**
      * 提交子任务：Future 查重防重复提交，运行结束自动移除记录
      */
     private fun submitSubTask(name: String, task: BaseFlashSaleTask) {

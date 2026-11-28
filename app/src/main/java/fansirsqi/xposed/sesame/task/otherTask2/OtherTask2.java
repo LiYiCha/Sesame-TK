@@ -48,6 +48,7 @@ public class OtherTask2 extends ModelTask {
     private final StringModelField startTime = new StringModelField("startTime", "开始执行时间(关闭:-1)", "0700");
     private BooleanModelField memberTaskNew = new BooleanModelField("memberTaskNew", "会员任务", false);
     private BooleanModelField privilegeTask = new BooleanModelField("privilegeTask", "青春特权", true);
+    public static final BooleanModelField privilegeYouth100 = new BooleanModelField("privilegeYouth100", "青春特权|青春100月权益", false);
     private static final BooleanModelField gameCenterGold = new BooleanModelField("gameCenterGold", "游戏中心金币任务", false);
     private BooleanModelField monthTRA = new BooleanModelField("monthTRA", "月月赚转账红包", false);
     // 需被 Scholarship.handle() 读取开关状态，故为 public（与 scholarshipExchange 一致）
@@ -93,6 +94,7 @@ public class OtherTask2 extends ModelTask {
         modelFields.addField(startTime);
         modelFields.addField(memberTaskNew);
         modelFields.addField(privilegeTask );
+        modelFields.addField(privilegeYouth100);
         modelFields.addField(gameCenterGold);
         modelFields.addField(gameCenterGoldCashExchange);
         modelFields.addField(monthTRA);//月月赚
@@ -167,6 +169,8 @@ public class OtherTask2 extends ModelTask {
                             if (!Status.hasFlagToday(CompletedKeyEnum.taskPointPrize.name())) {
                                 PrivilegeTask.Companion.taskPointPrize();
                             }
+                        } else if (privilegeYouth100.getValue()) {
+                            PrivilegeTask.Companion.executeYouth100Only();
                         }
                     }),
                         new TaskWrapper("包裹游历",()->{

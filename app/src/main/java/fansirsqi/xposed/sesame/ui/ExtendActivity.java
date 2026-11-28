@@ -43,7 +43,7 @@ public class ExtendActivity extends BaseActivity {
         Button btnQueryAreaTrees = findViewById(R.id.query_area_trees);
         Button btnGetUnlockTreeItems = findViewById(R.id.get_unlock_treeItems);
         // 设置Activity标题
-        setBaseTitle(getString(R.string.extended_func));
+        setBaseTitle(getString(R.string.advanced_tools));
         // 为每个按钮设置点击事件
         btnGetTreeItems.setOnClickListener(new TreeItemsOnClickListener());
         btnGetNewTreeItems.setOnClickListener(new NewTreeItemsOnClickListener());
@@ -69,10 +69,12 @@ public class ExtendActivity extends BaseActivity {
         Button restartModule = findViewById(R.id.restart_module);
         restartModule.setOnClickListener(new RestartModule());
 
-        // 任务黑名单可视化管理
+        // 规则与黑名单管理
         Button btnManageBlacklist = findViewById(R.id.manage_task_blacklist);
         if (btnManageBlacklist != null) {
-            btnManageBlacklist.setOnClickListener(v -> fansirsqi.xposed.sesame.ui.widget.TaskBlacklistDialog.show(ExtendActivity.this));
+            btnManageBlacklist.setOnClickListener(v ->
+                    startActivity(new Intent(ExtendActivity.this,
+                            fansirsqi.xposed.sesame.ui.blacklist.TaskBlacklistActivity.class)));
         }
     }
     /**

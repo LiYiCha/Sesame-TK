@@ -131,7 +131,7 @@
                 android:id="@+id/manage_task_blacklist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="🚫 任务黑名单可视化管理"
+                android:text="规则与黑名单管理"
                 android:layout_marginBottom="16dp"
                 style="@style/Widget.App.Button.Main" />
         </LinearLayout>

@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,23 +98,43 @@ fun RequestListScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                         // 操作按钮组
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             IconButton(onClick = { callbacks.onSend(item.id) }, modifier = Modifier.size(32.dp)) {
-                                Icon(painterResource(R.drawable.ic_post), "发送", modifier = Modifier.size(18.dp), tint = Color.Unspecified)
+                                Icon(
+                                    painterResource(R.drawable.ic_post),
+                                    "发送",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                             IconButton(onClick = { callbacks.onDuplicate(item.id) }, modifier = Modifier.size(32.dp)) {
-                                Icon(painterResource(R.drawable.ic_copy), "复制", modifier = Modifier.size(18.dp), tint = Color.Unspecified)
+                                Icon(
+                                    painterResource(R.drawable.ic_copy),
+                                    "复制",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             IconButton(onClick = { callbacks.onDelete(item.id) }, modifier = Modifier.size(32.dp)) {
-                                Icon(painterResource(R.drawable.ic_delete), "删除", modifier = Modifier.size(18.dp), tint = Color.Unspecified)
+                                Icon(
+                                    painterResource(R.drawable.ic_delete),
+                                    "删除",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
                             }
                             IconButton(onClick = { callbacks.onEdit(item.id); vm.showEditDialog(item) }, modifier = Modifier.size(32.dp)) {
-                                Icon(painterResource(R.drawable.ic_edit), "编辑", modifier = Modifier.size(18.dp), tint = Color.Unspecified)
+                                Icon(
+                                    painterResource(R.drawable.ic_edit),
+                                    "编辑",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                             IconButton(onClick = { vm.toggleExpand(item.id) }, modifier = Modifier.size(32.dp)) {
                                 Icon(
                                     painterResource(if (item.expanded) R.drawable.ic_collapse else R.drawable.ic_expand),
                                     if (item.expanded) "收起" else "展开",
                                     modifier = Modifier.size(18.dp),
-                                    tint = Color.Unspecified
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

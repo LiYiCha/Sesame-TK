@@ -54,6 +54,13 @@ object DataStore {
     fun isLoaded(): Boolean = hasLoadedFromDisk
 
     /**
+     * 强制从磁盘重新加载最新数据（用于跨进程广播通知后立即同步）
+     */
+    fun reload() {
+        loadFromDisk(force = true)
+    }
+
+    /**
      * 初始化 DataStore
      * @param dir 存储目录
      */
@@ -168,17 +175,17 @@ object DataStore {
         }
     }
 
-    private fun loadFromDisk() {
+    private fun loadFromDisk(force: Boolean = false) {
         if (!::storageFile.isInitialized || !storageFile.exists()) return
 
         // 检查文件修改时间，防止重复加载
         val currentModTime = storageFile.lastModified()
-        if (currentModTime <= lastLoadedTime.get()) {
+        if (!force && currentModTime <= lastLoadedTime.get()) {
             return
         }
 
         // 如果文件修改时间非常接近我们最后一次写入的时间（< 500ms），说明是我们自己写的，忽略
-        if (abs(currentModTime - lastWriteTime.get()) < 500) {
+        if (!force && abs(currentModTime - lastWriteTime.get()) < 500) {
             lastLoadedTime.set(currentModTime)
             return
         }

@@ -46,6 +46,7 @@ import fansirsqi.xposed.sesame.util.Files
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.PermissionUtil
 import fansirsqi.xposed.sesame.util.ToastUtil
+import fansirsqi.xposed.sesame.util.XpFrameworkDetector
 import fansirsqi.xposed.sesame.util.maps.UserMap
 import fansirsqi.xposed.sesame.util.AppUpdaterManager
 import kotlinx.coroutines.launch
@@ -153,6 +154,10 @@ class MainActivity : BaseActivity() {
                             }
                             if (!fw.isNullOrBlank()) {
                                 ViewAppInfo.xpFrameworkVersion = fw
+                            }
+                            intent.getStringExtra("npatch_mode")?.let {
+                                ViewAppInfo.npatchMode = it
+                                XpFrameworkDetector.saveNPatchMode(it)
                             }
                             val currentUser = deviceInfoState.value["当前账号"] ?: "未登录"
                             deviceInfoState.value = DeviceInfoUtil.showInfo(verifyId, currentUser)
@@ -313,7 +318,7 @@ class MainActivity : BaseActivity() {
             menu.add(0, 1, 1, R.string.view_error_log_file)    // 异常日志
             menu.add(0, 2, 2, R.string.view_runtim_log_file)  // 运行日志
             menu.add(0, 3, 3, R.string.view_capture)             // 抓包记录 (rpc)
-            menu.add(0, 4, 4, R.string.extend)         // 扩展功能
+            menu.add(0, 4, 4, R.string.advanced_tools) // 高级工具
             menu.add(0, 5, 5, R.string.settings)               // 设置
             menu.add(0, 6, 6, R.string.test_post)              // 模拟请求(RpcDebugActivity)
             menu.add(0, 7, 7, R.string.capture_settings)       // 抓包设置
@@ -338,7 +343,7 @@ class MainActivity : BaseActivity() {
             2 -> openLogViewer(Files.getRuntimeLogFile().absolutePath)
             // 抓包日志
             3 -> openLogViewer(Files.getCaptureLogFile().absolutePath)
-            // 扩展功能
+            // 高级工具
             4 -> startActivity(Intent(this, ExtendActivity::class.java))
             //设置
             5 -> selectSettingUid()

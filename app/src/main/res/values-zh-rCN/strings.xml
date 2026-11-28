@@ -85,7 +85,7 @@
     <string name="test_post">模拟请求</string>
     <string name="capture_settings">抓包设置</string>
     <string name="settings">设  置</string>
-    <string name="extend">扩展功能</string>
+    <string name="advanced_tools">高级工具</string>
     <string name="limit_collect">限制收取</string>
     <string name="limit_count_per_minute">限制每分钟收取个数</string>
     <string name="energy_rain">能量雨</string>
@@ -198,7 +198,6 @@
     <string name="search_for_unlocked_regions">查询未解锁地区</string>
     <string name="search_for_new_items_on_saplings">查询树苗上新</string>
     <string name="query_the_remaining_amount_of_saplings">查询树苗余量</string>
-    <string name="extended_func">扩展功能</string>
     <string name="the_image_of_main">Main image</string>
     <string name="the_image_of_unactivated">The image of unactivated</string>
     <string name="debug_tips">请在debug日志查看结果！</string>

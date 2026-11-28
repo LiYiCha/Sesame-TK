@@ -2305,13 +2305,18 @@ class AntMember : ModelTask() {
                     delay(6000 + (Math.random() * 1000).toLong())
                     val finishRes = AntMemberRpcCall.Zmxy.Alchemy.pushActivity(recordId)
                     val finishJo = JSONObject(finishRes)
-                    if (ResChecker.checkRes(TAG, finishJo)) {
+                    if (finishJo.optBoolean("success") || finishJo.optBoolean("isSuccess")) {
                         delay(1500)
                         if (useStaminaFromBag()) {
                             return@run true
                         }
                     } else {
+                        val errCode = finishJo.optString("resultCode", finishJo.optString("errorCode", ""))
+                        val errMsg = finishJo.optString("resultView", finishJo.optString("errorMsg", ""))
                         Log.error(TAG, "芝麻炼金⚗️获取体力任务失败: $title - $finishRes")
+                        if (errCode == "ILLEGAL_ARGUMENT" || errMsg.contains("promiseActivityExtCheck")) {
+                            autoAddToBlacklist(title.ifEmpty { templateId }, title, errCode, errMsg)
+                        }
                     }
                 }
             }
@@ -2491,15 +2496,18 @@ class AntMember : ModelTask() {
                     val staminaStatus = data.optString("staminaStatus", "")
                     val staminaCurrent = data.optInt("staminaCurrent", 0)
                     val hasBottleQuota = data.optBoolean("hasBottleQuota", true)
+                    var staminaRecoveryExhausted = false
                     if (staminaStatus == "EXHAUSTED" || staminaCurrent == 0) {
                         val ok = ensureStamina(hasBottleQuota)
                         if (!ok) {
-                            Log.other("芝麻炼金⚗️体力已耗尽且无法恢复，结束本次炼金")
-                            return@run
+                            staminaRecoveryExhausted = true
+                            Log.other("芝麻炼金⚗️体力已耗尽且药水补充失败，继续尝试炼金")
                         }
                     } else if (staminaCurrent <= 70) {
                         // 开局体力不足70，尝试使用药水拉满爆棚
-                        ensureStamina(hasBottleQuota)
+                        if (!ensureStamina(hasBottleQuota)) {
+                            staminaRecoveryExhausted = true
+                        }
                     }
                     var zmlBalance = data.optInt("zmlBalance", 0) // 当前芝麻粒
                     val cost = data.optInt("alchemyCostZml", 5) // 单次消耗
@@ -2520,7 +2528,7 @@ class AntMember : ModelTask() {
                         attemptCount++
 
                         // 每5轮查一次体力，低于等于70就补充药水保持爆棚
-                        if (attemptCount % 5 == 0) {
+                        if (!staminaRecoveryExhausted && attemptCount % 5 == 0) {
                             try {
                                 val checkJo = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome())
                                 val checkData = checkJo.optJSONObject("data")
@@ -2528,9 +2536,11 @@ class AntMember : ModelTask() {
                                     val curStamina = checkData.optInt("staminaCurrent", 0)
                                     val status = checkData.optString("staminaStatus", "")
                                     if (curStamina <= 70 || status == "EXHAUSTED") {
-                                        if (!ensureStamina(true) && (status == "EXHAUSTED" || curStamina == 0)) {
-                                            Log.other("芝麻炼金⚗️体力已耗尽且无法恢复，退出炼金")
-                                            break
+                                        if (!ensureStamina(true)) {
+                                            staminaRecoveryExhausted = true
+                                            if (status == "EXHAUSTED" || curStamina == 0) {
+                                                Log.other("芝麻炼金⚗️体力已耗尽且药水补充失败，继续尝试炼金")
+                                            }
                                         }
                                     }
                                 }

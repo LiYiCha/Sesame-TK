@@ -3,11 +3,17 @@ package fansirsqi.xposed.sesame.ui;
 import static fansirsqi.xposed.sesame.data.UIConfig.UI_OPTION_WEB;
 
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.SubMenu;
 import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
@@ -19,6 +25,7 @@ import androidx.viewpager2.widget.ViewPager2;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +34,9 @@ import fansirsqi.xposed.sesame.data.Config;
 import fansirsqi.xposed.sesame.data.UIConfig;
 import fansirsqi.xposed.sesame.data.ViewAppInfo;
 import fansirsqi.xposed.sesame.entity.AlipayUser;
+import fansirsqi.xposed.sesame.hook.config.ConfigApplyManager;
+import fansirsqi.xposed.sesame.model.BaseModel;
+import fansirsqi.xposed.sesame.model.CustomSettings;
 import fansirsqi.xposed.sesame.model.Model;
 import fansirsqi.xposed.sesame.model.ModelConfig;
 import fansirsqi.xposed.sesame.model.SelectModelFieldFunc;
@@ -35,6 +45,7 @@ import fansirsqi.xposed.sesame.ui.widget.ContentPagerAdapter;
 import fansirsqi.xposed.sesame.ui.widget.ListDialog;
 import fansirsqi.xposed.sesame.ui.widget.TabAdapter;
 import fansirsqi.xposed.sesame.util.Files;
+import fansirsqi.xposed.sesame.util.JsonUtil;
 import fansirsqi.xposed.sesame.util.LanguageUtil;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.maps.BeachMap;
@@ -55,6 +66,7 @@ public class SettingActivity extends BaseActivity {
     private ActivityResultLauncher<Intent> importLauncher;
     private String userId; // 用户 ID
     private String userName; // 用户名
+    private BroadcastReceiver runAckReceiver;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,6 +79,7 @@ public class SettingActivity extends BaseActivity {
             this.userId = intent.getStringExtra("userId");
             this.userName = intent.getStringExtra("userName");
         }
+        registerRunAckReceiver();
 
         // 初始化各种配置数据
         Model.initAllModel();
@@ -164,6 +177,20 @@ public class SettingActivity extends BaseActivity {
         }
     }
 
+    /** 菜单：自动运行开关 */
+    private static final int MENU_AUTO_RUN = 9;
+    /** 菜单：运行模块-全部运行 */
+    private static final int MENU_RUN_ALL = 100;
+    /** 菜单：运行模块-单项起始 id */
+    private static final int MENU_RUN_ITEM_BASE = 101;
+    /** 菜单：每日单次运行设置 */
+    private static final int MENU_SINGLE_RUN = 10;
+    /** 菜单：选择一个模块立即运行一次 */
+    private static final int MENU_RUN_ONCE = 11;
+
+    /** 当前菜单中「运行模块」子项对应的模型，下标与子项 id 对应 */
+    private final List<Model> pendingRunModels = new ArrayList<>();
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         // 创建菜单选项
@@ -174,6 +201,26 @@ public class SettingActivity extends BaseActivity {
         menu.add(0, 5, 5, "切换WEBUI");
         menu.add(0, 6, 6, "保存");
         menu.add(0, 7, 7, "复制ID");
+        // 自动运行：勾选=保存后自动全量重跑（原逻辑）
+        boolean autoRun = !Boolean.TRUE.equals(BaseModel.getSaveHotApplyOnly().getValue());
+        MenuItem autoRunItem = menu.add(0, MENU_AUTO_RUN, 8, "自动运行");
+        autoRunItem.setCheckable(true);
+        autoRunItem.setChecked(autoRun);
+        menu.add(0, MENU_SINGLE_RUN, 10, "每日单次运行");
+        menu.add(0, MENU_RUN_ONCE, 11, "单次运行");
+        pendingRunModels.clear();
+        if (!autoRun) {
+            // 运行模块：直接点选要运行的改动模块
+            List<Model> models = PendingRunStore.getPendingTaskModels(this, this.userId);
+            if (!models.isEmpty()) {
+                pendingRunModels.addAll(models);
+                SubMenu runMenu = menu.addSubMenu(0, 8, 9, "运行模块");
+                runMenu.add(0, MENU_RUN_ALL, 0, "全部运行");
+                for (int i = 0; i < models.size(); i++) {
+                    runMenu.add(0, MENU_RUN_ITEM_BASE + i, i + 1, models.get(i).getName());
+                }
+            }
+        }
         return super.onCreateOptionsMenu(menu);
     }
 
@@ -242,19 +289,65 @@ public class SettingActivity extends BaseActivity {
                 cm.setPrimaryClip(clipData);
                 ToastUtil.showToastWithDelay(this, "复制成功！", 100);
                 break;
+            case 8:
+                // 子菜单容器，无直接点击行为
+                break;
+            case MENU_AUTO_RUN:
+                toggleAutoRun();
+                break;
+            case MENU_SINGLE_RUN:
+                CustomSettings.showSingleRunMenu(this, this::invalidateOptionsMenu);
+                break;
+            case MENU_RUN_ONCE:
+                RunModuleMenu.show(this, userId, this::save);
+                break;
+            default:
+                if (item.getItemId() == MENU_RUN_ALL) {
+                    runPendingModules(null);
+                } else if (item.getItemId() >= MENU_RUN_ITEM_BASE
+                        && item.getItemId() < MENU_RUN_ITEM_BASE + pendingRunModels.size()) {
+                    runPendingModules(Collections.singletonList(
+                            pendingRunModels.get(item.getItemId() - MENU_RUN_ITEM_BASE)));
+                }
+                break;
         }
         return super.onOptionsItemSelected(item);
     }
 
     private void save() {
         try {
-            if (Config.isModify(this.userId) && Config.save(this.userId, false)) {
-                ToastUtil.showToastWithDelay(this, "保存成功！", 100);
-                if (!StringUtil.isEmpty(this.userId)) {
-                    Intent intent = new Intent("com.eg.android.AlipayGphone.sesame.restart");
-                    intent.putExtra("userId", this.userId);
-                    sendBroadcast(intent);
+            if (Config.isModify(this.userId)) {
+                boolean hotApply = Boolean.TRUE.equals(BaseModel.getSaveHotApplyOnly().getValue());
+                // 差异必须在 Config.save 之前生成，否则磁盘内容已被当前内存覆盖
+                Map<String, List<String>> changed = hotApply ? Config.diffWithSavedConfig(this.userId) : null;
+                String changedJson = hotApply ? JsonUtil.formatJson(changed, false) : null;
+                if (Config.save(this.userId, false)) {
+                    ToastUtil.showToastWithDelay(this, "保存成功！", 100);
+                    if (!StringUtil.isEmpty(this.userId)) {
+                        if (hotApply) {
+                            // 记录本次改动且启用的任务模块，供「运行模块」选择
+                            PendingRunStore.recordChangedModels(this, this.userId, changed);
+                        } else {
+                            // 全量重启会重跑所有任务，之前的待运行集合不再有意义
+                            PendingRunStore.clear(this, this.userId);
+                        }
+                        Intent intent;
+                        if (hotApply) {
+                            intent = new Intent("com.eg.android.AlipayGphone.sesame.configApply");
+                            intent.putExtra("version", Config.nextApplyVersion());
+                            intent.putExtra("changedJson", changedJson);
+                        } else {
+                            intent = new Intent("com.eg.android.AlipayGphone.sesame.restart");
+                        }
+                        intent.putExtra("userId", this.userId);
+                        sendBroadcast(intent);
+                        if (hotApply) {
+                            ToastUtil.showToastWithDelay(this, "已保存（未运行）", 100);
+                        }
+                    }
                 }
+                // 保存后同步菜单（热更新开关可能刚刚切换）
+                invalidateOptionsMenu();
             }
             if (!StringUtil.isEmpty(this.userId)) {
                 UserMap.save(this.userId);
@@ -263,5 +356,91 @@ public class SettingActivity extends BaseActivity {
         } catch (Throwable th) {
             Log.printStackTrace(th);
         }
+    }
+
+    /**
+     * 切换「自动运行」：开启=保存后自动全量重跑；关闭=保存后仅更新配置，需手动运行模块
+     */
+    private void toggleAutoRun() {
+        boolean hotOnly = !Boolean.TRUE.equals(BaseModel.getSaveHotApplyOnly().getValue());
+        BaseModel.getSaveHotApplyOnly().setValue(hotOnly);
+        invalidateOptionsMenu();
+        ToastUtil.showToastWithDelay(this, hotOnly
+                ? "已关闭：保存后仅保存配置"
+                : "已开启：保存后自动运行", 100);
+    }
+
+    /**
+     * 运行待运行模块：selected 为 null 时运行全部，否则只运行选中的模块
+     */
+    private void runPendingModules(List<Model> selected) {
+        List<Model> targets = selected != null ? selected : pendingRunModels;
+        if (StringUtil.isEmpty(this.userId) || targets.isEmpty()) {
+            ToastUtil.showToastWithDelay(this, "无待运行模块", 100);
+            return;
+        }
+        try {
+            List<String> codes = new ArrayList<>();
+            for (Model model : targets) {
+                codes.add(model.getClass().getSimpleName());
+            }
+            Intent intent = new Intent("com.eg.android.AlipayGphone.sesame.runChangedModules");
+            intent.putExtra("userId", this.userId);
+            intent.putExtra("version", Config.peekApplyVersion());
+            intent.putExtra("models", TextUtils.join(",", codes));
+            sendBroadcast(intent);
+        } catch (Throwable th) {
+            Log.printStackTrace(th);
+        }
+    }
+
+    /**
+     * 监听 hook 进程的启动确认，确认后才从待运行列表移除
+     */
+    private void registerRunAckReceiver() {
+        runAckReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!ConfigApplyManager.ACTION_RUN_CHANGED_ACK.equals(intent.getAction())) {
+                    return;
+                }
+                String ackUser = intent.getStringExtra("userId");
+                if (!StringUtil.isEmpty(userId) && !userId.equals(ackUser)) {
+                    return;
+                }
+                List<String> codes = new ArrayList<>();
+                String raw = intent.getStringExtra("models");
+                if (!StringUtil.isEmpty(raw)) {
+                    for (String item : raw.split(",")) {
+                        String code = item.trim();
+                        if (!code.isEmpty()) {
+                            codes.add(code);
+                        }
+                    }
+                }
+                if (!codes.isEmpty()) {
+                    PendingRunStore.remove(SettingActivity.this, userId, codes);
+                    invalidateOptionsMenu();
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter(ConfigApplyManager.ACTION_RUN_CHANGED_ACK);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(runAckReceiver, filter, Context.RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(runAckReceiver, filter);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (runAckReceiver != null) {
+            try {
+                unregisterReceiver(runAckReceiver);
+            } catch (Throwable ignored) {
+            }
+            runAckReceiver = null;
+        }
+        super.onDestroy();
     }
 }

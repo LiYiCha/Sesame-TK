@@ -1,12 +1,19 @@
 package fansirsqi.xposed.sesame.data;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import fansirsqi.xposed.sesame.entity.UserEntity;
 import fansirsqi.xposed.sesame.model.ModelConfig;
@@ -34,6 +41,87 @@ public class Config {
     private volatile boolean init = false;
     // 存储模型字段的映射
     private final Map<String, ModelFields> modelFieldsMap = new ConcurrentHashMap<>();
+
+    // 配置热更新版本号：由设置页保存时生成，保证单调递增
+    private static final AtomicLong APPLY_VERSION = new AtomicLong(0L);
+
+    /**
+     * 生成下一次配置热更新版本号（时间戳基准，同毫秒内自增保证唯一且递增）
+     */
+    public static long nextApplyVersion() {
+        long now = System.currentTimeMillis();
+        while (true) {
+            long last = APPLY_VERSION.get();
+            long next = Math.max(now, last + 1);
+            if (APPLY_VERSION.compareAndSet(last, next)) {
+                return next;
+            }
+        }
+    }
+
+    /**
+     * 获取本进程最近一次生成的配置热更新版本号（未生成过则为 0）
+     */
+    public static long peekApplyVersion() {
+        return APPLY_VERSION.get();
+    }
+
+    /**
+     * 对比“磁盘上已保存的配置”与“当前内存中的配置”，得出发生变动的字段。
+     * 必须在 Config.save 之前调用，否则磁盘内容已被当前内存覆盖，结果为空。
+     * 比较的是序列化后的 value 节点，包含隐藏字段，保证与持久化格式完全一致。
+     *
+     * @param userId 用户 ID
+     * @return modelCode -> 发生变动的字段 code 列表（无变动返回空 Map）
+     */
+    public static Map<String, List<String>> diffWithSavedConfig(String userId) {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        try {
+            File configFile = StringUtil.isEmpty(userId)
+                    ? Files.getDefaultConfigV2File()
+                    : Files.getConfigV2File(userId);
+            if (configFile == null || !configFile.exists() || configFile.length() == 0) {
+                return result;
+            }
+            JsonNode newRoot = JsonUtil.toNode(JsonUtil.formatJson(INSTANCE));
+            JsonNode oldRoot = JsonUtil.toNode(Files.readFromFile(configFile));
+            JsonNode newModels = newRoot == null ? null : newRoot.get("modelFieldsMap");
+            JsonNode oldModels = oldRoot == null ? null : oldRoot.get("modelFieldsMap");
+            if (newModels == null) {
+                return result;
+            }
+            Iterator<Map.Entry<String, JsonNode>> modelIterator = newModels.fields();
+            while (modelIterator.hasNext()) {
+                Map.Entry<String, JsonNode> modelEntry = modelIterator.next();
+                JsonNode newModel = modelEntry.getValue();
+                JsonNode oldModel = oldModels == null ? null : oldModels.get(modelEntry.getKey());
+                if (newModel == null) {
+                    continue;
+                }
+                List<String> changedFields = new ArrayList<>();
+                Iterator<Map.Entry<String, JsonNode>> fieldIterator = newModel.fields();
+                while (fieldIterator.hasNext()) {
+                    Map.Entry<String, JsonNode> fieldEntry = fieldIterator.next();
+                    JsonNode oldField = oldModel == null ? null : oldModel.get(fieldEntry.getKey());
+                    JsonNode oldValue = oldField == null ? null : oldField.get("value");
+                    JsonNode newValue = fieldEntry.getValue() == null ? null : fieldEntry.getValue().get("value");
+                    if (!Objects.equals(normalizeValueNode(oldValue), normalizeValueNode(newValue))) {
+                        changedFields.add(fieldEntry.getKey());
+                    }
+                }
+                if (!changedFields.isEmpty()) {
+                    result.put(modelEntry.getKey(), changedFields);
+                }
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, t);
+        }
+        return result;
+    }
+
+    private static JsonNode normalizeValueNode(JsonNode node) {
+        return node == null || node.isNull() ? null : node;
+    }
 
     /**
      * 设置新的模型字段配置

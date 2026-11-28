@@ -292,6 +292,13 @@
                         <van-field v-model="person_list.keys" placeholder="搜索..." />
                     </div>
                 </div>
+                <!-- 兑换类商品列表：手动刷新（跨进程向支付宝拉取最新商品） -->
+                <div class="flex-space-between" style="padding: 0 16px 8px;" v-if="isExchangeField(person_list.code)">
+                    <div class="link" :style="{opacity: person_list.refreshing ? 0.5 : 1}" @click="refreshExchangeList">
+                        {{ person_list.refreshing ? '拉取中...' : '刷新' }}
+                    </div>
+                    <div class="link" style="opacity:0.5;font-size:12px;">需支付宝后台运行</div>
+                </div>
 
                 <div class="dialog-list">
                     <div class="dialog-list-container">
@@ -472,6 +479,7 @@
                   len: 0,
                   modelName: "",
                   check_all: false,
+                  refreshing: false,
                 });
 
                 // 字符串与长文本编辑弹窗
@@ -810,6 +818,81 @@
                     person_list.value.desc = desc;
                   }
                 }
+
+                // 允许手动刷新的兑换类商品字段（与原生 ListDialog 保持一致）
+                const EXCHANGE_FIELD_CODES = [
+                  "neverLandList",
+                  "packageExchangeList",
+                  "gameCenterGoldList",
+                  "goldenBeanMallList",
+                  "elemeMallList",
+                  "elemeExchangeItems",
+                  "myBankWelfareExchangeList",
+                ];
+
+                function isExchangeField(code) {
+                  return EXCHANGE_FIELD_CODES.includes(code);
+                }
+
+                let exchangeRefreshSeq = 0;
+                window._exchangeRefreshCbId = "";
+
+                function refreshExchangeList() {
+                  if (person_list.value.refreshing) return;
+                  const code = person_list.value.code;
+                  if (!isExchangeField(code)) return;
+                  if (!window.HOOK || typeof window.HOOK.refreshExchangeList !== "function") {
+                    vant.showToast("当前模块版本不支持刷新，请升级模块");
+                    return;
+                  }
+                  person_list.value.refreshing = true;
+                  const callbackId = "ex_" + ++exchangeRefreshSeq;
+                  window._exchangeRefreshCbId = callbackId;
+                  try {
+                    window.HOOK.refreshExchangeList(code, callbackId);
+                  } catch (e) {
+                    person_list.value.refreshing = false;
+                    vant.showToast("刷新调用失败: " + e);
+                  }
+                }
+
+                // 原生回执：保留当前勾选状态，只替换商品条目
+                window.onExchangeListRefreshed = function (payloadJson) {
+                  let payload;
+                  try {
+                    payload = typeof payloadJson === "string" ? JSON.parse(payloadJson) : payloadJson;
+                  } catch (e) {
+                    return;
+                  }
+                  if (!payload || payload.callbackId !== window._exchangeRefreshCbId) return;
+                  person_list.value.refreshing = false;
+                  if (!payload.success) {
+                    vant.showToast(payload.message || "拉取商品列表失败");
+                    return;
+                  }
+                  const fresh = (payload.items || []).filter(
+                    (it) => it && (it.id || it.name)
+                  );
+                  const prev = {};
+                  person_list.value.list.forEach((it) => {
+                    prev[it.id] = it;
+                  });
+                  const merged = fresh.map((it) => {
+                    const old = prev[it.id];
+                    return {
+                      id: it.id,
+                      name: it.name,
+                      isChecked: old ? old.isChecked : false,
+                      count: old ? old.count : "",
+                    };
+                  });
+                  person_list.value.list = merged;
+                  person_list.value.len = merged.length;
+                  person_list.value.keys = "";
+                  person_list.value.isLoading = false;
+                  person_list.value.check_all = false;
+                  vant.showToast(payload.message || "商品列表已更新");
+                };
       
                 function changeAll(bol) {
                   let checkList = person_list.value.list.filter((item) =>
@@ -998,6 +1081,8 @@
                   com_person_list_filter,
                   person_list,
                   loadList,
+                  isExchangeField,
+                  refreshExchangeList,
                   changeAll,
                   handleSubmitBtn,
                   handleCancelBtn,

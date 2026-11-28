@@ -89,15 +89,23 @@ abstract class BaseFlashSaleTask : ModelTask() {
             }
 
             try {
-                waitToFire(targetTime, fireTime)
-                // 发车前用最新数据重建兑换参数：等待期间商品可能已下架、售罄或更换 actId，旧参数会白跑一趟
-                val ready = items.filter {
-                    if (tryExchange(it)) {
-                        true
-                    } else {
-                        Log.error(name, "⚠️ 发车前校验失败，跳过商品: ${it.code}")
-                        false
+                // 发车前用最新数据重建兑换参数：等待期间商品可能已下架、售罄或更换 actId，旧参数会白跑一趟。
+                // 重校验必须放在整点前的刷新窗口内完成（网络请求不占用发车瞬间），否则会拖慢 3~7 秒错过整点。
+                var ready: List<ExchangeItem> = emptyList()
+                val waitCompleted = waitToFire(targetTime, fireTime) {
+                    ready = items.filter {
+                        if (tryExchange(it)) {
+                            true
+                        } else {
+                            Log.error(name, "⚠️ 发车前校验失败，跳过商品: ${it.code}")
+                            false
+                        }
                     }
+                }
+                if (!waitCompleted) {
+                    // 等待期间被中断（模块关闭/任务停止），绝不能继续兑换
+                    Log.other("${name}等待开抢被中断，取消本次兑换")
+                    return
                 }
                 if (ready.isEmpty()) {
                     Log.other("${name}发车前没有校验通过的商品，本次不兑换")
@@ -144,21 +152,25 @@ abstract class BaseFlashSaleTask : ModelTask() {
         return validItems
     }
 
-    // 等待到发车时间：整点前 PRE_FIRE_REFRESH_LEAD_MS 先刷新数据源，再精确等到发车时刻
-    private fun waitToFire(targetTime: Long, fireTime: Long) {
+    // 等待到发车时间：整点前 PRE_FIRE_REFRESH_LEAD_MS 先刷新数据源并完成商品重校验，再精确等到发车时刻
+    // @return false 表示等待过程中被中断（模块关闭/任务停止），调用方必须放弃本次兑换
+    private fun waitToFire(targetTime: Long, fireTime: Long, onPreFire: () -> Unit): Boolean {
         if (System.currentTimeMillis() >= fireTime) {
             Log.other("${name}⏰ 当前已过开抢整点，直接兑换")
             onBeforeFire()
-            return
+            onPreFire()
+            return true
         }
         val advanceText = if (targetTime > fireTime) "，提前${targetTime - fireTime}ms发车" else ""
         Log.other("${name}⏰ 等待开抢整点 [${TimeUtil.getCommonDate(targetTime)}]$advanceText")
         val refreshAt = fireTime - PRE_FIRE_REFRESH_LEAD_MS
         if (refreshAt > System.currentTimeMillis()) {
-            if (!sleepUntil(refreshAt)) return
+            if (!sleepUntil(refreshAt)) return false
         }
         onBeforeFire()
-        sleepUntil(fireTime)
+        // 整点前完成网络重校验（拉详情/重建参数），发车瞬间只发兑换请求
+        onPreFire()
+        return sleepUntil(fireTime)
     }
 
     /** 等待至指定时间点，分片 sleep 以便及时响应中断；返回 false 表示等待被中断 */

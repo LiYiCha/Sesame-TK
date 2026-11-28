@@ -28,6 +28,14 @@ public class BaseModel extends Model {
     @Getter
     public static final BooleanModelField stayAwake = new BooleanModelField("stayAwake", "保持唤醒", true);
     /**
+     * 保存配置时的生效方式：
+     * false（默认）= 原逻辑，保存后全量重载并重跑任务；
+     * true = 仅热更新配置，不自动重跑，需点击菜单「运行变更」启动改动过的模块
+     */
+    @Getter
+    public static final BooleanModelField saveHotApplyOnly =
+            new BooleanModelField("saveHotApplyOnly", "仅更新配置(不自动运行)", false);
+    /**
      * 执行间隔时间（分钟）
      */
     @Getter
@@ -192,6 +200,9 @@ public class BaseModel extends Model {
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
         modelFields.addField(stayAwake);//是否保持唤醒状态
+        // 「保存后自动运行」由设置页右上角菜单承载，不在基础设置页单独展示
+        saveHotApplyOnly.setHidden(true);
+        modelFields.addField(saveHotApplyOnly);
         modelFields.addField(checkInterval);//执行间隔时间
         modelFields.addField(modelSleepTime);//模块休眠时间范围
         modelFields.addField(execAtTimeList);//定时执行的时间点列表

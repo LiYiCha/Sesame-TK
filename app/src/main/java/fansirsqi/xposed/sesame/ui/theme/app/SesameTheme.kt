@@ -112,8 +112,8 @@ fun SesameTheme(
             Box(modifier = Modifier.fillMaxSize()) {
                 content()
 
-                // 夜晚散星动画（仅深色模式）
-                if (resolvedDark) {
+                // 夜晚散星动画（仅深色模式，可在生态守护舱中关闭）
+                if (resolvedDark && EcosystemManager.isStarrySkyEnabled) {
                     TwinklingStars(tint = colorScheme.primary)
                 }
 

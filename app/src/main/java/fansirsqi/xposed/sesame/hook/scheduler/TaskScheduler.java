@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import fansirsqi.xposed.sesame.data.Config;
 import fansirsqi.xposed.sesame.hook.ApplicationHook;
+import fansirsqi.xposed.sesame.hook.config.ConfigApplyManager;
 import fansirsqi.xposed.sesame.hook.context.AppContext;
 import fansirsqi.xposed.sesame.hook.lifecycle.LifecycleManager;
 import fansirsqi.xposed.sesame.hook.resource.ExecutorManager;
@@ -184,6 +185,13 @@ public class TaskScheduler {
             if (isPaused.get()) {
                 Log.runtime("⏸ 任务已暂停，跳过本次执行");
                 scheduleNextExecution(System.currentTimeMillis());
+                return;
+            }
+
+            // 配置热更新/运行变更期间不与定时全量调度交叉执行
+            if (ConfigApplyManager.isApplying()) {
+                Log.runtime("⚙ 配置热更新进行中，延后执行本次调度");
+                executeDelayedTask(2000L);
                 return;
             }
 

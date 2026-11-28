@@ -91,6 +91,23 @@ public class LifecycleManager {
         }
     }
 
+    /**
+     * 按当前配置同步 stayAwake 唤醒锁（配置热更新时调用）
+     */
+    public static void syncStayAwake() {
+        Service service = AppContext.getService();
+        if (service == null) {
+            return;
+        }
+        if (BaseModel.getStayAwake().getValue()) {
+            if (stayAwakeLease == null) {
+                stayAwakeLease = WakeLockManager.acquire(service, STAY_AWAKE_TIMEOUT_MS, "stayAwake");
+            }
+        } else {
+            closeStayAwakeLease();
+        }
+    }
+
     private static String normalizeReqDataString(Object reqData) {
         if (reqData == null) return "";
         if (reqData instanceof byte[]) {

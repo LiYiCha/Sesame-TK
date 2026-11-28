@@ -632,9 +632,15 @@ object ElemeMtopUtil {
             val amount = dis?.optString("reductionYuan").orEmpty().ifEmpty { null }
                 ?: dis?.optString("reduction").orEmpty().ifEmpty { null }
                 ?: dis?.optString("amount").orEmpty().ifEmpty { null }
+                ?: uppDis?.optString("reductionYuan").orEmpty().ifEmpty { null }
+                ?: uppDis?.optString("reduction").orEmpty().ifEmpty { null }
+                ?: uppDis?.optString("amount").orEmpty().ifEmpty { null }
                 ?: it.optString("prizeAmount").orEmpty().ifEmpty { null }
                 ?: it.optString("prizeValue").orEmpty().ifEmpty { null }
                 ?: it.optString("equityValue").orEmpty().ifEmpty { null }
+                ?: it.optString("value").orEmpty().ifEmpty { null }
+                ?: it.optString("amount").orEmpty().ifEmpty { null }
+                ?: it.optString("prizeNum").orEmpty().ifEmpty { null }
             val unit = it.optString("prizeUnit").ifEmpty { it.optString("unit") }
             var name = info?.optString("title").orEmpty()
                 .ifEmpty { it.optString("prizeName") }
@@ -654,8 +660,13 @@ object ElemeMtopUtil {
             when {
                 btype == "VIRTUAL_INTEGRAL" || btype == "STAR" -> {
                     val yuan = dis?.optString("reductionYuan").orEmpty()
+                        .ifEmpty { uppDis?.optString("reductionYuan").orEmpty() }
                     val yuanText = if (yuan.isNotEmpty()) "（${yuan}元）" else ""
-                    out.add("+${amount.orEmpty()} 幸运星$yuanText")
+                    if (!amount.isNullOrEmpty()) {
+                        out.add("+$amount 幸运星$yuanText")
+                    } else {
+                        out.add("幸运星$yuanText")
+                    }
                 }
                 !amount.isNullOrEmpty() && name.isNotEmpty() && !name.contains(amount) ->
                     out.add("$amount$unit$name")

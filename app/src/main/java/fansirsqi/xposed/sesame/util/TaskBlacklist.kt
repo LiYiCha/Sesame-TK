@@ -13,6 +13,17 @@ object TaskBlacklist {
     private const val PERMANENT_KEY = "task_blacklist_permanent"
     private const val DAILY_KEY = "task_blacklist_daily"
     private const val REASONS_KEY = "task_blacklist_reasons"
+    private const val REASON_LIMIT_KEY = "task_blacklist_reason_limit"
+
+    /** 原因记录默认保留条数 */
+    private const val DEFAULT_REASON_LIMIT = 300
+
+    /** 原因记录上限可调范围，UI 与数据层共用 */
+    const val MIN_REASON_LIMIT = 20
+    const val MAX_REASON_LIMIT = 5000
+
+    /** 原因文本尾部的时间戳：[yyyy-MM-dd HH:mm] */
+    private val REASON_TIME_REGEX = Regex("""\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2})]$""")
 
     private val cachedPermanent = ConcurrentHashMap.newKeySet<String>()
     private val cachedDaily = ConcurrentHashMap.newKeySet<String>()
@@ -341,70 +352,169 @@ object TaskBlacklist {
         }
     }
 
-    private fun saveReason(taskInfo: String, reason: String) {
+    // ==================== 原因字典：读取 / 写入 / 清理 ====================
+
+    /** 原因记录保留上限（条），可在黑名单页面调整 */
+    @JvmStatic
+    fun getReasonLimit(): Int {
+        ensureInit()
+        val stored = try {
+            DataStore.get(REASON_LIMIT_KEY, Int::class.java)
+        } catch (_: Exception) {
+            null
+        }
+        return (stored ?: DEFAULT_REASON_LIMIT).coerceIn(MIN_REASON_LIMIT, MAX_REASON_LIMIT)
+    }
+
+    /** 调整原因记录保留上限，并立即清理一次 */
+    @JvmStatic
+    fun setReasonLimit(limit: Int) {
         ensureInit()
         try {
+            DataStore.put(REASON_LIMIT_KEY, limit.coerceIn(MIN_REASON_LIMIT, MAX_REASON_LIMIT))
+            pruneReasons()
+        } catch (e: Exception) {
+            Log.error(TAG, "保存原因记录上限失败: ${e.message}")
+        }
+    }
+
+    /** 原因字典快照：清理后的记录 + 保留上限 */
+    data class ReasonSnapshot(
+        val reasons: Map<String, String>,
+        val limit: Int
+    ) {
+        val count: Int get() = reasons.size
+    }
+
+    /** 原因字典读写锁，避免并发任务互相覆盖记录 */
+    private val reasonLock = Any()
+
+    /**
+     * 一次性读取原因字典：清理孤儿/超限后返回快照，供页面展示与统计。
+     */
+    @JvmStatic
+    fun getReasonSnapshot(): ReasonSnapshot = synchronized(reasonLock) {
+        val limit = getReasonLimit()
+        val map = readReasons()
+        if (map.isNotEmpty() && pruneReasonMap(map, limit)) {
+            writeReasons(map)
+        }
+        ReasonSnapshot(reasons = map, limit = limit)
+    }
+
+    /**
+     * 清理孤儿原因（对应任务已不在永久/当日名单）并裁剪到保留上限。
+     * 仅在确有变化时写盘，避免无意义的 IO。
+     */
+    @JvmStatic
+    fun pruneReasons() {
+        synchronized(reasonLock) {
+            val limit = getReasonLimit()
+            val map = readReasons()
+            if (map.isNotEmpty() && pruneReasonMap(map, limit)) {
+                writeReasons(map)
+            }
+        }
+    }
+
+    private fun readReasons(): MutableMap<String, String> {
+        ensureInit()
+        return try {
             val raw = DataStore.getOrCreate(REASONS_KEY, object : TypeReference<Any>() {})
-            val map = if (raw is Map<*, *>) {
+            if (raw is Map<*, *>) {
                 raw.entries.associate { it.key.toString() to it.value.toString() }.toMutableMap()
             } else {
                 mutableMapOf()
             }
-            val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date())
-            map[taskInfo] = "$reason [$time]"
+        } catch (_: Exception) {
+            mutableMapOf()
+        }
+    }
+
+    private fun writeReasons(map: Map<String, String>) {
+        ensureInit()
+        try {
             DataStore.put(REASONS_KEY, map)
-        } catch (_: Throwable) {}
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * 原地清理原因字典，返回是否有变更。
+     * - 孤儿记录：任务已不在永久/当日名单，直接移除
+     * - 超出上限：按时间戳倒序保留最近 N 条
+     */
+    private fun pruneReasonMap(map: MutableMap<String, String>, limit: Int): Boolean {
+        var changed = false
+
+        val active = loadPermanent() + loadDaily()
+        val iterator = map.keys.iterator()
+        while (iterator.hasNext()) {
+            val key = iterator.next()
+            if (active.none { it.equals(key, ignoreCase = true) }) {
+                iterator.remove()
+                changed = true
+            }
+        }
+
+        if (map.size > limit) {
+            val kept = map.entries
+                .sortedByDescending { extractReasonTime(it.value) }
+                .take(limit)
+                .associate { it.key to it.value }
+            map.clear()
+            map.putAll(kept)
+            changed = true
+        }
+        return changed
+    }
+
+    private fun extractReasonTime(value: String): String =
+        REASON_TIME_REGEX.find(value)?.groupValues?.getOrNull(1) ?: ""
+
+    private fun saveReason(taskInfo: String, reason: String) {
+        val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
+            .format(java.util.Date())
+        synchronized(reasonLock) {
+            val limit = getReasonLimit()
+            val map = readReasons()
+            map[taskInfo] = "$reason [$time]"
+            // 仅在超限时做完整清理，避免每次自动拉黑都扫描名单
+            if (map.size > limit) {
+                pruneReasonMap(map, limit)
+            }
+            writeReasons(map)
+        }
     }
 
     private fun removeReason(taskInfo: String) {
-        ensureInit()
-        try {
-            val raw = DataStore.getOrCreate(REASONS_KEY, object : TypeReference<Any>() {})
-            if (raw is Map<*, *>) {
-                val map = raw.entries.associate { it.key.toString() to it.value.toString() }.toMutableMap()
-                if (map.remove(taskInfo) != null) {
-                    DataStore.put(REASONS_KEY, map)
-                }
+        synchronized(reasonLock) {
+            val map = readReasons()
+            if (map.remove(taskInfo) != null) {
+                writeReasons(map)
             }
-        } catch (_: Throwable) {}
+        }
     }
 
     private fun clearAllReasons() {
-        ensureInit()
-        try {
-            DataStore.put(REASONS_KEY, emptyMap<String, String>())
-        } catch (_: Throwable) {}
+        synchronized(reasonLock) {
+            writeReasons(emptyMap())
+        }
     }
 
     /**
      * 获取指定任务被加入黑名单的原因及记录时间
      */
     @JvmStatic
-    fun getReason(taskInfo: String): String? {
-        ensureInit()
-        return try {
-            val raw = DataStore.getOrCreate(REASONS_KEY, object : TypeReference<Any>() {})
-            if (raw is Map<*, *>) {
-                raw[taskInfo]?.toString()
-            } else null
-        } catch (_: Throwable) {
-            null
-        }
+    fun getReason(taskInfo: String): String? = synchronized(reasonLock) {
+        readReasons()[taskInfo]
     }
 
     /**
      * 获取所有任务黑名单的原因字典映射
      */
     @JvmStatic
-    fun getAllReasons(): Map<String, String> {
-        ensureInit()
-        return try {
-            val raw = DataStore.getOrCreate(REASONS_KEY, object : TypeReference<Any>() {})
-            if (raw is Map<*, *>) {
-                raw.entries.associate { it.key.toString() to it.value.toString() }
-            } else emptyMap()
-        } catch (_: Throwable) {
-            emptyMap()
-        }
+    fun getAllReasons(): Map<String, String> = synchronized(reasonLock) {
+        readReasons()
     }
 }

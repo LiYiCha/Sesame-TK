@@ -78,6 +78,23 @@ class PrivilegeTask {
             }
         }
 
+        fun executeYouth100Only() {
+            if (!isTaskRunning.compareAndSet(false, true)) {
+                Log.runtime("$TAG 青春特权任务已在执行中，跳过本次执行")
+                return
+            }
+
+            getExecutor().submit {
+                try {
+                    claimMonthlyPrivilege()
+                } catch (e: Exception) {
+                    Log.printStackTrace("$TAG 青春100月权益执行异常", e)
+                } finally {
+                    isTaskRunning.set(false)
+                }
+            }
+        }
+
         /**
          * 停止任务：中断执行线程并销毁线程池（下次执行自动重建）。
          * 任务循环内的 waitForDuration 感知中断后抛出异常退出，防止 while(true) 空转。
@@ -127,8 +144,10 @@ class PrivilegeTask {
                     val taskGroupList = studentTaskModule.optJSONArray("taskGroupList")
                     if (taskGroupList == null || taskGroupList.length() == 0) {
                         Log.forest("$STUDENT_SIGN_PREFIX 所有任务已完成🏆")
-                        claimMonthlyPrivilege()
-                        claimTrialPrize()
+                        if (OtherTask2.privilegeYouth100.value) {
+                            claimMonthlyPrivilege()
+                        }
+                        // claimTrialPrize() // 青春体验金入口暂时注释，避免影响签到和任务
                         return
                     }
 
@@ -136,8 +155,10 @@ class PrivilegeTask {
                     val taskList = firstGroup?.optJSONArray("taskList")
                     if (taskList == null || taskList.length() == 0) {
                         Log.forest("$STUDENT_SIGN_PREFIX 所有任务已完成🏆")
-                        claimMonthlyPrivilege()
-                        claimTrialPrize()
+                        if (OtherTask2.privilegeYouth100.value) {
+                            claimMonthlyPrivilege()
+                        }
+                        // claimTrialPrize() // 青春体验金入口暂时注释，避免影响签到和任务
                         return
                     }
 
@@ -197,8 +218,10 @@ class PrivilegeTask {
                     // ── Step 3：退出条件 ──────────────────────────────────────
                     if (!foundPending) {
                         Log.forest("$STUDENT_SIGN_PREFIX 所有任务已完成🏆")
-                        claimMonthlyPrivilege()
-                        claimTrialPrize()
+                        if (OtherTask2.privilegeYouth100.value) {
+                            claimMonthlyPrivilege()
+                        }
+                        // claimTrialPrize() // 青春体验金入口暂时注释，避免影响签到和任务
                         return
                     }
                     val pendingTasks = (0 until taskList.length())
@@ -212,8 +235,10 @@ class PrivilegeTask {
                     }
                     if (allPendingExhausted) {
                         Log.runtime("$STUDENT_SIGN_PREFIX 剩余任务全部因异常被跳过，退出执行")
-                        claimMonthlyPrivilege()
-                        claimTrialPrize()
+                        if (OtherTask2.privilegeYouth100.value) {
+                            claimMonthlyPrivilege()
+                        }
+                        // claimTrialPrize() // 青春体验金入口暂时注释，避免影响签到和任务
                         return
                     }
                 }

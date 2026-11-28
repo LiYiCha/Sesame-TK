@@ -29,6 +29,11 @@ object ViewAppInfo {
     @Volatile
     var xpEnvSummary: String = ""
 
+    /** NPatch 修补模式：本地模式 / 集成模式（非 NPatch 为空） */
+    @JvmField
+    @Volatile
+    var npatchMode: String = ""
+
     @SuppressLint("HardwareIds")
 
     val emojiList =

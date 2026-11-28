@@ -2,6 +2,7 @@ package fansirsqi.xposed.sesame.newui
 
 import android.os.Build
 import fansirsqi.xposed.sesame.data.ViewAppInfo
+import fansirsqi.xposed.sesame.util.XpFrameworkDetector
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -499,7 +500,12 @@ fun DeviceInfoCard(info: Map<String, String>, oneWord: String? = null) {
                             val ecoRotation = remember { androidx.compose.animation.core.Animatable(0f) }
                             val ecoFlip = remember { androidx.compose.animation.core.Animatable(0f) }
 
-                            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(16.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Surface(
                                         color = containerColor,
@@ -728,6 +734,43 @@ fun DeviceInfoCard(info: Map<String, String>, oneWord: String? = null) {
                                             )
                                         }
                                     }
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                // 夜晚星空动画开关（全局深色模式生效）
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(containerColor.copy(alpha = 0.25f))
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "夜晚星空动画",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = accentColor
+                                        )
+                                        Text(
+                                            text = "深色模式下显示全屏星点与新月",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = accentColor.copy(alpha = 0.6f)
+                                        )
+                                    }
+                                    Switch(
+                                        checked = fansirsqi.xposed.sesame.ui.theme.app.EcosystemManager.isStarrySkyEnabled,
+                                        onCheckedChange = {
+                                            fansirsqi.xposed.sesame.ui.theme.app.EcosystemManager.saveStarrySkyEnabled(it)
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = brandColor,
+                                            checkedTrackColor = brandColor.copy(alpha = 0.3f)
+                                        ),
+                                        modifier = Modifier.scale(0.85f)
+                                    )
                                 }
                             }
                         }
@@ -1227,8 +1270,15 @@ object DeviceInfoUtil {
         val infoMap = LinkedHashMap<String, String>()
         infoMap["当前账号"] = activeUser
         val xpEnv = ViewAppInfo.xpEnvSummary.takeIf { it.isNotBlank() && it != "未激活 / 未检测到" }
-            ?: runCatching { fansirsqi.xposed.sesame.util.XpFrameworkDetector.getEnvironmentSummary() }.getOrDefault("未激活 / 未检测到")
+            ?: runCatching { XpFrameworkDetector.getEnvironmentSummary() }.getOrDefault("未激活 / 未检测到")
         infoMap["XP 环境"] = xpEnv
+        val npatchMode = ViewAppInfo.npatchMode.takeIf { it.isNotBlank() }
+            ?: runCatching { XpFrameworkDetector.getNPatchMode() }.getOrNull()
+        // 仅当前环境确认为 NPatch 时展示，避免残留上次模式
+        if (npatchMode != null && npatchMode.isNotBlank() && xpEnv.contains("NPatch")) {
+            ViewAppInfo.npatchMode = npatchMode
+            infoMap["NPatch 模式"] = npatchMode
+        }
         infoMap["Product"] = "${Build.MANUFACTURER} ${Build.PRODUCT}"
         infoMap["Device"] = getDeviceName()
         infoMap["设备UA"] = runCatching {

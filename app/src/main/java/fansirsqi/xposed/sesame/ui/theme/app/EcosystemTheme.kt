@@ -30,10 +30,28 @@ object EcosystemManager {
     //  全局生态守护舱开关
     var isEcoEnabled by mutableStateOf(true)
 
+    // 夜晚星空动画开关（深色模式下全屏星点与新月）
+    var isStarrySkyEnabled by mutableStateOf(readStarrySkyEnabled())
+
+    private fun readStarrySkyEnabled(): Boolean = try {
+        MMKVUtil.getMMKV("sesame-tk").decodeBool("is_starry_sky_enabled", true)
+    } catch (_: Exception) {
+        true
+    }
+
     fun saveEcoEnabled(enabled: Boolean) {
         isEcoEnabled = enabled
         try {
             MMKVUtil.getMMKV("sesame-tk").encode("is_eco_enabled", enabled)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    fun saveStarrySkyEnabled(enabled: Boolean) {
+        isStarrySkyEnabled = enabled
+        try {
+            MMKVUtil.getMMKV("sesame-tk").encode("is_starry_sky_enabled", enabled)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -56,7 +74,9 @@ object EcosystemManager {
                 }
                 
                 try {
-                    isEcoEnabled = MMKVUtil.getMMKV("sesame-tk").decodeBool("is_eco_enabled", true)
+                    val kv = MMKVUtil.getMMKV("sesame-tk")
+                    isEcoEnabled = kv.decodeBool("is_eco_enabled", true)
+                    isStarrySkyEnabled = kv.decodeBool("is_starry_sky_enabled", true)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }

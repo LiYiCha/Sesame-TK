@@ -70,7 +70,8 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
     val modePending = draftMode != storedMode.value
     val decryptPending = decryptDraft != storedDecrypt.value
     val pending = modePending || decryptPending
-    val commitMode = {
+    // 应用暂存的抓包模式/解密开关（立即生效，不退出页面）
+    val commitPending = {
         if (modePending) {
             RpcTrafficCapture.setCaptureMode(draftMode)
             storedMode.value = draftMode
@@ -79,11 +80,10 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
             RpcTrafficCapture.setContentEncryptEnabled(decryptDraft)
             storedDecrypt.value = decryptDraft
         }
-        onBack()
     }
 
-    // 系统返回与顶部返回共用提交路径，保证退出页面才生效
-    BackHandler { commitMode() }
+    // 系统返回与顶部返回共用提交路径
+    BackHandler { commitPending(); onBack() }
 
     Scaffold(
         topBar = {
@@ -93,9 +93,18 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
                     containerColor = MaterialTheme.colorScheme.background
                 ),
                 navigationIcon = {
-                    IconButton(onClick = { commitMode() }) {
+                    IconButton(onClick = { commitPending(); onBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
+                },
+                actions = {
+                    TextButton(
+                        onClick = {
+                            commitPending()
+                            ToastUtil.showToast(context, "已保存")
+                        },
+                        enabled = pending
+                    ) { Text("保存") }
                 }
             )
         },
@@ -141,7 +150,7 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
                         if (pending || appliedMode != storedMode.value) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (pending) "退出页面后生效" else "应用中",
+                                text = if (pending) "有未保存的修改" else "应用中",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

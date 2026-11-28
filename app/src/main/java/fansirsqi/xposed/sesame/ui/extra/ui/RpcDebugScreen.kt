@@ -25,7 +25,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
@@ -39,6 +44,7 @@ import fansirsqi.xposed.sesame.ui.extra.RequestItem
 import fansirsqi.xposed.sesame.ui.extra.viewmodel.RpcDebugViewModel
 import fansirsqi.xposed.sesame.ui.theme.app.SesameTheme
 import fansirsqi.xposed.sesame.util.ToastUtil
+import kotlinx.coroutines.launch
 
 /**
  * RPC 调试工具（重设计 — 卡片式分区布局）
@@ -61,23 +67,66 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
     var importText by remember { mutableStateOf("") }
     var importResult by remember { mutableStateOf("") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            // Edge-to-Edge：Activity 已 setDecorFitsSystemWindows(false)，这里自行避让系统栏与键盘
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(12.dp)
-            .verticalScroll(scroll),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    // 请求列表收进左侧抽屉，主页面只保留发送、结果与日志
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    // 抽屉内发送后立即收起，响应的结果与日志直接展示在主页面
+    val drawerCallbacks = remember(callbacks, scope) {
+        object : Callbacks {
+            override fun onSend(id: Int) {
+                callbacks.onSend(id)
+                scope.launch { drawerState.close() }
+            }
+
+            override fun onEdit(id: Int) = callbacks.onEdit(id)
+            override fun onDelete(id: Int) = callbacks.onDelete(id)
+            override fun onDuplicate(id: Int) = callbacks.onDuplicate(id)
+            override fun onToggle(id: Int) = callbacks.onToggle(id)
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 12.dp)
+                ) {
+                    RequestListScreen(vm, drawerCallbacks)
+                }
+            }
+        }
     ) {
-        // ========== 页面标题 ==========
-        Text(
-            "RPC 调试工具",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // Edge-to-Edge：Activity 已 setDecorFitsSystemWindows(false)，这里自行避让系统栏与键盘
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(12.dp)
+                .verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // ========== 页面标题 ==========
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "RPC 调试工具",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = { scope.launch { drawerState.open() } }) {
+                    Text("请求库")
+                }
+            }
 
         // ========== 请求配置卡片 ==========
         ElevatedCard(
@@ -220,9 +269,6 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
             )
         }
 
-        // ========== 请求列表卡片 ==========
-        RequestListScreen(vm, callbacks)
-
         // ========== 编辑对话框 ==========
         if (editingItem != null) {
             val context = LocalContext.current
@@ -354,6 +400,7 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                 }
             )
         }
+    }
     }
 }
 

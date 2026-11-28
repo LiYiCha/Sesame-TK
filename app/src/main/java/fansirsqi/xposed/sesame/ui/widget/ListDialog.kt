@@ -20,9 +20,12 @@ import fansirsqi.xposed.sesame.R
 import fansirsqi.xposed.sesame.entity.AreaCode
 import fansirsqi.xposed.sesame.entity.CooperateEntity
 import fansirsqi.xposed.sesame.entity.MapperEntity
+import fansirsqi.xposed.sesame.entity.MemberBenefit
 import fansirsqi.xposed.sesame.model.SelectModelFieldFunc
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectAndCountModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectAndCountOneModelField
+import fansirsqi.xposed.sesame.util.DataStore
+import org.json.JSONArray
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectOneModelField
 import fansirsqi.xposed.sesame.ui.OptionsAdapter
@@ -93,7 +96,7 @@ object ListDialog {
             .setPositiveButton(c.getString(R.string.close), null)
 
         if (isExchangeField) {
-            builder.setNeutralButton("🔄 获取最新列表", null)
+            builder.setNeutralButton("刷新", null)
         }
 
         val listDialog = builder.create()
@@ -115,20 +118,49 @@ object ListDialog {
                     neutralBtn.text = "拉取中..."
                     Toast.makeText(c, "正在向支付宝请求拉取最新商品...", Toast.LENGTH_SHORT).show()
 
-                    val filter = IntentFilter("fansirsqi.xposed.sesame.fetchExchangeList.success")
+                    val filter = IntentFilter("fansirsqi.xposed.sesame.fetchExchangeList.success").apply {
+                        addAction("fansirsqi.xposed.sesame.fetchExchangeList.failed")
+                    }
                     refreshReceiver = object : BroadcastReceiver() {
                         override fun onReceive(context: Context?, intent: Intent?) {
+                            val replyFieldCode = intent?.getStringExtra("fieldCode").orEmpty()
+                            if (replyFieldCode.isNotEmpty() && replyFieldCode != fieldCode) return
                             try {
                                 c.unregisterReceiver(this)
                             } catch (_: Throwable) {}
                             refreshReceiver = null
+                            if (intent?.action == "fansirsqi.xposed.sesame.fetchExchangeList.failed") {
+                                val err = intent.getStringExtra("error") ?: "未知错误"
+                                Toast.makeText(c, "拉取商品列表失败: $err", Toast.LENGTH_SHORT).show()
+                                neutralBtn.isEnabled = true
+                                neutralBtn.text = "刷新"
+                                return
+                            }
+                            DataStore.reload()
                             val count = intent?.getIntExtra("count", 0) ?: 0
-                            val freshList = runCatching { (selectModelFieldFunc as SelectModelField).expandValue }.getOrNull() ?: emptyList()
+                            val itemsJson = intent?.getStringExtra("itemsJson").orEmpty()
+                            val parsedFromIntent = runCatching {
+                                if (itemsJson.isEmpty()) emptyList()
+                                else {
+                                    val arr = JSONArray(itemsJson)
+                                    (0 until arr.length()).mapNotNull { idx ->
+                                        val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                                        val id = obj.optString("id")
+                                        val name = obj.optString("name")
+                                        if (id.isNotEmpty() || name.isNotEmpty()) MemberBenefit(id, name) else null
+                                    }
+                                }
+                            }.getOrDefault(emptyList())
+                            val freshList = if (parsedFromIntent.isNotEmpty()) {
+                                parsedFromIntent
+                            } else {
+                                runCatching { (selectModelFieldFunc as SelectModelField).expandValue }.getOrNull() ?: emptyList()
+                            }
                             ListAdapter.get(c).setBaseList(freshList)
                             ListAdapter.get(c).notifyDataSetChanged()
                             Toast.makeText(c, "商品列表已更新 ($count 项)", Toast.LENGTH_SHORT).show()
                             neutralBtn.isEnabled = true
-                            neutralBtn.text = "🔄 获取最新列表"
+                            neutralBtn.text = "刷新"
                         }
                     }
                     try {
@@ -144,18 +176,23 @@ object ListDialog {
                     c.sendBroadcast(req)
 
                     neutralBtn.postDelayed({
-                        try {
-                            refreshReceiver?.let { c.unregisterReceiver(it) }
-                        } catch (_: Throwable) {}
-                        refreshReceiver = null
-                        val freshList = runCatching { (selectModelFieldFunc as SelectModelField).expandValue }.getOrNull()
-                        if (!freshList.isNullOrEmpty()) {
-                            ListAdapter.get(c).setBaseList(freshList)
-                            ListAdapter.get(c).notifyDataSetChanged()
+                        if (refreshReceiver != null) {
+                            try {
+                                refreshReceiver?.let { c.unregisterReceiver(it) }
+                            } catch (_: Throwable) {}
+                            refreshReceiver = null
+                            DataStore.reload()
+                            val freshList = runCatching { (selectModelFieldFunc as SelectModelField).expandValue }.getOrNull()
+                            if (!freshList.isNullOrEmpty()) {
+                                ListAdapter.get(c).setBaseList(freshList)
+                                ListAdapter.get(c).notifyDataSetChanged()
+                            } else {
+                                Toast.makeText(c, "拉取超时，请确认支付宝已在后台运行且模块已激活", Toast.LENGTH_SHORT).show()
+                            }
+                            neutralBtn.isEnabled = true
+                            neutralBtn.text = "刷新"
                         }
-                        neutralBtn.isEnabled = true
-                        neutralBtn.text = "🔄 获取最新列表"
-                    }, 4000)
+                    }, 12000)
                 }
             }
         }

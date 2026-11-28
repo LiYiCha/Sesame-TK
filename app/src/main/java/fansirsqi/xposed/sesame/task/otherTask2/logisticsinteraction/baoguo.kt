@@ -82,6 +82,7 @@ object baoguo {
                     val needSignUp = task.optBoolean("needSignUp")
                     val canAccess = task.optBoolean("canAccess")
                     val taskType = task.optString("taskType")
+                    val triggerType = task.optString("sendCampTriggerType")
 
                     val material = task.optJSONObject("taskMaterial")
                     val title = material?.optString("taskMainTitle") ?: "未知任务"
@@ -100,7 +101,11 @@ object baoguo {
                         continue
                     }
 
-                    // 过滤无法通过 RPC 模拟的下单/真实交易事件规则任务（实物服务类）
+                    // 过滤无法通过 promoprod send 触发的事件规则任务（如通关、真实下单等 EVENT_TRIGGER 任务）
+                    if (triggerType == "EVENT_TRIGGER" && gameContract == null) {
+                        TaskBlacklist.autoAddToBlacklist(taskId, title, "10000005", "promoprod不允许完成事件规则任务")
+                        continue
+                    }
                     if (taskType == "TRANSFORMER" && (title.contains("订单") || title.contains("搬家") || title.contains("跑腿") || title.contains("拉货"))) {
                         TaskBlacklist.autoAddToBlacklist(taskId, title, "10000005", "promoprod不允许完成事件规则任务")
                         continue
@@ -123,11 +128,13 @@ object baoguo {
                     }
 
                     // Step B: 若为小游戏类任务，上报小游戏浏览/游玩时长
+                    var gameDurationAccepted = false
                     if (gameContract != null) {
                         try {
                             Log.other(TAG, "包裹游历📦[上报小游戏时长]#$title 时长: ${gameContract.playTime}秒, appId: ${gameContract.gameAppId}")
                             val ack = GameCenterPlayRpcCall.submitForAck(gameContract)
                             if (ack.accepted) {
+                                gameDurationAccepted = true
                                 Log.other(TAG, "包裹游历📦[时长上报已接受]#$title")
                             }
                         } catch (e: Throwable) {
@@ -136,7 +143,15 @@ object baoguo {
                         Thread.sleep(RandomUtil.nextLong(2500, 4000))
                     }
 
-                    // Step C: 完成任务 (Trigger Send)
+                    // Step C: EVENT_TRIGGER 任务由事件驱动（如小游戏时长上报），不可调用 promoprod send（必报 10000005）
+                    if (triggerType == "EVENT_TRIGGER") {
+                        if (gameDurationAccepted) {
+                            hasDoneAnyTask = true
+                        }
+                        continue
+                    }
+
+                    // Step D: 完成任务 (Trigger Send)
                     val triggerRes = baoguoRpcCall.handleTask(taskId, "send", tci)
                     val triggerJo = runCatching { JSONObject(triggerRes) }.getOrNull()
                     if (triggerJo != null && triggerJo.optBoolean("success")) {

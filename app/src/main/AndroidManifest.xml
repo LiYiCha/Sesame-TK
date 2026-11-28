@@ -130,6 +130,12 @@
 
         <activity
             android:configChanges="uiMode|screenSize"
+            android:name="fansirsqi.xposed.sesame.ui.blacklist.TaskBlacklistActivity"
+            android:exported="false"
+            android:resizeableActivity="true" />
+
+        <activity
+            android:configChanges="uiMode|screenSize"
             android:name="fansirsqi.xposed.sesame.ui.extension.SeckillActivity"
             android:exported="true"
             android:resizeableActivity="true" />

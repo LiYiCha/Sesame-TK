@@ -63,6 +63,16 @@ abstract class ModelTask : Model() {
     var isRunning = false
         protected set
 
+    /**
+     * 运行代数：每次 stopTask 或独立重启都会自增。
+     * 旧协程结束时仅当代数未变化才清理状态，避免误清新协程设置的状态。
+     */
+    @Volatile
+    private var runGeneration = 0
+
+    /** 当前是否正在执行（供 Java 端读取） */
+    fun isTaskRunning(): Boolean = isRunning
+
     /** 增加任务运行次数 */
     fun addRunCents() {
         this.runCents += 1
@@ -267,6 +277,7 @@ abstract class ModelTask : Model() {
                     Log.runtime(TAG, "任务 ${getName()} 不满足执行条件")
                     return@withLock
                 }
+                val generation = runGeneration
                 try {
                     isRunning = true
                     addRunCents()
@@ -278,12 +289,94 @@ abstract class ModelTask : Model() {
                 } catch (e: Exception) {
                     Log.printStackTrace("startTask err: ${getName()}", e)
                 } finally {
-                    isRunning = false
-                    updateNextExecText(-1)
+                    // 仅当期间没有发生停止/独立重启时才清理状态，防止旧协程误清新协程
+                    if (generation == runGeneration) {
+                        isRunning = false
+                        updateNextExecText(-1)
+                        try {
+                            Status.save(java.util.Calendar.getInstance(), true)
+                        } catch (t: Throwable) {
+                            Log.printStackTrace("保存状态异常", t)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 独立重启任务（配置热更新「运行变更」使用）。
+     *
+     * startTask(force=true) 的问题：在任务自身作用域内调用 stopTask() 会取消当前协程，
+     * 且旧协程的 finally 会无条件清理 isRunning。此方法改为：
+     * 1. 记录旧 Job 并停止旧协程；
+     * 2. 在新作用域中先等待旧 Job 真正退出（含最长 10s 的强制中断等待）；
+     * 3. 用新的运行代数启动，旧协程无法再覆盖新状态。
+     *
+     * @return 新任务的 Job；任务被停止或本次启动被更新的重启覆盖时返回已完成的 Job
+     */
+    fun safeRestartTask(rounds: Int = 1): Job {
+        if (TaskScheduler.isStopped()) {
+            Log.runtime(TAG, "⏸ 任务已被用户停止，拒绝重启: ${getName()}")
+            return Job()
+        }
+        val oldJob = taskScope?.coroutineContext?.get(Job)
+        stopTask()
+
+        val restartScope = CoroutineScope(
+            Dispatchers.Default + SupervisorJob() + CoroutineName("ModelTask-${getName()}-restart")
+        )
+        taskScope = restartScope
+        val generation = ++runGeneration
+
+        return restartScope.launch {
+            try {
+                oldJob?.join()
+            } catch (_: CancellationException) {
+                // 旧任务被取消是预期行为
+            }
+            executionMutex.withLock {
+                if (generation != runGeneration) {
+                    return@withLock
+                }
+                if (TaskScheduler.isStopped()) {
+                    return@withLock
+                }
+                if (isRunning) {
+                    Log.runtime(TAG, "任务 ${getName()} 已被其他调度启动，跳过独立重启")
+                    return@withLock
+                }
+                if (!isEnable || check() != true) {
+                    Log.runtime(TAG, "任务 ${getName()} 不满足执行条件")
+                    return@withLock
+                }
+                // 旧协程已退出，同步清理遗留的子任务记录，防止旧清理协程误清新一轮
+                childTaskMap.values.forEach { childTask ->
                     try {
-                        Status.save(java.util.Calendar.getInstance(), true)
-                    } catch (t: Throwable) {
-                        Log.printStackTrace("保存状态异常", t)
+                        childTask.cancel()
+                    } catch (e: Exception) {
+                        Log.printStackTrace("safeRestartTask err", e)
+                    }
+                }
+                childTaskMap.clear()
+                try {
+                    isRunning = true
+                    addRunCents()
+                    setStatusTextExec(getName())
+                    executeMultiRoundTask(rounds)
+                } catch (_: CancellationException) {
+                    Log.runtime(TAG, "任务被取消: ${getName()}")
+                } catch (e: Exception) {
+                    Log.printStackTrace("safeRestartTask err: ${getName()}", e)
+                } finally {
+                    if (generation == runGeneration) {
+                        isRunning = false
+                        updateNextExecText(-1)
+                        try {
+                            Status.save(java.util.Calendar.getInstance(), true)
+                        } catch (t: Throwable) {
+                            Log.printStackTrace("保存状态异常", t)
+                        }
                     }
                 }
             }
@@ -398,6 +491,9 @@ abstract class ModelTask : Model() {
      */
     @OptIn(DelicateCoroutinesApi::class)
     open fun stopTask() {
+        // 运行代数自增：旧协程的 finally 不再清理/覆盖后续新运行的状态
+        runGeneration++
+        val stopGeneration = runGeneration
         // 立即标记为非运行状态
         isRunning = false
 
@@ -405,8 +501,12 @@ abstract class ModelTask : Model() {
         taskScope?.cancel()
         taskScope = null
 
-        // 使用 ModuleScope 确保清理逻辑能够完成，即使父作用域已被取消
+        // 使用 ModuleScope 确保清理逻辑能够完成，即使父作用域已被取消；
+        // 若期间已开始新一轮运行（独立重启），则跳过清理，避免误清新一轮的子任务
         ModuleScope.launch(Dispatchers.Default) {
+            if (stopGeneration != runGeneration) {
+                return@launch
+            }
             try {
                 childTaskMap.values.forEach { childTask ->
                     try {

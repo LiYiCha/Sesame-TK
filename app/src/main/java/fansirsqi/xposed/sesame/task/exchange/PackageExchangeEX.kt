@@ -253,7 +253,7 @@ class PackageExchangeEX : BaseFlashSaleTask() {
         }
 
     override fun getTargetHour(): Long {
-        val targetHours = listOf(0, 10, 18)
+        val targetHours = listOf(0, 12, 18)
         val calendar = Calendar.getInstance(Locale.CHINA)
         val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
         val currentMinute = calendar.get(Calendar.MINUTE)

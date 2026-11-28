@@ -16,6 +16,10 @@ import fansirsqi.xposed.sesame.task.exchange.PackageExchangeEX
 import fansirsqi.xposed.sesame.task.exchange.GameCenterGoldEX
 import fansirsqi.xposed.sesame.task.exchange.GoldenBeanMallEX
 import fansirsqi.xposed.sesame.task.exchange.ElemeMallEX
+import fansirsqi.xposed.sesame.task.welfareCenter.MyBankWelfareService
+import fansirsqi.xposed.sesame.entity.MapperEntity
+import org.json.JSONArray
+import org.json.JSONObject
 import fansirsqi.xposed.sesame.util.Files
 import fansirsqi.xposed.sesame.util.GlobalThreadPools
 import fansirsqi.xposed.sesame.util.Log
@@ -204,36 +208,36 @@ class ExtendHandle {
         fun handleFetchExchangeList(context: Context, fieldCode: String) {
             GlobalThreadPools.execute {
                 try {
-                    var count = 0
-                    when (fieldCode) {
-                        "neverLandList" -> {
-                            count = NeverLandEX.refreshItemsFromAPI().size
+                    val items: List<MapperEntity> = when (fieldCode) {
+                        "neverLandList" -> NeverLandEX.refreshItemsFromAPI()
+                        "packageExchangeList" -> PackageExchangeEX.refreshItemsFromAPI()
+                        "gameCenterGoldList" -> GameCenterGoldEX.refreshItemsFromAPI()
+                        "goldenBeanMallList" -> GoldenBeanMallEX.refreshItemsFromAPI()
+                        "elemeMallList", "elemeExchangeItems" -> ElemeMallEX.refreshItemsFromAPI()
+                        "myBankWelfareExchangeList" -> MyBankWelfareService.refreshExchangeOptionsForSettings()
+                        else -> buildList {
+                            addAll(NeverLandEX.refreshItemsFromAPI())
+                            addAll(PackageExchangeEX.refreshItemsFromAPI())
+                            addAll(GameCenterGoldEX.refreshItemsFromAPI())
+                            addAll(GoldenBeanMallEX.refreshItemsFromAPI())
                         }
-                        "packageExchangeList" -> {
-                            count = PackageExchangeEX.refreshItemsFromAPI().size
-                        }
-                        "gameCenterGoldList" -> {
-                            count = GameCenterGoldEX.refreshItemsFromAPI().size
-                        }
-                        "goldenBeanMallList" -> {
-                            count = GoldenBeanMallEX.refreshItemsFromAPI().size
-                        }
-                        "elemeMallList", "elemeExchangeItems" -> {
-                            count = ElemeMallEX.refreshItemsFromAPI().size
-                        }
-                        else -> {
-                            count += NeverLandEX.refreshItemsFromAPI().size
-                            count += PackageExchangeEX.refreshItemsFromAPI().size
-                            count += GameCenterGoldEX.refreshItemsFromAPI().size
-                            count += GoldenBeanMallEX.refreshItemsFromAPI().size
+                    }
+                    val itemsArray = JSONArray()
+                    items.forEach { item ->
+                        if (item.id != null) {
+                            itemsArray.put(JSONObject().apply {
+                                put("id", item.id.toString())
+                                put("name", item.name ?: "")
+                            })
                         }
                     }
                     val reply = Intent("fansirsqi.xposed.sesame.fetchExchangeList.success").apply {
                         putExtra("fieldCode", fieldCode)
-                        putExtra("count", count)
+                        putExtra("count", items.size)
+                        putExtra("itemsJson", itemsArray.toString())
                     }
                     context.sendBroadcast(reply)
-                    Log.other("ExtendHandle", "拉取兑换商品列表完成[$fieldCode]: $count 项")
+                    Log.other("ExtendHandle", "拉取兑换商品列表完成[$fieldCode]: ${items.size} 项")
                 } catch (e: Exception) {
                     Log.error("ExtendHandle", "拉取兑换商品列表异常[$fieldCode]: ${e.message}")
                     val reply = Intent("fansirsqi.xposed.sesame.fetchExchangeList.failed").apply {
