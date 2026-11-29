@@ -52,7 +52,6 @@ import fansirsqi.xposed.sesame.data.ViewAppInfo;
 import fansirsqi.xposed.sesame.entity.AlipayUser;
 import fansirsqi.xposed.sesame.hook.config.ConfigApplyManager;
 import fansirsqi.xposed.sesame.model.BaseModel;
-import fansirsqi.xposed.sesame.model.CustomSettings;
 import fansirsqi.xposed.sesame.model.Model;
 import fansirsqi.xposed.sesame.model.ModelConfig;
 import fansirsqi.xposed.sesame.model.ModelField;
@@ -678,8 +677,6 @@ public class WebSettingsActivity extends BaseActivity {
     private static final int MENU_RUN_ALL = 100;
     /** 菜单：运行模块-单项起始 id */
     private static final int MENU_RUN_ITEM_BASE = 101;
-    /** 菜单：每日单次运行设置 */
-    private static final int MENU_SINGLE_RUN = 10;
     /** 菜单：选择一个模块立即运行一次 */
     private static final int MENU_RUN_ONCE = 11;
 
@@ -700,7 +697,6 @@ public class WebSettingsActivity extends BaseActivity {
         MenuItem autoRunItem = menu.add(0, MENU_AUTO_RUN, 8, "自动运行");
         autoRunItem.setCheckable(true);
         autoRunItem.setChecked(autoRun);
-        menu.add(0, MENU_SINGLE_RUN, 10, "每日单次运行");
         menu.add(0, MENU_RUN_ONCE, 11, "单次运行");
         pendingRunModels.clear();
         if (!autoRun) {
@@ -793,9 +789,6 @@ public class WebSettingsActivity extends BaseActivity {
                 break;
             case MENU_AUTO_RUN:
                 toggleAutoRun();
-                break;
-            case MENU_SINGLE_RUN:
-                CustomSettings.showSingleRunMenu(this, this::invalidateOptionsMenu);
                 break;
             case MENU_RUN_ONCE:
                 RunModuleMenu.show(this, userId, this::save);

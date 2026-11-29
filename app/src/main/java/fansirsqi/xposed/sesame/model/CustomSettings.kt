@@ -245,7 +245,7 @@ object CustomSettings {
 
 
     @JvmStatic
-    fun showSingleRunMenu(context: Context, onRefresh: Runnable) {
+    fun showSingleRunMenu(context: Context, onRefresh: () -> Unit) {
         val (displayNames, userIds) = getUserDisplayNameList()
         if (userIds.isEmpty()) {
             ToastUtil.showToast(context, "未发现任何用户配置")
@@ -257,7 +257,7 @@ object CustomSettings {
                 val selectedUid = userIds[which]
                 val selectedShowName = displayNames[which]
                 load(selectedUid)
-                showAccountOps(context, selectedUid, selectedShowName) { onRefresh.run() }
+                showAccountOps(context, selectedUid, selectedShowName, onRefresh)
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
