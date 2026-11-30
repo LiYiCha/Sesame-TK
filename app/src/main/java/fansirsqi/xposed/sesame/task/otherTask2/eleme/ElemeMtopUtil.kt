@@ -1420,10 +1420,12 @@ object ElemeMtopUtil {
         cookie: String,
         method: String = "GET",
         version: String = "1.0",
-        extraHeaders: Map<String, String>? = null
+        extraHeaders: Map<String, String>? = null,
+        bypassRiskBlock: Boolean = false
     ): MtopResult {
-        // 账号已命中风控标记时不再发起任何请求（继续请求只会加重标记）
-        if (accountRiskFlagged) {
+        // 账号已命中风控标记时默认不再发起任何请求；
+        // 签到/抽奖等允许的动作显式 bypass，避免因其他任务风控而错失已有机 会
+        if (accountRiskFlagged && !bypassRiskBlock) {
             return MtopResult(
                 isSuccess = false, isNotLogin = false,
                 errorCode = "ACCOUNT_RISK_ABORTED",
@@ -1599,9 +1601,10 @@ object ElemeMtopUtil {
         cookie: String,
         method: String = "GET",
         version: String = "1.0",
-        extraHeaders: Map<String, String>? = null
+        extraHeaders: Map<String, String>? = null,
+        bypassRiskBlock: Boolean = false
     ): JSONObject? {
-        val result = execute(api, dataJson, cookie, method, version, extraHeaders)
+        val result = execute(api, dataJson, cookie, method, version, extraHeaders, bypassRiskBlock)
         return if (result.isSuccess) result.data else null
     }
 }

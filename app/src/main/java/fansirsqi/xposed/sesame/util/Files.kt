@@ -381,6 +381,21 @@ object Files {
         }
     }
 
+    /**
+     * 安全读取：IO 失败返回 null，与“文件不存在/内容为空”区分开。
+     * 配置加载必须使用该接口，避免瞬时 EIO 被当成空配置而触发重置。
+     */
+    @JvmStatic
+    fun readFromFileSafe(f: File?): String? {
+        if (f == null || !f.exists()) return null
+        return try {
+            f.readText()
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "读取文件失败: ${f.absolutePath}", t)
+            null
+        }
+    }
+
     @JvmStatic
     fun beforWrite(f: File?): Boolean {
         if (f == null) return true
@@ -439,6 +454,14 @@ object Files {
     fun write2FileAtomic(s: String, f: File?): Boolean {
         if (f == null) return false
         if (beforWrite(f)) return false
+        // 覆盖前保留上一份有效内容，配置损坏或误重置时可手工恢复
+        try {
+            if (f.exists() && f.length() > 0) {
+                f.copyTo(File(f.parentFile, f.name + ".bak"), overwrite = true)
+            }
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "备份文件失败: ${f.absolutePath}", t)
+        }
         val tmp = File(f.parentFile, f.name + ".tmp")
         try {
             if (!write2File(s, tmp)) {

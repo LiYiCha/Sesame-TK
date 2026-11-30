@@ -316,20 +316,29 @@ public class Config {
             boolean defaultConfigV2FileExists = Files.getDefaultConfigV2File().exists();
 
             if (configV2FileExists) {
-                String json = Files.readFromFile(configV2File);
-                Log.runtime(TAG, "读取配置文件成功: " + configV2File.getPath());
-                JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue(json);
-                Log.runtime(TAG, "格式化配置成功");
-                String formatted = toSaveStr();
-                if (formatted != null && !formatted.equals(json)) {
-                    Log.runtime(TAG, "格式化配置: " + userName);
-                    Files.write2FileAtomic(formatted, configV2File);
+                String json = readConfigWithRetry(configV2File);
+                if (json == null || json.trim().isEmpty()) {
+                    // 读取失败或文件为空：绝不 unload/覆盖，保留原文件等待下次重试或手动恢复备份
+                    Log.error(TAG, "配置文件读取失败或内容为空，已保留原文件不做重置: " + configV2File.getPath());
+                } else {
+                    Log.runtime(TAG, "读取配置文件成功: " + configV2File.getPath());
+                    JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue(json);
+                    Log.runtime(TAG, "格式化配置成功");
+                    String formatted = toSaveStr();
+                    if (formatted != null && !formatted.equals(json)) {
+                        Log.runtime(TAG, "格式化配置: " + userName);
+                        Files.write2FileAtomic(formatted, configV2File);
+                    }
                 }
             } else if (defaultConfigV2FileExists) {
-                String json = Files.readFromFile(Files.getDefaultConfigV2File());
-                JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue(json);
-                Log.runtime(TAG, "复制新配置: " + userName);
-                Files.write2FileAtomic(json, configV2File);
+                String json = readConfigWithRetry(Files.getDefaultConfigV2File());
+                if (json == null || json.trim().isEmpty()) {
+                    Log.error(TAG, "默认配置读取失败，保留现状不做重置");
+                } else {
+                    JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue(json);
+                    Log.runtime(TAG, "复制新配置: " + userName);
+                    Files.write2FileAtomic(json, configV2File);
+                }
             } else {
                 unload();
                 Log.runtime(TAG, "初始新配置: " + userName);
@@ -337,19 +346,37 @@ public class Config {
             }
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
-            Log.runtime(TAG, "重置配置: " + userName);
-            try {
-                unload();
-                if (configV2File != null) {
-                    Files.write2FileAtomic(toSaveStr(), configV2File);
-                }
-            } catch (Exception e) {
-                Log.printStackTrace(TAG, "重置配置失败", e);
-            }
+            // 关键：读取/解析失败时绝不重置并覆盖配置文件，避免瞬时 IO 错误清空用户配置
+            Log.error(TAG, "配置加载失败，已保留原配置文件，不执行重置: "
+                    + (configV2File == null ? "null" : configV2File.getPath()));
         }
         INSTANCE.setInit(true);
         TaskCommon.update();
         return INSTANCE;
+    }
+
+    /**
+     * 读取配置文件：瞬时 IO 错误短暂重试，仍失败返回 null，由调用方保留原文件。
+     */
+    private static String readConfigWithRetry(File file) {
+        if (file == null) {
+            return null;
+        }
+        for (int i = 0; i < 3; i++) {
+            String json = Files.readFromFileSafe(file);
+            if (json != null && !json.trim().isEmpty()) {
+                return json;
+            }
+            if (i < 2) {
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        return null;
     }
 
     /**

@@ -440,8 +440,11 @@ class Status {
                 val statusFile = Files.getStatusFile(currentUid)
                 if (statusFile!!.exists()) {
                     Log.runtime(TAG, "加载 status.json")
-                    val json = Files.readFromFile(statusFile)
-                    if (!json.trim().isEmpty()) {
+                    // 安全读取：IO 失败返回 null，不能当成空文件覆盖
+                    val json = Files.readFromFileSafe(statusFile)
+                    if (json == null) {
+                        Log.error(TAG, "读取 status.json 失败，已保留原文件不做重置")
+                    } else if (json.trim().isNotEmpty()) {
                         // 使用 Jackson 更新现有对象
                         JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue<Status>(json)
                         // 格式化检查
@@ -451,8 +454,7 @@ class Status {
                             Files.write2File(formatted, statusFile)
                         }
                     } else {
-                        Log.runtime(TAG, "配置文件为空，初始化默认配置")
-                        initializeDefaultConfig(statusFile)
+                        Log.error(TAG, "status.json 内容为空，已保留原文件不做重置")
                     }
                 } else {
                     Log.runtime(TAG, "配置文件不存在，初始化默认配置")
@@ -460,8 +462,8 @@ class Status {
                 }
             } catch (t: Throwable) {
                 Log.printStackTrace(TAG, t)
-                Log.runtime(TAG, "状态文件格式有误，已重置")
-                resetAndSaveConfig()
+                // 解析失败时保留原文件，绝不自动重置覆盖
+                Log.error(TAG, "状态文件解析失败，已保留原文件不做重置")
             }
 
             // 跨天检测：如果加载出来的 saveTime 与当前时间不在同一天，则需要立刻重置（清除每日状态）并保存
@@ -491,16 +493,6 @@ class Status {
             } catch (e: JsonMappingException) {
                 Log.printStackTrace(TAG, e)
                 throw RuntimeException("初始化配置失败", e)
-            }
-        }
-
-        private fun resetAndSaveConfig() {
-            try {
-                JsonUtil.copyMapper().updateValue(INSTANCE, Status())
-                Files.write2File(JsonUtil.formatJson(INSTANCE), Files.getStatusFile(UserMap.currentUid)!!)
-            } catch (e: JsonMappingException) {
-                Log.printStackTrace(TAG, e)
-                throw RuntimeException("重置配置失败", e)
             }
         }
 

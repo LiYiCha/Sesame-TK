@@ -51,6 +51,9 @@ public class Log {
     }
 
     public static void runtime(String message) {
+        if (!Boolean.TRUE.equals(BaseModel.getTestLog().getValue())) {
+            return;
+        }
         system(message);
         RUNTIME_LOGGER.info(TAG + "{}", message);
     }
@@ -98,6 +101,9 @@ public class Log {
     }
 
     public static void debug(String message) {
+        if (!Boolean.TRUE.equals(BaseModel.getTestLog().getValue())) {
+            return;
+        }
         runtime(message);
         DEBUG_LOGGER.info("{}", message);
         // 添加结束分隔符

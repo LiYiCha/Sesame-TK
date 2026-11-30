@@ -542,7 +542,9 @@ object LuckyStarRpcCall {
             put("spPageId", SP_PAGE_ID)
             put("instance", "INNER")
         }
-        return ElemeMtopUtil.send(API_HOMEPAGE, data.toString(), cookie, method = "GET", version = "1.0")
+        // 首页聚合用于读取签到/抽奖配置：即使其他任务已命中风控，也要允许读取以完成签到/抽奖
+        return ElemeMtopUtil.send(API_HOMEPAGE, data.toString(), cookie, method = "GET",
+            version = "1.0", bypassRiskBlock = true)
     }
 
     /**
@@ -577,17 +579,18 @@ object LuckyStarRpcCall {
         //   strategy == "SIGNIN_AND_RECEIVE" -> signinandreceive(1.0) 在前，recordsignin(1.1) 兜底
         //   其余                              -> recordsignin(1.1) 在前，signinandreceive(1.0) 兜底
         // py 只对 recordsignin 使用 v1.1，不存在 v1.0 的额外探测。
+        // 真机抓包：signinandreceive 使用 POST，recordsignin 使用 GET，方法不能统一
         val order = if (strategy == "SIGNIN_AND_RECEIVE") {
-            listOf(Pair(API_SIGNIN, "1.0"), Pair(API_RECORD_SIGNIN, "1.1"))
+            listOf(Triple(API_SIGNIN, "1.0", "POST"), Triple(API_RECORD_SIGNIN, "1.1", "GET"))
         } else {
-            listOf(Pair(API_RECORD_SIGNIN, "1.1"), Pair(API_SIGNIN, "1.0"))
+            listOf(Triple(API_RECORD_SIGNIN, "1.1", "GET"), Triple(API_SIGNIN, "1.0", "POST"))
         }
 
         var primaryResult: ElemeMtopUtil.MtopResult? = null
         var lastResult = ElemeMtopUtil.MtopResult(isSuccess = false, isNotLogin = false, errorMsg = "未执行")
-        for ((idx, pair) in order.withIndex()) {
-            val (api, ver) = pair
-            val res = ElemeMtopUtil.execute(api, data.toString(), cookie, method = "GET", version = ver, extraHeaders = headers)
+        for ((idx, item) in order.withIndex()) {
+            val (api, ver, httpMethod) = item
+            val res = ElemeMtopUtil.execute(api, data.toString(), cookie, method = httpMethod, version = ver, extraHeaders = headers)
             if (idx == 0) {
                 primaryResult = res
             }
@@ -634,7 +637,9 @@ object LuckyStarRpcCall {
             put("extParams", "{\"desc\":\"幸运福利\"}")
         }
         val headers = mapOf("asac" to ASAC_LOTTERY_DRAW)
-        return ElemeMtopUtil.execute(API_LOTTERY_DRAW, data.toString(), cookie, method = "GET", extraHeaders = headers)
+        // 真机抓包为 POST，GET 会被网关按无效请求处理
+        return ElemeMtopUtil.execute(API_LOTTERY_DRAW, data.toString(), cookie, method = "POST",
+            extraHeaders = headers, bypassRiskBlock = true)
     }
 
     /**
@@ -655,7 +660,9 @@ object LuckyStarRpcCall {
             }
         }
         val headers = mapOf("asac" to ASAC_ORDER_FREE_DRAW)
-        return ElemeMtopUtil.execute(API_ORDERFREE_DRAW, data.toString(), cookie, method = "GET", extraHeaders = headers)
+        // 与 幸运星.py 一致：mtop 抽奖类请求使用 POST
+        return ElemeMtopUtil.execute(API_ORDERFREE_DRAW, data.toString(), cookie, method = "POST",
+            extraHeaders = headers, bypassRiskBlock = true)
     }
 
     /**
@@ -820,7 +827,8 @@ object LuckyStarRpcCall {
             put("longitude", lng)
             put("instance", "INNER")
         }
-        return ElemeMtopUtil.send(API_ETMD_HOMEPAGE, data.toString(), cookie, method = "GET", version = "1.0")
+        return ElemeMtopUtil.send(API_ETMD_HOMEPAGE, data.toString(), cookie, method = "GET",
+            version = "1.0", bypassRiskBlock = true)
     }
 
     /**
@@ -835,7 +843,8 @@ object LuckyStarRpcCall {
             put("longitude", lng)
             put("instance", "INNER")
         }
-        return ElemeMtopUtil.send(API_ETMD_SIGN_QUERY, data.toString(), cookie, method = "GET", version = "1.0")
+        return ElemeMtopUtil.send(API_ETMD_SIGN_QUERY, data.toString(), cookie, method = "GET",
+            version = "1.0", bypassRiskBlock = true)
     }
 
     /**
@@ -851,7 +860,8 @@ object LuckyStarRpcCall {
             put("longitude", lng)
             put("instance", "INNER")
         }
-        return ElemeMtopUtil.execute(API_ETMD_SIGN_RECORD, data.toString(), cookie, method = "GET", version = "1.1")
+        return ElemeMtopUtil.execute(API_ETMD_SIGN_RECORD, data.toString(), cookie, method = "GET",
+            version = "1.1", bypassRiskBlock = true)
     }
 
     /**
@@ -875,6 +885,8 @@ object LuckyStarRpcCall {
             put("token", actualToken)
             put("instance", "INNER")
         }
-        return ElemeMtopUtil.execute(API_ETMD_ICON_DRAW, data.toString(), cookie, method = "GET", version = "1.0")
+        // 真机抓包：免单开奖 icondraw 使用 POST；有次数就抽，不受其他任务风控阻断
+        return ElemeMtopUtil.execute(API_ETMD_ICON_DRAW, data.toString(), cookie, method = "POST",
+            version = "1.0", bypassRiskBlock = true)
     }
 }

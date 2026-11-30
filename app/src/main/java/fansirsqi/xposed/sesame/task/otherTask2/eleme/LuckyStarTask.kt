@@ -35,9 +35,8 @@ object LuckyStarTask {
         try {
             val initCookie = ElemeAuth.ensureCookie()
             if (initCookie.isEmpty() || !ElemeAuth.isBound()) {
-                val reason = if (initCookie.isEmpty()) "未获取到有效登录凭证(账号未绑定或换票失败)" else "当前未关联有效饿了么账号"
-                Log.other("饿了么", "[幸运星] $reason，自动关闭【幸运星任务】开关并退出")
-                ElemeTask.disableElemeLuckyStar(reason)
+                // 网络异常也会导致换票失败，不能据此自动关闭开关；跳过本轮，等用户或有网时重试
+                Log.other("饿了么", "[幸运星] 未获取到有效登录凭证或账号未绑定，本轮跳过（不自动关闭开关），请在支付宝打开饿了么小程序完成授权")
                 return
             }
 
@@ -102,18 +101,18 @@ object LuckyStarTask {
                         when {
                             signRes.isSuccess -> {
                                 Status.setFlagToday(FLAG_SIGNIN)
+                                // 奖励只按签到响应里的 rewards 解析，不拿首页数据兜底
                                 val rewText = extractSignInReward(signRes.data)
                                 val rewMsg = if (rewText.isNotEmpty()) ": $rewText" else ""
                                 Log.other("饿了么", "[幸运星] 签到打卡$rewMsg")
                             }
                             signRes.errorCode.contains("REPEAT") || signRes.errorCode.contains("ALREADY") ||
                                 signRes.errorMsg.contains("已签到") -> Status.setFlagToday(FLAG_SIGNIN)
-                            // 失败不置位：签到失败属可重试状态，下一轮触发会继续尝试；但必须留下完整响应便于定位
+                            // 失败不置位：下一轮仍会重试；运行日志只给失败原因，完整响应进调试日志
                             else -> {
-                                val rawResp = signRes.rawJson?.toString() ?: ElemeMtopUtil.lastResponse ?: signRes.errorMsg
-                                val detail = "[幸运星] ❌ 签到失败: ${signRes.errorCode}::${signRes.errorMsg}\n完整响应:\n$rawResp"
-                                Log.error(TAG, detail)
-                                Log.other("饿了么", detail)
+                                Log.other("饿了么", "[幸运星] ❌ 签到失败: ${signRes.errorCode}::${signRes.errorMsg}")
+                                val rawResp = signRes.rawJson?.toString() ?: ElemeMtopUtil.lastResponse ?: "无响应内容"
+                                Log.runtime(TAG, "[幸运星] 签到失败完整响应(${signRes.errorCode}):\n$rawResp")
                             }
                         }
                         Thread.sleep(RandomUtil.nextGaussianLong(500, 1000))
@@ -599,7 +598,9 @@ object LuckyStarTask {
 
     private fun extractSignInReward(data: JSONObject?): String {
         if (data == null) return ""
-        val rewards = data.optJSONArray("rewards") ?: return ""
+        // 与 幸运星.py parse_ret 一致：成功响应的业务数据在 data.data
+        val root = data.optJSONObject("data") ?: data
+        val rewards = root.optJSONArray("rewards") ?: return ""
         var total = 0
         var ptype = "幸运星"
         for (i in 0 until rewards.length()) {

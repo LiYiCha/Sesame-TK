@@ -41,8 +41,11 @@ public class UIConfig {
         File targetFile = Files.getTargetFileofDir(Files.CONFIG_DIR, "app_config.json");
         try {
             if (targetFile.exists()) {
-                String json = Files.readFromFile(targetFile);
-                if (!json.trim().isEmpty()) {
+                // 安全读取：IO 失败不能当成空配置而重置
+                String json = Files.readFromFileSafe(targetFile);
+                if (json == null) {
+                    Log.error(TAG, "读取失败，已保留原 app_config.json 不做重置");
+                } else if (!json.trim().isEmpty()) {
                     JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue(json);
                     String formatted = JsonUtil.formatJson(INSTANCE);
                     if (formatted != null && !formatted.equals(json)) {
@@ -50,7 +53,7 @@ public class UIConfig {
                         Files.write2File(formatted, targetFile);
                     }
                 } else {
-                    resetToDefault();
+                    Log.error(TAG, "app_config.json 内容为空，已保留原文件不做重置");
                 }
             } else {
                 resetToDefault();
@@ -58,13 +61,8 @@ public class UIConfig {
             }
         } catch (Exception e) {
             Log.printStackTrace(TAG, e);
-            Log.runtime(TAG, "重置" + TAG + "配置");
-            resetToDefault();
-            try {
-                Files.write2File(JsonUtil.formatJson(INSTANCE), targetFile);
-            } catch (Exception e2) {
-                Log.printStackTrace(TAG, e2);
-            }
+            // 解析失败保留原文件，避免瞬时异常清空 UI 配置
+            Log.error(TAG, "加载失败，已保留原 app_config.json 不做重置");
         }
         INSTANCE.setInit(true);
         return INSTANCE;

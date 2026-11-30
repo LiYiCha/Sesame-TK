@@ -25,9 +25,8 @@ object BurstRedTask {
         try {
             val initCookie = ElemeAuth.ensureCookie()
             if (initCookie.isEmpty() || !ElemeAuth.isBound()) {
-                val reason = if (initCookie.isEmpty()) "未获取到有效登录凭证(账号未绑定或换票失败)" else "当前未关联有效饿了么账号"
-                Log.other("饿了么", "[爆红包] $reason，自动关闭【外卖爆红包】开关并退出")
-                ElemeTask.disableElemeBurstRed(reason)
+                // 网络异常同样会让换票失败，不能据此自动关闭开关；跳过本轮即可
+                Log.other("饿了么", "[爆红包] 未获取到有效登录凭证或账号未绑定，本轮跳过（不自动关闭开关），请在支付宝打开饿了么小程序完成授权")
                 return
             }
 

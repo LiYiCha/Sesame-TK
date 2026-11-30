@@ -7,6 +7,7 @@ import fansirsqi.xposed.sesame.util.Log;
 import lombok.Getter;
 import fansirsqi.xposed.sesame.entity.UserEntity;
 import fansirsqi.xposed.sesame.hook.ApplicationHook;
+import java.io.File;
 import java.lang.reflect.Field;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -69,6 +70,8 @@ public class UserMap {
                 Log.runtime("Error getting classloader");
                 return;
             }
+            // 先保留现有数据，宿主接口失败时恢复，避免把好友列表清空后落盘
+            Map<String, UserEntity> snapshot = new HashMap<>(userMap);
             try {
                 // 卸载现有数据
                 UserMap.unload();
@@ -114,6 +117,9 @@ public class UserMap {
                 }
                 UserMap.save(selfId);
             } catch (Throwable t) {
+                // 失败时恢复原好友数据，保持“失败不动数据”
+                userMap.clear();
+                userMap.putAll(snapshot);
                 Log.runtime("checkUnknownId.run err:");
                 Log.printStackTrace(t);
             }
@@ -188,18 +194,26 @@ public class UserMap {
      * @param userId 用户ID
      */
     public static synchronized void load(String userId) {
-        userMap.clear();
         if (userId == null || userId.isEmpty()) {
             return;
         }
+        File file = Files.getFriendIdMapFile(userId);
+        if (file == null || !file.exists()) {
+            // 新用户没有好友文件，清空是正常初始化
+            userMap.clear();
+            return;
+        }
         try {
-            String body = Files.readFromFile(Files.getFriendIdMapFile(userId));
-            if (body != null && !body.isEmpty()) {
-                Map<String, UserEntity.UserDto> dtoMap = JsonUtil.parseObject(body, new TypeReference<Map<String, UserEntity.UserDto>>() {
-                });
-                for (UserEntity.UserDto dto : dtoMap.values()) {
-                    userMap.put(dto.getUserId(), dto.toEntity());
-                }
+            String body = Files.readFromFileSafe(file);
+            if (body == null || body.isEmpty()) {
+                // 读取失败/空文件：保留现有好友数据，等待下次重试
+                return;
+            }
+            Map<String, UserEntity.UserDto> dtoMap = JsonUtil.parseObject(body, new TypeReference<Map<String, UserEntity.UserDto>>() {
+            });
+            userMap.clear();
+            for (UserEntity.UserDto dto : dtoMap.values()) {
+                userMap.put(dto.getUserId(), dto.toEntity());
             }
         } catch (Exception e) {
             Log.printStackTrace(e);
@@ -229,17 +243,24 @@ public class UserMap {
      * @param userId 用户ID
      */
     public static synchronized void loadSelf(String userId) {
-        userMap.clear();
         if (userId == null || userId.isEmpty()) {
             return;
         }
+        File file = Files.getSelfIdFile(userId);
+        if (file == null || !file.exists()) {
+            userMap.clear();
+            return;
+        }
         try {
-            String body = Files.readFromFile(Files.getSelfIdFile(userId));
-            if (body != null && !body.isEmpty()) {
-                UserEntity.UserDto dto = JsonUtil.parseObject(body, new TypeReference<UserEntity.UserDto>() {
-                });
-                userMap.put(dto.getUserId(), dto.toEntity());
+            String body = Files.readFromFileSafe(file);
+            if (body == null || body.isEmpty()) {
+                // 读取失败/空文件：保留现有用户数据
+                return;
             }
+            UserEntity.UserDto dto = JsonUtil.parseObject(body, new TypeReference<UserEntity.UserDto>() {
+            });
+            userMap.clear();
+            userMap.put(dto.getUserId(), dto.toEntity());
         } catch (Exception e) {
             Log.printStackTrace(e);
         }

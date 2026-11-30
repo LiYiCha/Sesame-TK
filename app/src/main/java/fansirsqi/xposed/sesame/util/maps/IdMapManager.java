@@ -75,32 +75,36 @@ public abstract class IdMapManager {
      * @param userId 用户ID。
      */
     public synchronized void load(String userId) {
-        idMap.clear();
         if (userId == null || userId.isEmpty()) {
             return;
         }
         try {
             File file = Files.getTargetFileofUser(userId, thisFileName());
-            String body = Files.readFromFile(file);
-            if (body != null && !body.isEmpty()) {
-                ObjectMapper objectMapper = new ObjectMapper();
-                Map<String, String> newMap = objectMapper.readValue(body, new TypeReference<>() {});
-                idMap.putAll(newMap);
+            String body = Files.readFromFileSafe(file);
+            if (body == null || body.isEmpty()) {
+                // 读取失败/空文件：保留内存中现有映射，不先 clear
+                return;
             }
+            ObjectMapper objectMapper = new ObjectMapper();
+            Map<String, String> newMap = objectMapper.readValue(body, new TypeReference<>() {});
+            idMap.clear();
+            idMap.putAll(newMap);
         } catch (Exception e) {
             Log.printStackTrace(e);
         }
     }
     public synchronized void load() {
-        idMap.clear();
         try {
             File file = Files.getTargetFileofDir(Files.MAIN_DIR, thisFileName());
-            String body = Files.readFromFile(file);
-            if (!body.isEmpty()) {
-                ObjectMapper objectMapper = new ObjectMapper();
-                Map<String, String> newMap = objectMapper.readValue(body, new TypeReference<>() {});
-                idMap.putAll(newMap);
+            String body = Files.readFromFileSafe(file);
+            if (body == null || body.isEmpty()) {
+                // 读取失败/空文件：保留内存中现有映射，不先 clear
+                return;
             }
+            ObjectMapper objectMapper = new ObjectMapper();
+            Map<String, String> newMap = objectMapper.readValue(body, new TypeReference<>() {});
+            idMap.clear();
+            idMap.putAll(newMap);
         } catch (Exception e) {
             Log.printStackTrace(e);
         }

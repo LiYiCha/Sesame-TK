@@ -855,14 +855,16 @@ class LogViewerViewModel : ViewModel() {
 
     fun selectAll() {
         _uiState.update { state ->
-            state.copy(selectedIndices = state.displayedLineIndices.toSet())
+            // selectedIndices 存的是当前展示列表中的位置，不是原始文件行号；
+            // 过滤状态下两者不一致，用 displayedLineIndices 会导致选中态对不上。
+            state.copy(selectedIndices = state.displayedLines.indices.toSet())
         }
     }
 
     fun invertSelection() {
         _uiState.update { state ->
             val inverted = mutableSetOf<Int>()
-            for (idx in state.displayedLineIndices) {
+            for (idx in state.displayedLines.indices) {
                 if (idx !in state.selectedIndices) {
                     inverted.add(idx)
                 }

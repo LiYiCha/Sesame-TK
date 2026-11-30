@@ -119,6 +119,12 @@ public class BaseModel extends Model {
     @Getter
     public static final BooleanModelField recordLog = new BooleanModelField("recordLog", "全部 | 记录日志", true);
     /**
+     * 测试日志：关闭后不再写入 runtime/debug 日志（hook、配置、调度、任务跳过等），默认关闭
+     */
+    @Getter
+    public static final BooleanModelField testLog =
+            new BooleanModelField("testLog", "调试日志", false);
+    /**
      * 是否显示气泡提示
      */
     @Getter

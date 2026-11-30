@@ -187,6 +187,18 @@ object ElemeAuth {
             return initialCookie
         }
 
+        // 网络/传输失败不是会话失效：不清凭据、不换票，本轮直接跳过
+        if (!checkResult.isNotLogin && isTransportFailure(checkResult)) {
+            Log.other("饿了么", "[授权] 会话校验无响应（网络异常），保留本地凭据，本轮不刷新 token")
+            return null
+        }
+
+        // 服务端响应了但只是业务失败（限流/活动异常等），登录态仍然有效
+        if (!checkResult.isNotLogin) {
+            Log.runtime(TAG, "会话校验业务失败但非未登录，继续使用现有凭据: ${checkResult.errorCode} ${checkResult.errorMsg}")
+            return initialCookie
+        }
+
         Log.other("饿了么", "[授权] 检测到当前饿了么会话已失效，开始自动换票刷新自愈...")
         invalidate()
         val newCookie = ensureCookie(force = true)
@@ -203,6 +215,15 @@ object ElemeAuth {
             Log.other("饿了么", "[授权] ⚠️ 换票后会话校验仍未通过，请在支付宝手动打开饿了么小程序完成登录")
             return null
         }
+    }
+
+    /**
+     * 区分网络/解析失败与真正的会话失效，避免无网络时误清凭据、误换票
+     */
+    private fun isTransportFailure(result: ElemeMtopUtil.MtopResult): Boolean {
+        if (result.rawJson != null) return false
+        val msg = result.errorMsg
+        return msg.contains("网络请求失败") || msg.contains("未收到响应") || msg.contains("解析 JSON")
     }
 
     /**

@@ -133,7 +133,9 @@ object DataStore {
             try {
                 return mapper.convertValue(it, typeRef)
             } catch (e: Exception) {
-                Log.w(TAG, "Data mismatch for key $key, overwriting with default.", e)
+                // 类型转换失败时只返回默认值，不覆盖、不落盘，避免瞬时异常清空已有数据
+                Log.w(TAG, "Data mismatch for key $key, returning default without overwriting.", e)
+                return createDefault(typeRef)
             }
         }
 
@@ -247,11 +249,25 @@ object DataStore {
                     // 更新加载时间，避免 Watcher 再次触发加载
                     lastLoadedTime.set(storageFile.lastModified())
                 } else {
-                    // 如果 rename 失败（跨分区或权限），尝试复制+删除
-                    storageFile.delete() // 强制删除旧文件
-                    if (tempFile.renameTo(storageFile)) {
+                    // rename 失败时先保留旧文件副本，失败可恢复，避免数据只剩删除操作可走
+                    val backup = File(storageFile.parentFile, storageFile.name + ".bak")
+                    try {
+                        if (storageFile.exists()) {
+                            storageFile.copyTo(backup, overwrite = true)
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to backup storage file before rename fallback", e)
+                    }
+                    if (storageFile.delete() && tempFile.renameTo(storageFile)) {
                         lastLoadedTime.set(storageFile.lastModified())
                     } else {
+                        try {
+                            if (backup.exists()) {
+                                backup.copyTo(storageFile, overwrite = true)
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to restore storage backup", e)
+                        }
                         Log.e(TAG, "Failed to rename temp file to storage file")
                     }
                 }
