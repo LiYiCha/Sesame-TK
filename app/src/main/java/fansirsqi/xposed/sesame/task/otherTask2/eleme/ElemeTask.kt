@@ -190,16 +190,17 @@ class ElemeTask : ModelTask() {
                 // 同一轮内任一子任务命中 USER_RISK 后，后续子任务的一切请求都会被拦截
                 ElemeMtopUtil.resetAccountRiskFlag()
 
+                // 对齐抓包生命周期：先执行幸运星签到与任务，再执行抽免单与爆红包
+                if (elemeLuckyStar.value) {
+                    LuckyStarTask.handle()
+                }
+
                 if (elemeFreeOrder.value) {
                     FreeOrderTask.handle()
                 }
 
                 if (elemeBurstRed.value && !Status.hasFlagToday("Eleme_BurstRed_Done")) {
                     BurstRedTask.handle()
-                }
-
-                if (elemeLuckyStar.value) {
-                    LuckyStarTask.handle()
                 }
             } catch (t: Throwable) {
                 if (t is java.util.concurrent.CancellationException || t is InterruptedException || t.cause is InterruptedException) {

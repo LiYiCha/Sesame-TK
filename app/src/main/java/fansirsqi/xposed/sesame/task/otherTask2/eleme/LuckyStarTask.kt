@@ -95,9 +95,7 @@ object LuckyStarTask {
                         val copyId = todayDto?.optJSONObject("extInfo")?.optString("copyId").orEmpty()
                             .ifEmpty { signinData.optJSONObject("extInfo")?.optString("copyId").orEmpty() }
                         val strategy = signinData.optString("signInRewardStrategy")
-                        val awards = todayDto?.optJSONObject("extInfo")?.optJSONArray("stageAward")
-                        val award = awards?.optJSONObject(0)
-                        val signRes = LuckyStarRpcCall.signIn(cookie, copyId, strategy, award)
+                        val signRes = LuckyStarRpcCall.signIn(cookie, copyId, strategy)
                         when {
                             signRes.isSuccess -> {
                                 Status.setFlagToday(FLAG_SIGNIN)

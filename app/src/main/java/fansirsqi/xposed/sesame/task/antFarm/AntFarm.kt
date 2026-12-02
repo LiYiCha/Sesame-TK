@@ -4406,31 +4406,44 @@ class AntFarm : ModelTask() {
 
     private suspend fun drawGameCenterAward() {
         try {
-            var rights = queryFarmDrawRights() ?: return
+            var round = 0
+            while (round < 3) {
+                round++
+                var rights = queryFarmDrawRights() ?: return
 
-            // 1. 先领取当前已经产生的宝箱
-            if (rights.canUse > 0) {
-                Log.runtime(TAG, "当前有 ${rights.canUse} 个宝箱待开启...")
-                openFarmGameCenterBoxes(rights.canUse)
-                rights = queryFarmDrawRights() ?: rights
-            }
-
-            // 2. 额度未满且当前没有可领的宝箱时，上报小游戏补齐
-            if (rights.canUse == 0) {
-                val remainToTask = rights.remain
-                if (remainToTask > 0) {
-                    Log.runtime(TAG, "宝箱进度: ${rights.used}/${rights.limit}，开始自动刷任务补齐...")
-                    GameTask.Farm_ddply.report(remainToTask)
-
-                    // 上报只负责刷出额度，额度要重查后按真实数量领取，否则奖励会一直挂着
-                    delay(2000)
-                    val refreshed = queryFarmDrawRights()
-                    if (refreshed != null && refreshed.canUse > 0) {
-                        Log.runtime(TAG, "上报后领取 ${refreshed.canUse} 个宝箱...")
-                        openFarmGameCenterBoxes(refreshed.canUse)
+                // 1. 先领取当前已经产生的宝箱
+                if (rights.canUse > 0) {
+                    Log.runtime(TAG, "当前有 ${rights.canUse} 个宝箱待开启...")
+                    val opened = openFarmGameCenterBoxes(rights.canUse)
+                    if (opened <= 0) {
+                        Log.runtime(TAG, "宝箱开启无进展，结束本轮补齐")
+                        break
                     }
-                } else {
-                    Log.runtime(TAG, "今日 ${rights.limit} 个金蛋任务已全部满额")
+                    rights = queryFarmDrawRights() ?: rights
+                }
+
+                // 2. 额度未满且当前没有可领的宝箱时，上报小游戏补齐
+                if (rights.canUse == 0) {
+                    val remainToTask = rights.remain
+                    if (remainToTask > 0) {
+                        Log.runtime(TAG, "宝箱进度: ${rights.used}/${rights.limit}，开始自动刷任务补齐...")
+                        GameTask.Farm_ddply.report(remainToTask)
+
+                        // 上报只负责刷出额度，额度要重查后按真实数量领取，否则奖励会一直挂着
+                        delay(2000)
+                        val refreshed = queryFarmDrawRights() ?: break
+                        if (refreshed.canUse > 0) {
+                            Log.runtime(TAG, "上报后领取 ${refreshed.canUse} 个宝箱...")
+                            val openedAfterReport = openFarmGameCenterBoxes(refreshed.canUse)
+                            if (openedAfterReport <= 0) break
+                        } else {
+                            // 上报后仍无可用宝箱，避免无意义重复上报
+                            break
+                        }
+                    } else {
+                        Log.runtime(TAG, "今日 ${rights.limit} 个金蛋任务已全部满额")
+                        break
+                    }
                 }
             }
 

@@ -629,18 +629,30 @@ object ElemeMtopUtil {
             val btype = dis?.optString("benefitType").orEmpty()
                 .ifEmpty { uppDis?.optString("benefitType").orEmpty() }
                 .ifEmpty { it.optString("prizeType") }
-            val amount = dis?.optString("reductionYuan").orEmpty().ifEmpty { null }
-                ?: dis?.optString("reduction").orEmpty().ifEmpty { null }
-                ?: dis?.optString("amount").orEmpty().ifEmpty { null }
-                ?: uppDis?.optString("reductionYuan").orEmpty().ifEmpty { null }
-                ?: uppDis?.optString("reduction").orEmpty().ifEmpty { null }
-                ?: uppDis?.optString("amount").orEmpty().ifEmpty { null }
-                ?: it.optString("prizeAmount").orEmpty().ifEmpty { null }
-                ?: it.optString("prizeValue").orEmpty().ifEmpty { null }
-                ?: it.optString("equityValue").orEmpty().ifEmpty { null }
-                ?: it.optString("value").orEmpty().ifEmpty { null }
-                ?: it.optString("amount").orEmpty().ifEmpty { null }
-                ?: it.optString("prizeNum").orEmpty().ifEmpty { null }
+            val amount = if (btype == "VIRTUAL_INTEGRAL" || btype == "STAR") {
+                // 幸运星/虚拟积分仅提取真实数值字段，严禁读取 reductionYuan 虚构“元”单位
+                it.optString("prizeValue").orEmpty().ifEmpty { null }
+                    ?: it.optString("equityValue").orEmpty().ifEmpty { null }
+                    ?: it.optString("value").orEmpty().ifEmpty { null }
+                    ?: it.optString("prizeAmount").orEmpty().ifEmpty { null }
+                    ?: it.optString("amount").orEmpty().ifEmpty { null }
+                    ?: it.optString("prizeNum").orEmpty().ifEmpty { null }
+                    ?: dis?.optString("amount").orEmpty().ifEmpty { null }
+                    ?: uppDis?.optString("amount").orEmpty().ifEmpty { null }
+            } else {
+                dis?.optString("reductionYuan").orEmpty().ifEmpty { null }
+                    ?: dis?.optString("reduction").orEmpty().ifEmpty { null }
+                    ?: dis?.optString("amount").orEmpty().ifEmpty { null }
+                    ?: uppDis?.optString("reductionYuan").orEmpty().ifEmpty { null }
+                    ?: uppDis?.optString("reduction").orEmpty().ifEmpty { null }
+                    ?: uppDis?.optString("amount").orEmpty().ifEmpty { null }
+                    ?: it.optString("prizeAmount").orEmpty().ifEmpty { null }
+                    ?: it.optString("prizeValue").orEmpty().ifEmpty { null }
+                    ?: it.optString("equityValue").orEmpty().ifEmpty { null }
+                    ?: it.optString("value").orEmpty().ifEmpty { null }
+                    ?: it.optString("amount").orEmpty().ifEmpty { null }
+                    ?: it.optString("prizeNum").orEmpty().ifEmpty { null }
+            }
             val unit = it.optString("prizeUnit").ifEmpty { it.optString("unit") }
             var name = info?.optString("title").orEmpty()
                 .ifEmpty { it.optString("prizeName") }
@@ -659,13 +671,10 @@ object ElemeMtopUtil {
             if (amount.isNullOrEmpty() && name.isEmpty()) continue
             when {
                 btype == "VIRTUAL_INTEGRAL" || btype == "STAR" -> {
-                    val yuan = dis?.optString("reductionYuan").orEmpty()
-                        .ifEmpty { uppDis?.optString("reductionYuan").orEmpty() }
-                    val yuanText = if (yuan.isNotEmpty()) "（${yuan}元）" else ""
                     if (!amount.isNullOrEmpty()) {
-                        out.add("+$amount 幸运星$yuanText")
+                        out.add("+$amount 幸运星")
                     } else {
-                        out.add("幸运星$yuanText")
+                        out.add("幸运星")
                     }
                 }
                 !amount.isNullOrEmpty() && name.isNotEmpty() && !name.contains(amount) ->
@@ -1458,7 +1467,7 @@ object ElemeMtopUtil {
         val encodedTtid = URLEncoder.encode(ttid, "UTF-8")
 
         val isPost = method.equals("POST", ignoreCase = true)
-        val commonQuery = "jsv=$JSV&appKey=$APP_KEY&t=$timestamp&sign=$sign&api=$api&dataType=json&method=${if (isPost) "POST" else "GET"}&timeout=10000&v=$version&type=originaljson&ttid=$encodedTtid&accountSite=eleme&enableCookie=true&prefetchTimeout=10000&mpHost=waimai-guide.ele.me&_bx-m=0.0.15"
+        val commonQuery = "jsv=$JSV&appKey=$APP_KEY&t=$timestamp&sign=$sign&api=$api&dataType=json&method=${if (isPost) "POST" else "GET"}&timeout=10000&v=$version&type=originaljson&ttid=$encodedTtid&accountSite=eleme&native=true&enableCookie=true&prefetchTimeout=10000&mpHost=waimai-guide.ele.me&_bx-m=0.0.15"
         val requestUrl = if (isPost) {
             "https://waimai-guide.ele.me/h5/$api/$version/2.0/?$commonQuery"
         } else {

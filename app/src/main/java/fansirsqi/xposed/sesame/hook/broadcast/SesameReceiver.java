@@ -98,10 +98,6 @@ public class SesameReceiver extends BroadcastReceiver {
                             String env = XpFrameworkDetector.getEnvironmentSummary();
                             reply.putExtra("framework", XpFrameworkDetector.getFrameworkSummary());
                             reply.putExtra("xp_env", env);
-                            String npatchMode = XpFrameworkDetector.detectNPatchMode(context);
-                            reply.putExtra("npatch_mode", npatchMode);
-                            // 写入 DataStore，供 UI 进程冷启动读取
-                            XpFrameworkDetector.saveNPatchMode(npatchMode);
                             Files.saveXpEnv(env);
                         } catch (Throwable ignored) {}
                         context.sendBroadcast(reply);

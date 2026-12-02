@@ -1,6 +1,7 @@
 package fansirsqi.xposed.sesame.task.otherTask2.eleme
 
 import fansirsqi.xposed.sesame.hook.internal.LocationHelper
+import fansirsqi.xposed.sesame.util.Log
 import org.json.JSONObject
 
 /**
@@ -8,6 +9,7 @@ import org.json.JSONObject
  * 统一复用 ElemeMtopUtil（支持 H5 MTOP 签名与请求协议）
  */
 object LuckyStarRpcCall {
+    private const val TAG = "LuckyStarRpcCall"
     const val API_QUERY_TASK = "mtop.ele.biz.growth.task.core.querytask"
     const val API_RECEIVE_PRIZE = "mtop.ele.biz.growth.task.core.receiveprize"
     const val API_HOMEPAGE = "mtop.alsc.interact.et.interact.center.homepage"
@@ -18,6 +20,7 @@ object LuckyStarRpcCall {
 
     // 签到与打卡
     const val API_SIGNIN = "mtop.alsc.interact.playapp.signin.component.signinandreceive"
+    // 幸运星独立签到接口（对齐 幸运星.py；koubei 接口仅属于天天免单 ETMD）
     const val API_RECORD_SIGNIN = "mtop.alsc.interact.playapp.signin.component.recordsignin"
 
     // 夺宝/抽奖
@@ -55,7 +58,7 @@ object LuckyStarRpcCall {
     const val ETMD_COLLECTION_ID = "2602"
     const val ETMD_BIZ_SCENE = "ETMD"
     const val ETMD_CHANNEL_SCENE = "ETMD_CHANNEL"
-    const val ETMD_VERSION = "1.10.27"
+    const val ETMD_VERSION = "1.10.29"
     const val ETMD_DEFAULT_UNION_PARAMS = "scene=bc3900efd5aa428f895605cdeabca7e8"
 
     const val ASAC_PRIZE = "alscadOjfleDPawx9zVoT0"
@@ -553,33 +556,22 @@ object LuckyStarRpcCall {
     fun signIn(
         cookie: String,
         copyId: String,
-        strategy: String,
-        award: JSONObject?
+        strategy: String
     ): ElemeMtopUtil.MtopResult {
         val (lat, lng) = getCoordinates()
-        val data = JSONObject().apply {
+        // 严格按真机抓包构造：signinandreceive 需要 spPageId，recordsignin 不需要；
+        // 两者都不发送 actCode/sceneCode/prizeMark/signInDay，否则会触发签到模式不匹配。
+        fun buildData(api: String): String = JSONObject().apply {
+            if (copyId.isNotEmpty()) put("copyId", copyId)
             put("bizScene", BIZ_SCENE)
             put("latitude", lat)
             put("longitude", lng)
-            // 对齐 幸运星.py signin：copyId 仅在有值时附加，缺失不阻断签到
-            if (copyId.isNotEmpty()) put("copyId", copyId)
-            // 对齐 py 注释「实测必传」：今日奖励的 actCode / sceneCode / prizeMark / signInDay，
-            // 缺任意一个都会返回 FAIL_BIZ_REWARD_MODE_NOT_SIGNIN_AND_RECEIVE；保留原始 JSON 类型（如 signInDay 为整型）
-            if (award != null) {
-                for (key in arrayOf("actCode", "sceneCode", "prizeMark", "signInDay")) {
-                    val v = award.opt(key)
-                    if (v != null && v != JSONObject.NULL && v.toString().isNotEmpty()) {
-                        put(key, v)
-                    }
-                }
-            }
-        }
+            if (api == API_SIGNIN) put("spPageId", SP_PAGE_ID)
+            put("instance", "INNER")
+        }.toString()
+
         val headers = mapOf("asac" to ASAC_SIGNIN)
-        // 接口尝试顺序严格对齐 幸运星.py signin：
-        //   strategy == "SIGNIN_AND_RECEIVE" -> signinandreceive(1.0) 在前，recordsignin(1.1) 兜底
-        //   其余                              -> recordsignin(1.1) 在前，signinandreceive(1.0) 兜底
-        // py 只对 recordsignin 使用 v1.1，不存在 v1.0 的额外探测。
-        // 真机抓包：signinandreceive 使用 POST，recordsignin 使用 GET，方法不能统一
+        // 真机抓包：signinandreceive POST，recordsignin GET
         val order = if (strategy == "SIGNIN_AND_RECEIVE") {
             listOf(Triple(API_SIGNIN, "1.0", "POST"), Triple(API_RECORD_SIGNIN, "1.1", "GET"))
         } else {
@@ -590,7 +582,10 @@ object LuckyStarRpcCall {
         var lastResult = ElemeMtopUtil.MtopResult(isSuccess = false, isNotLogin = false, errorMsg = "未执行")
         for ((idx, item) in order.withIndex()) {
             val (api, ver, httpMethod) = item
-            val res = ElemeMtopUtil.execute(api, data.toString(), cookie, method = httpMethod, version = ver, extraHeaders = headers)
+            val requestData = buildData(api)
+            Log.runtime(TAG, "[签到] $api v$ver $httpMethod data=$requestData")
+            val res = ElemeMtopUtil.execute(api, requestData, cookie, method = httpMethod,
+                version = ver, extraHeaders = headers)
             if (idx == 0) {
                 primaryResult = res
             }
@@ -602,11 +597,15 @@ object LuckyStarRpcCall {
             if (err.contains("已签到") || err.contains("REPEAT") || err.contains("ALREADY")) {
                 return res
             }
+            // 只有“接口不存在/签到模式不匹配”才值得尝试另一个接口；网络异常直接返回
+            val canFallback = err.contains("API_NOT_FOUNDED") || err.contains("NOT_FOUNDED") ||
+                    err.contains("REWARD_MODE_NOT_SIGNIN_AND_RECEIVE") || err.contains("NOT_SIGNIN_AND_RECEIVE")
+            if (!canFallback) {
+                return res
+            }
         }
-        // 若兜底接口仅因模式不匹配/下线失败，返回主接口的真实失败结果，避免掩盖真实原因
-        val lastErr = "${lastResult.errorCode} ${lastResult.errorMsg}"
-        val isFallbackModeMismatch = lastErr.contains("REWARD_MODE_NOT_SIGNIN_AND_RECEIVE") || lastErr.contains("NOT_FOUNDED")
-        if (primaryResult != null && !primaryResult.isSuccess && isFallbackModeMismatch) {
+        // 兜底接口也失败时，优先返回主接口的真实失败原因
+        if (primaryResult != null && !primaryResult.isSuccess) {
             return primaryResult
         }
         return lastResult

@@ -88,14 +88,20 @@ object ElemeHttpUtil {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val resp = stream?.bufferedReader()?.use { it.readText() }
             if (code !in 200..299) {
-                Log.other("饿了么", "$method HTTP 异常状态码: $code, 响应内容: $resp")
+                val detail = "$method HTTP 异常状态码: $code (URL: $urlStr), 完整响应: $resp"
+                Log.error("ElemeHttpUtil", detail)
+                Log.other("饿了么", "❌ $detail")
                 Pair(null, code >= 500)
             } else {
                 Pair(resp, false)
             }
         } catch (t: Throwable) {
-            val errMsg = t.message ?: t.javaClass.simpleName
-            Log.other("饿了么", "$method 网络请求异常: $errMsg (URL: ${urlStr.substringBefore('?')})")
+            val errType = t.javaClass.simpleName
+            val errMsg = t.message ?: errType
+            val causeMsg = t.cause?.let { " | cause=${it.javaClass.simpleName}:${it.message}" }.orEmpty()
+            val detail = "$method 网络请求异常 [$errType]: $errMsg$causeMsg (URL: $urlStr)"
+            Log.error("ElemeHttpUtil", detail)
+            Log.other("饿了么", "❌ $detail")
             Pair(null, true)
         } finally {
             conn?.disconnect()

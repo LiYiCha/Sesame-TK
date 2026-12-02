@@ -136,60 +136,6 @@ object XpFrameworkDetector {
         }.getOrDefault("[XP环境] 未检测到活跃框架")
     }
 
-    private const val KEY_NPATCH_MODE = "npatch_mode"
-
-    /**
-     * 保存 NPatch 修补模式
-     */
-    @JvmStatic
-    fun saveNPatchMode(mode: String?) {
-        try {
-            if (!DataStore.isLoaded()) DataStore.init(Files.CONFIG_DIR)
-            DataStore.put(KEY_NPATCH_MODE, mode?.trim().orEmpty())
-        } catch (_: Throwable) {
-        }
-    }
-
-    @JvmStatic
-    fun getNPatchMode(): String? {
-        return try {
-            if (!DataStore.isLoaded()) DataStore.init(Files.CONFIG_DIR)
-            DataStore.get(KEY_NPATCH_MODE, String::class.java)?.takeIf { it.isNotBlank() }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /**
-     * 检测 NPatch 修补模式（非 NPatch 返回空字符串）
-     * 集成模式：assets/npatch/modules 下内嵌了模块
-     * 本地模式：assets/npatch 下存在 loader/so，模块由 NPatch 管理器提供
-     */
-    @JvmStatic
-    fun detectNPatchMode(context: Context?): String {
-        val ctx = try {
-            context ?: AppContext.getContext()
-        } catch (_: Throwable) {
-            null
-        } ?: return ""
-        try {
-            val modules = ctx.assets.list("npatch/modules")
-            if (!modules.isNullOrEmpty()) return "集成模式"
-        } catch (_: Throwable) {
-        }
-        try {
-            val assets = ctx.assets.list("npatch")
-            if (!assets.isNullOrEmpty()) return "本地模式"
-        } catch (_: Throwable) {
-        }
-        try {
-            val appInfo = ctx.packageManager.getApplicationInfo(ctx.packageName, PackageManager.GET_META_DATA)
-            if (appInfo.metaData?.containsKey("npatch") == true) return "本地模式"
-        } catch (_: Throwable) {
-        }
-        return ""
-    }
-
     private fun detectFrameworkName(classLoader: ClassLoader?, context: Context?): String {
         // 1. 优先检查 NPatch / LSPatch 应用元数据 (AndroidManifest meta-data)
         if (context != null) {

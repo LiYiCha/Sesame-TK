@@ -155,10 +155,6 @@ class MainActivity : BaseActivity() {
                             if (!fw.isNullOrBlank()) {
                                 ViewAppInfo.xpFrameworkVersion = fw
                             }
-                            intent.getStringExtra("npatch_mode")?.let {
-                                ViewAppInfo.npatchMode = it
-                                XpFrameworkDetector.saveNPatchMode(it)
-                            }
                             val currentUser = deviceInfoState.value["当前账号"] ?: "未登录"
                             deviceInfoState.value = DeviceInfoUtil.showInfo(verifyId, currentUser)
                         }

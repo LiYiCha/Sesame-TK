@@ -178,15 +178,8 @@ public class SettingActivity extends BaseActivity {
 
     /** 菜单：自动运行开关 */
     private static final int MENU_AUTO_RUN = 9;
-    /** 菜单：运行模块-全部运行 */
-    private static final int MENU_RUN_ALL = 100;
-    /** 菜单：运行模块-单项起始 id */
-    private static final int MENU_RUN_ITEM_BASE = 101;
     /** 菜单：选择一个模块立即运行一次 */
     private static final int MENU_RUN_ONCE = 11;
-
-    /** 当前菜单中「运行模块」子项对应的模型，下标与子项 id 对应 */
-    private final List<Model> pendingRunModels = new ArrayList<>();
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
@@ -204,19 +197,6 @@ public class SettingActivity extends BaseActivity {
         autoRunItem.setCheckable(true);
         autoRunItem.setChecked(autoRun);
         menu.add(0, MENU_RUN_ONCE, 11, "单次运行");
-        pendingRunModels.clear();
-        if (!autoRun) {
-            // 运行模块：直接点选要运行的改动模块
-            List<Model> models = PendingRunStore.getPendingTaskModels(this, this.userId);
-            if (!models.isEmpty()) {
-                pendingRunModels.addAll(models);
-                SubMenu runMenu = menu.addSubMenu(0, 8, 9, "运行模块");
-                runMenu.add(0, MENU_RUN_ALL, 0, "全部运行");
-                for (int i = 0; i < models.size(); i++) {
-                    runMenu.add(0, MENU_RUN_ITEM_BASE + i, i + 1, models.get(i).getName());
-                }
-            }
-        }
         return super.onCreateOptionsMenu(menu);
     }
 
@@ -285,23 +265,11 @@ public class SettingActivity extends BaseActivity {
                 cm.setPrimaryClip(clipData);
                 ToastUtil.showToastWithDelay(this, "复制成功！", 100);
                 break;
-            case 8:
-                // 子菜单容器，无直接点击行为
-                break;
             case MENU_AUTO_RUN:
                 toggleAutoRun();
                 break;
             case MENU_RUN_ONCE:
                 RunModuleMenu.show(this, userId, this::save);
-                break;
-            default:
-                if (item.getItemId() == MENU_RUN_ALL) {
-                    runPendingModules(null);
-                } else if (item.getItemId() >= MENU_RUN_ITEM_BASE
-                        && item.getItemId() < MENU_RUN_ITEM_BASE + pendingRunModels.size()) {
-                    runPendingModules(Collections.singletonList(
-                            pendingRunModels.get(item.getItemId() - MENU_RUN_ITEM_BASE)));
-                }
                 break;
         }
         return super.onOptionsItemSelected(item);
@@ -361,30 +329,6 @@ public class SettingActivity extends BaseActivity {
         ToastUtil.showToastWithDelay(this, hotOnly
                 ? "已关闭：保存后仅保存配置"
                 : "已开启：保存后自动运行", 100);
-    }
-
-    /**
-     * 运行待运行模块：selected 为 null 时运行全部，否则只运行选中的模块
-     */
-    private void runPendingModules(List<Model> selected) {
-        List<Model> targets = selected != null ? selected : pendingRunModels;
-        if (StringUtil.isEmpty(this.userId) || targets.isEmpty()) {
-            ToastUtil.showToastWithDelay(this, "无待运行模块", 100);
-            return;
-        }
-        try {
-            List<String> codes = new ArrayList<>();
-            for (Model model : targets) {
-                codes.add(model.getClass().getSimpleName());
-            }
-            Intent intent = new Intent("com.eg.android.AlipayGphone.sesame.runChangedModules");
-            intent.putExtra("userId", this.userId);
-            intent.putExtra("version", Config.peekApplyVersion());
-            intent.putExtra("models", TextUtils.join(",", codes));
-            sendBroadcast(intent);
-        } catch (Throwable th) {
-            Log.printStackTrace(th);
-        }
     }
 
     /**

@@ -1272,13 +1272,6 @@ object DeviceInfoUtil {
         val xpEnv = ViewAppInfo.xpEnvSummary.takeIf { it.isNotBlank() && it != "未激活 / 未检测到" }
             ?: runCatching { XpFrameworkDetector.getEnvironmentSummary() }.getOrDefault("未激活 / 未检测到")
         infoMap["XP 环境"] = xpEnv
-        val npatchMode = ViewAppInfo.npatchMode.takeIf { it.isNotBlank() }
-            ?: runCatching { XpFrameworkDetector.getNPatchMode() }.getOrNull()
-        // 仅当前环境确认为 NPatch 时展示，避免残留上次模式
-        if (npatchMode != null && npatchMode.isNotBlank() && xpEnv.contains("NPatch")) {
-            ViewAppInfo.npatchMode = npatchMode
-            infoMap["NPatch 模式"] = npatchMode
-        }
         infoMap["Product"] = "${Build.MANUFACTURER} ${Build.PRODUCT}"
         infoMap["Device"] = getDeviceName()
         infoMap["设备UA"] = runCatching {

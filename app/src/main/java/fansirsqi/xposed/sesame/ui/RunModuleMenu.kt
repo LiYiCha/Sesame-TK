@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -53,6 +54,12 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import fansirsqi.xposed.sesame.R
 import fansirsqi.xposed.sesame.data.Config
 import fansirsqi.xposed.sesame.model.Model
 import fansirsqi.xposed.sesame.model.ModelGroup
@@ -81,46 +88,62 @@ object RunModuleMenu {
             showPicker(context, userId)
             return
         }
-        showDialog(context) { dismiss ->
-            UnsavedConfirmDialog(
-                onSaveAndRun = {
-                    dismiss()
-                    saveAction.run()
-                    if (Config.isModify(userId) == true) {
-                        toast(context, "保存失败，未运行")
-                    } else {
+        try {
+            showDialog(context) { dismiss ->
+                UnsavedConfirmDialog(
+                    onSaveAndRun = {
+                        dismiss()
+                        saveAction.run()
+                        if (Config.isModify(userId) == true) {
+                            toast(context, "保存失败，未运行")
+                        } else {
+                            showPicker(context, userId)
+                        }
+                    },
+                    onRunDirect = {
+                        dismiss()
+                        toast(context, "将按已保存的配置运行")
                         showPicker(context, userId)
-                    }
-                },
-                onRunDirect = {
-                    dismiss()
-                    toast(context, "将按已保存的配置运行")
-                    showPicker(context, userId)
-                },
-                onDismiss = dismiss
-            )
+                    },
+                    onDismiss = dismiss
+                )
+            }
+        } catch (t: Throwable) {
+            Log.printStackTrace(t)
+            showNativeConfirm(context, userId, saveAction)
         }
     }
 
     private fun showPicker(context: Context, userId: String) {
-        val models = enabledTaskModels()
+        val models = getEnabledTaskModels()
         if (models.isEmpty()) {
             toast(context, "暂无已启用的任务模块")
             return
         }
-        showDialog(context) { dismiss ->
-            ModulePickerDialog(
-                models = models,
-                onSelect = { model ->
-                    dismiss()
-                    dispatch(context, userId, model)
-                },
-                onDismiss = dismiss
-            )
+        try {
+            showDialog(context) { dismiss ->
+                ModulePickerDialog(
+                    models = models,
+                    onSelect = { model ->
+                        dismiss()
+                        dispatch(context, userId, model)
+                    },
+                    onRunAll = {
+                        dismiss()
+                        dispatchAll(context, userId, models)
+                    },
+                    onDismiss = dismiss
+                )
+            }
+        } catch (t: Throwable) {
+            // Compose Dialog 在部分机型/窗口环境下可能拿不到 ViewTree owner，回退原生弹窗
+            Log.printStackTrace(t)
+            showNativePicker(context, userId, models)
         }
     }
 
-    private fun enabledTaskModels(): List<Model> {
+    @JvmStatic
+    fun getEnabledTaskModels(): List<Model> {
         val models = ArrayList<Model>()
         for (model in Model.modelArray) {
             if (model is ModelTask && model.isEnable == true) {
@@ -129,6 +152,23 @@ object RunModuleMenu {
         }
         models.sortWith(compareBy({ it.group?.ordinal ?: Int.MAX_VALUE }, { it.name ?: "" }))
         return models
+    }
+
+    private fun dispatchAll(context: Context, userId: String, models: List<Model>) {
+        try {
+            val codes = models.map { it.javaClass.simpleName }
+            val intent = Intent("com.eg.android.AlipayGphone.sesame.runChangedModules").apply {
+                putExtra("userId", userId)
+                putExtra("version", Config.peekApplyVersion())
+                putExtra("models", codes.joinToString(","))
+                putExtra("manual", true)
+            }
+            context.sendBroadcast(intent)
+            toast(context, "已发送：全部 ${models.size} 个模块")
+        } catch (t: Throwable) {
+            Log.printStackTrace(t)
+            toast(context, "发送运行指令失败")
+        }
     }
 
     private fun dispatch(context: Context, userId: String, model: Model) {
@@ -155,6 +195,10 @@ object RunModuleMenu {
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val composeView = ComposeView(context).apply {
+            // Dialog 窗口不在 Activity 的 View 树里，必须手动补 ViewTree owner，
+            // 否则 Compose 可能抛 IllegalStateException 导致设置页闪退
+            (context as? LifecycleOwner)?.let { setViewTreeLifecycleOwner(it) }
+            (context as? SavedStateRegistryOwner)?.let { setViewTreeSavedStateRegistryOwner(it) }
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 RunDialogTheme {
@@ -178,6 +222,49 @@ object RunModuleMenu {
         return dialog
     }
 
+    /** Compose 弹窗失败时的原生回退：未保存确认 */
+    private fun showNativeConfirm(context: Context, userId: String, saveAction: Runnable) {
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("存在未保存的修改")
+            .setMessage("单次运行只使用已保存的配置，未保存的开关不会生效。是否先保存再运行？")
+            .setPositiveButton("保存并运行") { _, _ ->
+                saveAction.run()
+                if (Config.isModify(userId) == true) {
+                    toast(context, "保存失败，未运行")
+                } else {
+                    showPicker(context, userId)
+                }
+            }
+            .setNeutralButton("直接运行") { _, _ ->
+                toast(context, "将按已保存的配置运行")
+                showPicker(context, userId)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        tintButtons(dialog)
+    }
+
+    /** Compose 弹窗失败时的原生回退：模块列表 */
+    private fun showNativePicker(context: Context, userId: String, models: List<Model>) {
+        val names = models.map { it.name ?: it.javaClass.simpleName }.toTypedArray()
+        val dialog = AlertDialog.Builder(context)
+            .setTitle("单次运行")
+            .setItems(names) { _, which -> dispatch(context, userId, models[which]) }
+            .setNeutralButton("全部运行") { _, _ -> dispatchAll(context, userId, models) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+        tintButtons(dialog)
+    }
+
+    /** 主题 colorPrimary 接近背景色，原生弹窗按钮统一用正文色 */
+    private fun tintButtons(dialog: AlertDialog) {
+        val color = ContextCompat.getColor(dialog.context, R.color.active_text)
+        for (which in intArrayOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE,
+                AlertDialog.BUTTON_NEUTRAL)) {
+            dialog.getButton(which)?.setTextColor(color)
+        }
+    }
+
     private fun toast(context: Context, message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
@@ -194,6 +281,7 @@ private fun RunDialogTheme(content: @Composable () -> Unit) {
 private fun ModulePickerDialog(
     models: List<Model>,
     onSelect: (Model) -> Unit,
+    onRunAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -266,8 +354,12 @@ private fun ModulePickerDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                TextButton(onClick = onRunAll) {
+                    Text("全部运行")
+                }
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onDismiss) {
                     Text("取消")
                 }
