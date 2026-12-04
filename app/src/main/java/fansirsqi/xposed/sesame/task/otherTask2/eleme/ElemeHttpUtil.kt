@@ -15,11 +15,24 @@ object ElemeHttpUtil {
     private const val READ_TIMEOUT = 10000
     private const val MAX_RETRIES = 1
 
+    data class HttpResult(
+        val body: String?,
+        val setCookies: List<String> = emptyList()
+    )
+
     fun get(urlStr: String, cookie: String, extraHeaders: Map<String, String>? = null): String? {
-        return executeWithRetry(urlStr, "GET", null, cookie, extraHeaders)
+        return executeWithRetry(urlStr, "GET", null, cookie, extraHeaders).body
     }
 
     fun post(urlStr: String, body: String, cookie: String, extraHeaders: Map<String, String>? = null): String? {
+        return executeWithRetry(urlStr, "POST", body, cookie, extraHeaders).body
+    }
+
+    fun getWithCookies(urlStr: String, cookie: String, extraHeaders: Map<String, String>? = null): HttpResult {
+        return executeWithRetry(urlStr, "GET", null, cookie, extraHeaders)
+    }
+
+    fun postWithCookies(urlStr: String, body: String, cookie: String, extraHeaders: Map<String, String>? = null): HttpResult {
         return executeWithRetry(urlStr, "POST", body, cookie, extraHeaders)
     }
 
@@ -29,12 +42,12 @@ object ElemeHttpUtil {
         body: String?,
         cookie: String,
         extraHeaders: Map<String, String>?
-    ): String? {
+    ): HttpResult {
         var attempts = 0
         while (attempts <= MAX_RETRIES) {
-            val (resp, needRetry) = executeOnce(urlStr, method, body, cookie, extraHeaders)
-            if (resp != null) {
-                return resp
+            val (result, needRetry) = executeOnce(urlStr, method, body, cookie, extraHeaders)
+            if (result.body != null || result.setCookies.isNotEmpty()) {
+                return result
             }
             if (!needRetry || attempts >= MAX_RETRIES) {
                 break
@@ -47,7 +60,7 @@ object ElemeHttpUtil {
                 break
             }
         }
-        return null
+        return HttpResult(null)
     }
 
     private fun executeOnce(
@@ -56,7 +69,7 @@ object ElemeHttpUtil {
         body: String?,
         cookie: String,
         extraHeaders: Map<String, String>?
-    ): Pair<String?, Boolean> {
+    ): Pair<HttpResult, Boolean> {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(urlStr)
@@ -85,15 +98,16 @@ object ElemeHttpUtil {
                 }
             }
             val code = conn.responseCode
+            val setCookies = conn.headerFields["Set-Cookie"] ?: conn.headerFields["set-cookie"] ?: emptyList()
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val resp = stream?.bufferedReader()?.use { it.readText() }
             if (code !in 200..299) {
                 val detail = "$method HTTP 异常状态码: $code (URL: $urlStr), 完整响应: $resp"
                 Log.error("ElemeHttpUtil", detail)
                 Log.other("饿了么", "❌ $detail")
-                Pair(null, code >= 500)
+                Pair(HttpResult(null, setCookies), code >= 500)
             } else {
-                Pair(resp, false)
+                Pair(HttpResult(resp, setCookies), false)
             }
         } catch (t: Throwable) {
             val errType = t.javaClass.simpleName
@@ -102,7 +116,7 @@ object ElemeHttpUtil {
             val detail = "$method 网络请求异常 [$errType]: $errMsg$causeMsg (URL: $urlStr)"
             Log.error("ElemeHttpUtil", detail)
             Log.other("饿了么", "❌ $detail")
-            Pair(null, true)
+            Pair(HttpResult(null), true)
         } finally {
             conn?.disconnect()
         }

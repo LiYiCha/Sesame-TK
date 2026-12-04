@@ -54,12 +54,19 @@ object ElemeAuth {
         return if (!uid.isNullOrEmpty()) "${prefix}_$uid" else prefix
     }
 
+    private fun isAnyElemeSwitchEnabled(): Boolean {
+        return runCatching {
+            ElemeTask.elemeLuckyStar.value || ElemeTask.elemeFreeOrder.value || ElemeTask.elemeBurstRed.value
+        }.getOrDefault(false)
+    }
+
     /**
      * 外部网络捕获注入真实小程序免单凭证 appToken
      */
     @Synchronized
     fun saveCapturedAppToken(token: String) {
-        if (token.isBlank()) return
+        if (token.isBlank() || !isAnyElemeSwitchEnabled()) return
+        if (token == getAppToken()) return
         memoryAppToken = token
         DataStore.put(getUidKey(KEY_APP_TOKEN), token)
         Log.other("饿了么", "[授权] 已自动同步真机小程序免单凭证(appToken)")
@@ -83,8 +90,9 @@ object ElemeAuth {
      */
     @Synchronized
     fun saveCapturedCookie(captured: String) {
-        if (captured.isBlank()) return
+        if (captured.isBlank() || !isAnyElemeSwitchEnabled()) return
         if (!captured.contains("SID=") && !captured.contains("sid=") && !captured.contains("user_id=")) return
+        if (captured == peekCookie()) return
 
         val keyCookie = getUidKey(KEY_COOKIE)
         val keyExpires = getUidKey(KEY_EXPIRES)

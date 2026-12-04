@@ -1410,8 +1410,126 @@ object ElemeMtopUtil {
 
     fun getCurrentHttpUa(): String = getActiveProfile().httpUa()
 
+    private const val PRIME_API = "mtop.alsc.user.session.ele.check"
+    private const val FALLBACK_PRIME_API = "mtop.common.gettimestamp"
+
+    /** 内存缓存服务端下发的最新 _m_h5_tk / _m_h5_tk_enc（按当前账号隔离） */
+    private val h5TokenLock = Any()
+    @Volatile
+    private var cachedH5Uid: String? = null
+    @Volatile
+    private var cachedH5Tk: String = ""
+    @Volatile
+    private var cachedH5TkEnc: String = ""
+
+    private fun extractCookieValue(cookie: String, name: String): String {
+        if (cookie.isEmpty()) return ""
+        return cookie.split(";")
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("$name=") }
+            ?.substringAfter("=")
+            ?.trim()
+            .orEmpty()
+    }
+
+    private fun upsertCookie(cookie: String, name: String, value: String): String {
+        if (value.isEmpty()) return cookie
+        val parts = cookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+        val idx = parts.indexOfFirst { it.substringBefore("=").trim() == name }
+        if (idx >= 0) {
+            parts[idx] = "$name=$value"
+        } else {
+            parts.add("$name=$value")
+        }
+        return parts.joinToString("; ")
+    }
+
+    private fun mergeH5Cookies(cookie: String): String {
+        val uid = runCatching { fansirsqi.xposed.sesame.util.maps.UserMap.currentUid }.getOrNull()
+        var merged = cookie
+        synchronized(h5TokenLock) {
+            if (uid != cachedH5Uid) {
+                cachedH5Uid = uid
+                cachedH5Tk = ""
+                cachedH5TkEnc = ""
+            }
+            val tkInCookie = extractCookieValue(merged, "_m_h5_tk")
+            if (tkInCookie.isNotEmpty()) {
+                if (cachedH5Tk.isEmpty()) cachedH5Tk = tkInCookie
+            } else if (cachedH5Tk.isNotEmpty()) {
+                merged = upsertCookie(merged, "_m_h5_tk", cachedH5Tk)
+            }
+            val encInCookie = extractCookieValue(merged, "_m_h5_tk_enc")
+            if (encInCookie.isNotEmpty()) {
+                if (cachedH5TkEnc.isEmpty()) cachedH5TkEnc = encInCookie
+            } else if (cachedH5TkEnc.isNotEmpty()) {
+                merged = upsertCookie(merged, "_m_h5_tk_enc", cachedH5TkEnc)
+            }
+        }
+        return merged
+    }
+
+    private fun absorbH5Cookies(setCookies: List<String>, currentCookie: String): String {
+        if (setCookies.isEmpty()) return currentCookie
+        val uid = runCatching { fansirsqi.xposed.sesame.util.maps.UserMap.currentUid }.getOrNull()
+        var updated = currentCookie
+        synchronized(h5TokenLock) {
+            if (uid != cachedH5Uid) {
+                cachedH5Uid = uid
+                cachedH5Tk = ""
+                cachedH5TkEnc = ""
+            }
+            for (line in setCookies) {
+                val pair = line.substringBefore(";").trim()
+                val eq = pair.indexOf('=')
+                if (eq <= 0) continue
+                val name = pair.substring(0, eq).trim()
+                val value = pair.substring(eq + 1).trim()
+                if (name == "_m_h5_tk" && value.isNotEmpty()) {
+                    cachedH5Tk = value
+                    updated = upsertCookie(updated, "_m_h5_tk", value)
+                } else if (name == "_m_h5_tk_enc" && value.isNotEmpty()) {
+                    cachedH5TkEnc = value
+                    updated = upsertCookie(updated, "_m_h5_tk_enc", value)
+                }
+            }
+        }
+        return updated
+    }
+
     /**
-     * 计算阿里 H5 MTOP 签名：md5("&" + t + "&" + appKey + "&" + data)
+     * 申领用户级 _m_h5_tk（优先用业务接口 alsc.user.session.ele.check 握手，公共接口仅作兜底）。
+     */
+    private fun primeH5Token(cookie: String, profile: DeviceProfile, force: Boolean = false): String {
+        var working = mergeH5Cookies(cookie)
+        if (!force && extractCookieValue(working, "_m_h5_tk").contains("_")) {
+            return working
+        }
+        val ttid = "2021005151656223@alipay_android_${profile.alipayVer}"
+        val encodedTtid = URLEncoder.encode(ttid, "UTF-8")
+        val headers = HashMap<String, String>().apply {
+            put("x-tap", "ap")
+            put("Accept", "application/json")
+            put("Referer", "https://${ElemeAuth.APP_ID}.hybrid.alipay-eco.com/")
+            put("x-ele-ua", profile.eleUa(ElemeAuth.APP_ID))
+            put("User-Agent", profile.httpUa())
+        }
+        val apis = listOf(PRIME_API, PRIME_API, FALLBACK_PRIME_API)
+        for (primeApi in apis) {
+            val t = System.currentTimeMillis()
+            val url = "https://waimai-guide.ele.me/h5/$primeApi/1.0/2.0/?jsv=$JSV&appKey=$APP_KEY&t=$t&sign=0&api=$primeApi&v=1.0&type=originaljson&dataType=json&ttid=$encodedTtid&accountSite=eleme&data=%7B%7D"
+            val httpRes = ElemeHttpUtil.getWithCookies(url, working, headers)
+            working = absorbH5Cookies(httpRes.setCookies, working)
+            if (extractCookieValue(working, "_m_h5_tk").contains("_")) {
+                return working
+            }
+            runCatching { Thread.sleep(300) }
+        }
+        return working
+    }
+
+    /**
+     * 计算阿里 H5 MTOP 签名：md5(token + "&" + t + "&" + appKey + "&" + data)
      */
     fun calculateSign(timestamp: Long, dataJson: String, token: String = ""): String {
         val raw = "$token&$timestamp&$APP_KEY&$dataJson"
@@ -1432,15 +1550,7 @@ object ElemeMtopUtil {
         extraHeaders: Map<String, String>? = null,
         bypassRiskBlock: Boolean = false
     ): MtopResult {
-        // 账号已命中风控标记时默认不再发起任何请求；
-        // 签到/抽奖等允许的动作显式 bypass，避免因其他任务风控而错失已有机 会
-        if (accountRiskFlagged && !bypassRiskBlock) {
-            return MtopResult(
-                isSuccess = false, isNotLogin = false,
-                errorCode = "ACCOUNT_RISK_ABORTED",
-                errorMsg = "账号已被风控标记，本轮停止请求"
-            )
-        }
+        // 风控分级：仅记录日志，不全局熔断（签到/打点/领奖/抽奖各自独立容错）
         lastError = null
         lastResponse = null
 
@@ -1461,144 +1571,178 @@ object ElemeMtopUtil {
             obj.toString()
         }.getOrDefault(dataJson)
 
-        val timestamp = System.currentTimeMillis()
-        val sign = calculateSign(timestamp, enrichedDataJson)
         val encodedData = URLEncoder.encode(enrichedDataJson, "UTF-8")
         val encodedTtid = URLEncoder.encode(ttid, "UTF-8")
-
         val isPost = method.equals("POST", ignoreCase = true)
-        val commonQuery = "jsv=$JSV&appKey=$APP_KEY&t=$timestamp&sign=$sign&api=$api&dataType=json&method=${if (isPost) "POST" else "GET"}&timeout=10000&v=$version&type=originaljson&ttid=$encodedTtid&accountSite=eleme&native=true&enableCookie=true&prefetchTimeout=10000&mpHost=waimai-guide.ele.me&_bx-m=0.0.15"
-        val requestUrl = if (isPost) {
-            "https://waimai-guide.ele.me/h5/$api/$version/2.0/?$commonQuery"
-        } else {
-            "https://waimai-guide.ele.me/h5/$api/$version/2.0/?$commonQuery&data=$encodedData"
+
+        var workingCookie = mergeH5Cookies(cookie)
+        if (api != PRIME_API && api != FALLBACK_PRIME_API &&
+            !extractCookieValue(workingCookie, "_m_h5_tk").contains("_")
+        ) {
+            workingCookie = primeH5Token(workingCookie, profile)
         }
 
-        val headers = HashMap<String, String>()
-        headers["x-tap"] = "ap"
-        headers["Accept"] = "application/json"
-        headers["Referer"] = "https://${ElemeAuth.APP_ID}.hybrid.alipay-eco.com/"
-        headers["x-secext-city"] = "98"
-        headers["x-decode-ua"] = "false"
-        val reqId = "${UUID.randomUUID().toString().replace("-", "").uppercase()}|$timestamp"
-        headers["x-eleme-requestid"] = reqId
-        headers["x-ele-ua"] = profile.eleUa(ElemeAuth.APP_ID)
-        headers["User-Agent"] = profile.httpUa()
-        if (extraHeaders != null) headers.putAll(extraHeaders)
+        for (attempt in 0 until 3) {
+            val timestamp = System.currentTimeMillis()
+            val mH5Tk = extractCookieValue(workingCookie, "_m_h5_tk")
+            val token = mH5Tk.substringBefore("_", "")
+            val sign = calculateSign(timestamp, enrichedDataJson, token)
 
-        val resp = if (isPost) {
-            headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8"
-            val postBody = "data=$encodedData"
-            ElemeHttpUtil.post(requestUrl, postBody, cookie, headers)
-        } else {
-            ElemeHttpUtil.get(requestUrl, cookie, headers)
-        }
+            val commonQuery = "jsv=$JSV&appKey=$APP_KEY&t=$timestamp&sign=$sign&api=$api&dataType=json&method=${if (isPost) "POST" else "GET"}&timeout=10000&v=$version&type=originaljson&ttid=$encodedTtid&accountSite=eleme&native=true&enableCookie=true&prefetchTimeout=10000&mpHost=waimai-guide.ele.me&_bx-m=0.0.15"
+            val requestUrl = if (isPost) {
+                "https://waimai-guide.ele.me/h5/$api/$version/2.0/?$commonQuery"
+            } else {
+                "https://waimai-guide.ele.me/h5/$api/$version/2.0/?$commonQuery&data=$encodedData"
+            }
 
-        if (resp == null) {
-            val err = "[$api] 网络请求失败，未收到响应内容 (URL: $requestUrl)"
-            lastError = err
-            Log.error("ElemeMtopUtil", err)
-            Log.other("饿了么", "❌ $err")
-            return MtopResult(isSuccess = false, isNotLogin = false, errorMsg = err)
-        }
-        lastResponse = resp
+            val headers = HashMap<String, String>()
+            headers["x-tap"] = "ap"
+            headers["Accept"] = "application/json"
+            headers["Referer"] = "https://${ElemeAuth.APP_ID}.hybrid.alipay-eco.com/"
+            headers["x-secext-city"] = "98"
+            headers["x-decode-ua"] = "false"
+            val reqId = "${UUID.randomUUID().toString().replace("-", "").uppercase()}|$timestamp"
+            headers["x-eleme-requestid"] = reqId
+            headers["x-ele-ua"] = profile.eleUa(ElemeAuth.APP_ID)
+            headers["User-Agent"] = profile.httpUa()
+            if (extraHeaders != null) headers.putAll(extraHeaders)
 
-        return runCatching {
-            val root = JSONObject(resp)
-            val ret = root.optJSONArray("ret")?.optString(0).orEmpty()
-            val dataObj = root.optJSONObject("data")
-            var errorCode = dataObj?.optString("errorCode")?.takeIf { it.isNotEmpty() }
-                ?: root.optString("errorCode", "")
-            var errorMessage = dataObj?.optString("errorMessage")?.takeIf { it.isNotEmpty() }
-                ?: dataObj?.optString("errorMsg")?.takeIf { it.isNotEmpty() }
-                ?: root.optString("errorMsg", "")
+            val httpRes = if (isPost) {
+                headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8"
+                val postBody = "data=$encodedData"
+                ElemeHttpUtil.postWithCookies(requestUrl, postBody, workingCookie, headers)
+            } else {
+                ElemeHttpUtil.getWithCookies(requestUrl, workingCookie, headers)
+            }
+            workingCookie = absorbH5Cookies(httpRes.setCookies, workingCookie)
+            val resp = httpRes.body
 
-            // 深度解析阿里百川风控与阶段发奖拦截: data.REWARD_UPP 节点
-            val rewardUpp = dataObj?.optJSONObject("REWARD_UPP")
-            if (rewardUpp != null) {
-                val keys = rewardUpp.keys()
-                val uppErrors = mutableListOf<String>()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val v = rewardUpp.optString(k)
-                    uppErrors.add(if (v.isNotEmpty()) "$k: $v" else k)
+            if (resp == null) {
+                val err = "[$api] 网络请求失败，未收到响应内容 (URL: $requestUrl)"
+                lastError = err
+                Log.error("ElemeMtopUtil", err)
+                Log.other("饿了么", "❌ $err")
+                return MtopResult(isSuccess = false, isNotLogin = false, errorMsg = err)
+            }
+            lastResponse = resp
+
+            val parsed = runCatching {
+                val root = JSONObject(resp)
+                val ret = root.optJSONArray("ret")?.optString(0).orEmpty()
+                val dataObj = root.optJSONObject("data")
+
+                // TOKEN_EMPTY / TOKEN_EXPIRED 时先握手刷新 _m_h5_tk 后重试，不视为登录失效
+                val isTokenIssue = ret.contains("TOKEN_EMPTY") || ret.contains("TOKEN_EXPIRED") || ret.contains("TOKEN_EXOIRED")
+                if (isTokenIssue && attempt < 2) {
+                    val gotNewTk = httpRes.setCookies.any { it.trim().startsWith("_m_h5_tk=") }
+                    if (!gotNewTk) {
+                        workingCookie = primeH5Token(workingCookie, profile, force = true)
+                    }
+                    runCatching { Thread.sleep(300) }
+                    return@runCatching null // 标记需要重试
                 }
-                if (uppErrors.isNotEmpty()) {
-                    val uppDetail = uppErrors.joinToString("; ")
-                    errorMessage = if (errorMessage.isNotEmpty()) "$errorMessage ($uppDetail)" else uppDetail
-                    if (errorCode.isEmpty()) {
-                        errorCode = "RISK_USER"
+
+                val innerData = dataObj?.optJSONObject("data")
+                var errorCode = dataObj?.optString("errorCode")?.takeIf { it.isNotEmpty() }
+                    ?: innerData?.optString("errorCode")?.takeIf { it.isNotEmpty() }
+                    ?: root.optString("errorCode", "")
+                var errorMessage = dataObj?.optString("errorMessage")?.takeIf { it.isNotEmpty() }
+                    ?: dataObj?.optString("errorMsg")?.takeIf { it.isNotEmpty() }
+                    ?: innerData?.optString("errorMessage")?.takeIf { it.isNotEmpty() }
+                    ?: innerData?.optString("errorMsg")?.takeIf { it.isNotEmpty() }
+                    ?: root.optString("errorMsg", "")
+
+                // 深度解析阿里百川风控与阶段发奖拦截: data.REWARD_UPP 节点
+                val rewardUpp = dataObj?.optJSONObject("REWARD_UPP")
+                if (rewardUpp != null) {
+                    val keys = rewardUpp.keys()
+                    val uppErrors = mutableListOf<String>()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = rewardUpp.optString(k)
+                        uppErrors.add(if (v.isNotEmpty()) "$k: $v" else k)
+                    }
+                    if (uppErrors.isNotEmpty()) {
+                        val uppDetail = uppErrors.joinToString("; ")
+                        errorMessage = if (errorMessage.isNotEmpty()) "$errorMessage ($uppDetail)" else uppDetail
+                        if (errorCode.isEmpty()) {
+                            errorCode = "RISK_USER"
+                        }
                     }
                 }
-            }
 
-            // 账号级风控识别（对齐 幸运星.py RISK_RE = FAIL_BIZ_USER_RISK|用户存在风险|USER_RISK）
-            if (!accountRiskFlagged && Regex(
-                    "FAIL_BIZ_USER_RISK|用户存在风险|USER_RISK",
-                    RegexOption.IGNORE_CASE
-                ).containsMatchIn("$ret $errorCode $errorMessage")
-            ) {
-                accountRiskFlagged = true
-                Log.other(
-                    "饿了么",
-                    "[$api] 🚫 账号已被风控标记：$ret\n" +
-                        "  本轮立即停止所有后续请求（继续请求只会加重标记）\n" +
-                        "  处理建议：当日暂停任务，必要时更换设备指纹或等待标记衰减（24h~7d）"
-                )
-                Log.error("ElemeMtopUtil", "[$api] 账号级风控命中，本轮停止请求。完整响应:\n$resp")
-            }
-
-            val isNotLogin = ret.contains("SESSION_EXPIRED") || ret.contains("NOT_LOGIN") ||
-                    ret.contains("TOKEN_EMPTY") || ret.contains("SID_INVALID") ||
-                    errorCode == "000502" || errorMessage.contains("需要登录") || errorMessage.contains("未登录") ||
-                    resp.contains("\"errorCode\":\"000502\"")
-
-            if (isNotLogin) {
-                Log.error("ElemeMtopUtil", "[$api] 会话已失效(需要重新登录)! 完整响应:\n$resp")
-                Log.other("饿了么", "[$api] ⚠️ 会话已失效(需要重新登录)，自动清除本地凭据以便刷新\n完整响应:\n$resp")
-                ElemeAuth.invalidate()
-                val err = "会话失效: 需要登录"
-                lastError = err
-                return MtopResult(isSuccess = false, isNotLogin = true, errorCode = errorCode.ifEmpty { "000502" }, errorMsg = err, data = dataObj, rawJson = root)
-            }
-
-            if (ret.startsWith("SUCCESS") && (errorCode.isEmpty() || errorCode == "SUCCESS" || errorCode == "0")) {
-                MtopResult(isSuccess = true, isNotLogin = false, data = dataObj ?: root, rawJson = root)
-            } else {
-                val readableErr = when {
-                    errorMessage.isNotEmpty() && ret.isNotEmpty() -> "$ret ($errorMessage)"
-                    errorMessage.isNotEmpty() -> errorMessage
-                    else -> ret
+                // 账号级风控识别（排除 HAS_SIGN_IN / ALREADY / REPEAT 等业务提示；命中仅记日志不全局熔断）
+                val alreadyHandled = Regex("HAS_SIGN_IN|ALREADY|REPEAT|已经签到|已签到").containsMatchIn("$ret $errorCode $errorMessage")
+                if (!alreadyHandled && Regex(
+                        "FAIL_BIZ_USER_RISK|用户存在风险|USER_RISK",
+                        RegexOption.IGNORE_CASE
+                    ).containsMatchIn("$ret $errorCode $errorMessage")
+                ) {
+                    accountRiskFlagged = true
+                    Log.other("饿了么", "[$api] ⚠️ 触发风控提示：$ret $errorCode（按风控分级继续尝试其余独立环节）")
+                    Log.error("ElemeMtopUtil", "[$api] 风控命中，完整响应:\n$resp")
                 }
-                val err = "[$api] 响应失败: $readableErr\n完整响应:\n$resp"
-                lastError = err
-                // 聚合 ret/errorCode/errorMsg 三处，判定是否为可预期的业务状态
-                val allErr = "$ret $errorCode $errorMessage $readableErr"
-                val isExpectedBizStatus = listOf(
-                    "FAIL_BIZ_CHANCE_DAY_NO_ENOUGH_REMAIN", "ACT_LOTTERY_NOT_WINNING",
-                    "REPEAT", "ALREADY", "CHANCE", "NOT_WINNING",
-                    // 签到模式不匹配与接口下线：由 signIn 统一降级处理
-                    "REWARD_MODE_NOT_SIGNIN_AND_RECEIVE", "API_NOT_FOUNDED", "NOT_FOUNDED",
-                    // 阶段未达成：可重试的临时状态，不是错误
-                    "STAGE_NOT_FINISH", "STAGE_COUNT_NOT_ENOUGH", "TASK_NOT_FINISH",
-                    // 风控拦截：业务层已单独记入名单并打印，此处不重复刷屏
-                    "405::行为受限", "417::"
-                ).any { allErr.contains(it) }
-                // 预期业务状态只写 error 日志（供排查），不写运行日志刷屏；真实错误则两处都记
-                if (isExpectedBizStatus) {
-                    Log.error("ElemeMtopUtil", err)
+
+                val isNotLogin = ret.contains("SESSION_EXPIRED") || ret.contains("NOT_LOGIN") ||
+                        ret.contains("SID_INVALID") ||
+                        errorCode == "000502" || errorMessage.contains("需要登录") || errorMessage.contains("未登录") ||
+                        resp.contains("\"errorCode\":\"000502\"")
+
+                if (isNotLogin) {
+                    Log.error("ElemeMtopUtil", "[$api] 会话已失效(需要重新登录)! 完整响应:\n$resp")
+                    Log.other("饿了么", "[$api] ⚠️ 会话已失效(需要重新登录)，自动清除本地凭据以便刷新\n完整响应:\n$resp")
+                    ElemeAuth.invalidate()
+                    val err = "会话失效: 需要登录"
+                    lastError = err
+                    return@runCatching MtopResult(isSuccess = false, isNotLogin = true, errorCode = errorCode.ifEmpty { "000502" }, errorMsg = err, data = dataObj, rawJson = root)
+                }
+
+                if (ret.startsWith("SUCCESS") && (errorCode.isEmpty() || errorCode == "SUCCESS" || errorCode == "0")) {
+                    MtopResult(isSuccess = true, isNotLogin = false, data = dataObj ?: root, rawJson = root)
                 } else {
-                    Log.error("ElemeMtopUtil", err)
-                    Log.other("饿了么", "❌ [$api] 响应失败: $readableErr\n完整响应:\n$resp")
+                    val readableErr = when {
+                        errorMessage.isNotEmpty() && ret.isNotEmpty() -> "$ret ($errorMessage)"
+                        errorMessage.isNotEmpty() -> errorMessage
+                        else -> ret
+                    }
+                    val err = "[$api] 响应失败: $readableErr\n完整响应:\n$resp"
+                    lastError = err
+                    // 聚合 ret/errorCode/errorMsg 三处，判定是否为可预期的业务状态
+                    val allErr = "$ret $errorCode $errorMessage $readableErr"
+                    val isExpectedBizStatus = listOf(
+                        "FAIL_BIZ_CHANCE_DAY_NO_ENOUGH_REMAIN", "ACT_LOTTERY_NOT_WINNING",
+                        "NO_COUPON_LEFT", "NO_COUPON", "抽完", "机会不足",
+                        "REPEAT", "ALREADY", "CHANCE", "NOT_WINNING",
+                        // 签到模式不匹配与接口下线：由 signIn 统一降级处理
+                        "REWARD_MODE_NOT_SIGNIN_AND_RECEIVE", "API_NOT_FOUNDED", "NOT_FOUNDED",
+                        // 阶段未达成：可重试的临时状态，不是错误
+                        "STAGE_NOT_FINISH", "STAGE_COUNT_NOT_ENOUGH", "TASK_NOT_FINISH",
+                        // 风控拦截：业务层已单独记入名单并打印，此处不重复刷屏
+                        "405::行为受限", "417::"
+                    ).any { allErr.contains(it) }
+                    // 预期业务状态只写 error 日志（供排查），不写运行日志刷屏；真实错误则两处都记
+                    if (isExpectedBizStatus) {
+                        Log.error("ElemeMtopUtil", err)
+                    } else {
+                        Log.error("ElemeMtopUtil", err)
+                        Log.other("饿了么", "❌ [$api] 响应失败: $readableErr\n完整响应:\n$resp")
+                    }
+                    MtopResult(isSuccess = false, isNotLogin = false, errorCode = errorCode, errorMsg = readableErr, data = dataObj, rawJson = root)
                 }
-                MtopResult(isSuccess = false, isNotLogin = false, errorCode = errorCode, errorMsg = readableErr, data = dataObj, rawJson = root)
+            }.onFailure {
+                val err = "[$api] 解析 JSON 异常: ${it.message}\n原始响应:\n$resp"
+                lastError = err
+                Log.error("ElemeMtopUtil", err)
+                Log.other("饿了么", "❌ $err")
+            }.getOrElse {
+                return MtopResult(isSuccess = false, isNotLogin = false, errorMsg = lastError.orEmpty())
             }
-        }.onFailure {
-            val err = "[$api] 解析 JSON 异常: ${it.message}\n原始响应:\n$resp"
-            lastError = err
-            Log.error("ElemeMtopUtil", err)
-            Log.other("饿了么", "❌ $err")
-        }.getOrDefault(MtopResult(isSuccess = false, isNotLogin = false, errorMsg = lastError.orEmpty()))
+
+            if (parsed != null) {
+                return parsed
+            }
+        }
+        return MtopResult(isSuccess = false, isNotLogin = false, errorMsg = lastError.orEmpty().ifEmpty { "TOKEN_EMPTY 重试失败" })
     }
 
     /**

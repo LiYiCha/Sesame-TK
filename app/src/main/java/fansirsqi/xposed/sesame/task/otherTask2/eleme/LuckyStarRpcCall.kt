@@ -22,6 +22,8 @@ object LuckyStarRpcCall {
     const val API_SIGNIN = "mtop.alsc.interact.playapp.signin.component.signinandreceive"
     // 幸运星独立签到接口（对齐 幸运星.py；koubei 接口仅属于天天免单 ETMD）
     const val API_RECORD_SIGNIN = "mtop.alsc.interact.playapp.signin.component.recordsignin"
+    // 幸运星专用签到查询接口（homepage 的 signIn 组件常返回 SIGN_IN_QUERY_FAILED）
+    const val API_SIGN_QUERY = "mtop.alsc.interact.playapp.signin.component.querysignin"
 
     // 夺宝/抽奖
     const val API_LOTTERY_DRAW = "mtop.alsc.interact.playapp.reward.lottery.draw"
@@ -63,7 +65,10 @@ object LuckyStarRpcCall {
 
     const val ASAC_PRIZE = "alscadOjfleDPawx9zVoT0"
     const val ASAC_PAGEVIEW = "alscFS8BNTO6jivYS7XOAM"
-    const val ASAC_SIGNIN = "alsc3Lhy681SA5TT4iHgL3"
+    const val ASAC_TRIGGER = "2A21607NIIT1ND5C4YXJ6C"
+    const val ASAC_SIGNIN = "alsc3Lhy681SA5TT4iLHgL3"
+    const val ASAC_ETMD_SIGN = "alscTE55RJS59KBpKaL4kk"
+    const val ASAC_ETMD_HOME_DRAW = "alsc6AD8Rni21gsqJ5rceg"
     const val ASAC_LOTTERY_DRAW = "alscdZLQXT9DEAlXvQQOLO"
     const val ASAC_ORDER_FREE_DRAW = "alscrX2P4rmvl0NhmQgr9x"
     const val ASAC_MALL_EXCHANGE = "alsc5KvbdX5mHl3sdv4guV"
@@ -128,7 +133,7 @@ object LuckyStarRpcCall {
             val status = st.optString("status")
             val rewardStatus = st.optString("rewardStatus")
             if (status == "FINISH" && rewardStatus != "SUCCESS" && rewardStatus != "RECEIVED"
-                && rewardStatus != "FAIL" && rewardStatus != "EXPIRED" && rewardStatus != "HAVERECEIVED"
+                && rewardStatus != "EXPIRED" && rewardStatus != "HAVERECEIVED"
                 && subtype != "NO_REWARD" && subSubType != "REWARD_SEND_AUTO" && subSubType != "NOTIFY_REACH_STAGE"
             ) {
                 list.add(st)
@@ -196,6 +201,10 @@ object LuckyStarRpcCall {
                 put("missionXId", missionXId)
             }
             put("extInfo", "{\"triggerScene\":\"MISSION_LIST\"}")
+            put("asac", ASAC_PRIZE)
+            if (stage != null && stage.has("stageSum")) {
+                put("sum", stage.opt("stageSum"))
+            }
             put("count", count)
             if (instanceId.isNotEmpty()) {
                 put("instanceId", instanceId)
@@ -219,6 +228,7 @@ object LuckyStarRpcCall {
         cookie: String,
         missionDefId: Long,
         pageSpm: String,
+        viewTime: Int = 15,
         instanceId: String? = null,
         collectionId: String = COLLECTION_ID,
         bizScene: String = BIZ_SCENE
@@ -231,6 +241,8 @@ object LuckyStarRpcCall {
             put("missionId", missionDefId)
             put("pageFrom", pageSpm.ifEmpty { "a2ogi.bx1500380" })
             put("actionCode", "PAGEVIEW")
+            put("viewTime", viewTime.coerceAtLeast(1).toString())
+            put("asac", ASAC_PAGEVIEW)
             put("bizScene", bizScene)
             put("accountPlan", "HAVANA_COMMON")
             put("longitude", lng)
@@ -286,6 +298,7 @@ object LuckyStarRpcCall {
         cookie: String,
         missionDefId: Long,
         missionXId: String,
+        bizScene: String = missionDefId.toString(),
         collectionId: String = COLLECTION_ID
     ): ElemeMtopUtil.MtopResult {
         val (lat, lng) = getCoordinates()
@@ -294,7 +307,7 @@ object LuckyStarRpcCall {
             put("latitude", lat)
             put("longitude", lng)
             put("riskScene", "duobao_external")
-            put("bizScene", missionDefId.toString())
+            put("bizScene", bizScene)
             put("eventType", "THIRD")
             put("eventSubType", "EVENT_FINISH")
             put("eventId", now)
@@ -307,7 +320,8 @@ object LuckyStarRpcCall {
             put("missionId", missionDefId.toString())
             put("missionXId", missionXId)
         }
-        return ElemeMtopUtil.execute(API_TRIGGER, data.toString(), cookie, method = "GET", version = "1.1")
+        val headers = mapOf("asac" to ASAC_TRIGGER)
+        return ElemeMtopUtil.execute(API_TRIGGER, data.toString(), cookie, method = "GET", version = "1.1", extraHeaders = headers)
     }
 
     /**
@@ -553,16 +567,37 @@ object LuckyStarRpcCall {
     /**
      * 幸运星打卡签到（严格对齐 幸运星.py signin 规范，支持 signinandreceive 与 recordsignin 智能降级）
      */
+    fun queryLuckySignIn(cookie: String): JSONObject? {
+        val (lat, lng) = getCoordinates()
+        val data = JSONObject().apply {
+            put("bizScene", BIZ_SCENE)
+            put("latitude", lat)
+            put("longitude", lng)
+            put("instance", "INNER")
+        }
+        val headers = mapOf("asac" to ASAC_PAGEVIEW)
+        return ElemeMtopUtil.send(API_SIGN_QUERY, data.toString(), cookie, method = "GET",
+            version = "1.0", extraHeaders = headers, bypassRiskBlock = true)
+    }
+
     fun signIn(
         cookie: String,
         copyId: String,
-        strategy: String
+        strategy: String,
+        actCode: String = "",
+        sceneCode: String = "",
+        prizeMark: String = "",
+        signInDay: String = ""
     ): ElemeMtopUtil.MtopResult {
         val (lat, lng) = getCoordinates()
         // 严格按真机抓包构造：signinandreceive 需要 spPageId，recordsignin 不需要；
         // 两者都不发送 actCode/sceneCode/prizeMark/signInDay，否则会触发签到模式不匹配。
         fun buildData(api: String): String = JSONObject().apply {
             if (copyId.isNotEmpty()) put("copyId", copyId)
+            if (actCode.isNotEmpty()) put("actCode", actCode)
+            if (sceneCode.isNotEmpty()) put("sceneCode", sceneCode)
+            if (prizeMark.isNotEmpty()) put("prizeMark", prizeMark)
+            if (signInDay.isNotEmpty()) put("signInDay", signInDay)
             put("bizScene", BIZ_SCENE)
             put("latitude", lat)
             put("longitude", lng)
@@ -573,9 +608,9 @@ object LuckyStarRpcCall {
         val headers = mapOf("asac" to ASAC_SIGNIN)
         // 真机抓包：signinandreceive POST，recordsignin GET
         val order = if (strategy == "SIGNIN_AND_RECEIVE") {
-            listOf(Triple(API_SIGNIN, "1.0", "POST"), Triple(API_RECORD_SIGNIN, "1.1", "GET"))
+            listOf(Triple(API_SIGNIN, "1.0", "POST"), Triple(API_RECORD_SIGNIN, "1.0", "GET"))
         } else {
-            listOf(Triple(API_RECORD_SIGNIN, "1.1", "GET"), Triple(API_SIGNIN, "1.0", "POST"))
+            listOf(Triple(API_RECORD_SIGNIN, "1.0", "GET"), Triple(API_SIGNIN, "1.0", "POST"))
         }
 
         var primaryResult: ElemeMtopUtil.MtopResult? = null
@@ -599,7 +634,7 @@ object LuckyStarRpcCall {
             }
             // 只有“接口不存在/签到模式不匹配”才值得尝试另一个接口；网络异常直接返回
             val canFallback = err.contains("API_NOT_FOUNDED") || err.contains("NOT_FOUNDED") ||
-                    err.contains("REWARD_MODE_NOT_SIGNIN_AND_RECEIVE") || err.contains("NOT_SIGNIN_AND_RECEIVE")
+                    err.contains("REWARD_MODE") || err.contains("NOT_SIGNIN_AND_RECEIVE") || err.contains("不支持独立领奖") || err.contains("ILLEGAL_ARGUMENT")
             if (!canFallback) {
                 return res
             }
@@ -826,8 +861,9 @@ object LuckyStarRpcCall {
             put("longitude", lng)
             put("instance", "INNER")
         }
+        val headers = mapOf("asac" to ASAC_ETMD_HOME_DRAW)
         return ElemeMtopUtil.send(API_ETMD_HOMEPAGE, data.toString(), cookie, method = "GET",
-            version = "1.0", bypassRiskBlock = true)
+            version = "1.0", extraHeaders = headers, bypassRiskBlock = true)
     }
 
     /**
@@ -842,8 +878,9 @@ object LuckyStarRpcCall {
             put("longitude", lng)
             put("instance", "INNER")
         }
+        val headers = mapOf("asac" to ASAC_ETMD_SIGN)
         return ElemeMtopUtil.send(API_ETMD_SIGN_QUERY, data.toString(), cookie, method = "GET",
-            version = "1.0", bypassRiskBlock = true)
+            version = "1.0", extraHeaders = headers, bypassRiskBlock = true)
     }
 
     /**
@@ -859,8 +896,9 @@ object LuckyStarRpcCall {
             put("longitude", lng)
             put("instance", "INNER")
         }
+        val headers = mapOf("asac" to ASAC_ETMD_SIGN)
         return ElemeMtopUtil.execute(API_ETMD_SIGN_RECORD, data.toString(), cookie, method = "GET",
-            version = "1.1", bypassRiskBlock = true)
+            version = "1.1", extraHeaders = headers, bypassRiskBlock = true)
     }
 
     /**
@@ -874,18 +912,243 @@ object LuckyStarRpcCall {
     ): ElemeMtopUtil.MtopResult {
         val (lat, lng) = getCoordinates()
         val actualToken = token.ifEmpty { ElemeAuth.getAppToken() }
-            .ifEmpty { "kFkKL6PahD2hOZGY8TW8WN7Gqv5faZEm0vjOXHCQJ0NsAgjCzXb9oQEB" }
+            .ifEmpty { "" }
         val data = JSONObject().apply {
             put("bizScene", ETMD_BIZ_SCENE)
             put("version", ETMD_VERSION)
             put("unionParams", unionParams)
             put("latitude", lat)
             put("longitude", lng)
+            put("cityId", 126)
+            put("districtId", 0)
+            put("provinceId", 0)
             put("token", actualToken)
             put("instance", "INNER")
         }
         // 真机抓包：免单开奖 icondraw 使用 POST；有次数就抽，不受其他任务风控阻断
+        val headers = mapOf("asac" to ASAC_ETMD_HOME_DRAW)
         return ElemeMtopUtil.execute(API_ETMD_ICON_DRAW, data.toString(), cookie, method = "POST",
-            version = "1.0", bypassRiskBlock = true)
+            version = "1.0", extraHeaders = headers, bypassRiskBlock = true)
+    }
+
+    data class TaskSceneResult(
+        val totalTasks: Int,
+        val actedCount: Int,
+        val claimedCount: Int,
+        val rewardTotal: Int,
+        val blockedCount: Int,
+        val limit405: Boolean
+    )
+
+    /**
+     * 通用任务引擎（1:1 对齐 shangou_daily.js runTaskScene）：
+     * 1) querytask 拉全量列表 -> 2) 第一轮仅做 PAGEVIEW / THIRD 打点触发
+     * 3) 等待 2.5s 后重查 querytask -> 4) 第二轮统一按 stageState 领奖（含 FAIL 补领）
+     */
+    fun runTaskScene(
+        cookie: String,
+        bizScene: String,
+        collectionId: String,
+        label: String,
+        rewardUnit: String
+    ): TaskSceneResult {
+        val firstResp = queryTaskList(cookie, collectionId = collectionId, bizScene = bizScene)
+        if (firstResp == null) {
+            val err = ElemeMtopUtil.lastError ?: "任务列表请求失败"
+            Log.other("饿了么", "$label ❌ 获取任务列表失败: $err")
+            return TaskSceneResult(0, 0, 0, 0, 0, false)
+        }
+
+        val list = extractTaskArray(firstResp)
+        if (list == null || list.length() == 0) {
+            Log.other("饿了么", "$label ℹ️ 当前无可执行的任务")
+            return TaskSceneResult(0, 0, 0, 0, 0, false)
+        }
+
+        val riskTasks: Set<String> = ElemeTask.getElemeRiskTasks().value ?: emptySet()
+        var actedCount = 0
+        var skipped405 = 0
+        var limit405 = false
+
+        // 第一轮：仅做打点 / 触发
+        for (i in 0 until list.length()) {
+            val task = list.optJSONObject(i) ?: continue
+            val missionDefId = task.optLong("missionDefId").takeIf { it > 0 } ?: task.optLong("id")
+            if (missionDefId <= 0) continue
+
+            val title = taskTitle(task)
+            val receiveStatus = task.optString("receiveStatus")
+            val rewardStatus = task.optString("rewardStatus")
+            if (receiveStatus == "HAVERECEIVED" || rewardStatus == "SUCCESS" || rewardStatus == "RECEIVED") {
+                continue
+            }
+            if (isTaskRewardable(task)) {
+                continue
+            }
+
+            val actionConfig = task.optJSONObject("actionConfig")
+            val actionType = actionConfig?.optString("actionType").orEmpty().uppercase()
+            if (actionType == "ORDER" || actionType == "P2P") {
+                continue
+            }
+
+            if (riskTasks.contains(missionDefId.toString()) ||
+                fansirsqi.xposed.sesame.util.TaskBlacklist.isTaskInBlacklist(title) ||
+                fansirsqi.xposed.sesame.util.TaskBlacklist.isTaskInBlacklist(missionDefId.toString())
+            ) {
+                continue
+            }
+
+            val actionValue = actionConfig?.optJSONObject("actionValue")
+            val taskCollectionId = task.optString("missionCollectionId")
+                .ifEmpty { task.optString("missionCollectId") }
+                .ifEmpty { collectionId }
+
+            if (actionType == "PAGEVIEW") {
+                val pageSpm = actionValue?.optString("pageSpm").orEmpty()
+                val stageTime = actionValue?.optInt("pageStageTime")?.takeIf { it > 0 } ?: 15
+                val r = reportPageView(
+                    cookie = cookie,
+                    missionDefId = missionDefId,
+                    pageSpm = pageSpm,
+                    viewTime = stageTime,
+                    instanceId = task.optString("instanceId").takeIf { it.isNotEmpty() },
+                    collectionId = taskCollectionId,
+                    bizScene = bizScene
+                )
+                if (r.isSuccess) {
+                    actedCount++
+                    Log.other("饿了么", "$label · 打点 $title")
+                } else if (r.errorCode == "405" || r.errorMsg.contains("405") || r.errorMsg.contains("行为受限")) {
+                    limit405 = true
+                    skipped405++
+                    Log.other("饿了么", "$label · 打点限流($skipped405/20) $title: ${r.errorCode}::${r.errorMsg}")
+                    if (skipped405 >= 20) {
+                        Log.other("饿了么", "$label ⛔ 打点被限流 20 次，本轮停止打点")
+                        break
+                    }
+                } else {
+                    Log.other("饿了么", "$label · 打点失败 $title: ${r.errorCode}::${r.errorMsg}")
+                    if (Regex("FAIL_BIZ_USER_RISK|RISK_USER|USER_RISK", RegexOption.IGNORE_CASE)
+                            .containsMatchIn("${r.errorCode} ${r.errorMsg}")
+                    ) {
+                        skipped405++
+                    }
+                }
+                Thread.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(3000, 5000))
+                continue
+            }
+
+            if (actionType == "THIRD") {
+                val scenceCode = actionValue?.optString("scenceCode").orEmpty()
+                val finalStage = actionValue?.optInt("finalStageCount")?.takeIf { it > 0 } ?: 1
+                var curBizScene = missionDefId.toString()
+                val missionXId = task.optString("missionXId")
+                var done = false
+                var step = 0
+                while (step < finalStage) {
+                    val r = reportTrigger(
+                        cookie = cookie,
+                        missionDefId = missionDefId,
+                        missionXId = missionXId,
+                        bizScene = curBizScene,
+                        collectionId = taskCollectionId
+                    )
+                    if (!r.isSuccess) {
+                        val is417 = r.errorCode == "417" || r.errorMsg.contains("417")
+                        if (is417 && scenceCode.isNotEmpty() && curBizScene != scenceCode) {
+                            curBizScene = scenceCode
+                            Thread.sleep(2000)
+                            continue
+                        }
+                        Log.other("饿了么", "$label · 互动失败 $title: ${r.errorCode}::${r.errorMsg}")
+                        break
+                    }
+                    done = true
+                    step++
+                    Thread.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(2200, 3500))
+                }
+                if (done) {
+                    actedCount++
+                    Log.other("饿了么", "$label · 打点 $title（互动）")
+                }
+            }
+        }
+
+        // 等待服务端异步落库后重查
+        Thread.sleep(2500)
+
+        val secondResp = queryTaskList(cookie, collectionId = collectionId, bizScene = bizScene)
+        val freshList = extractTaskArray(secondResp) ?: list
+
+        var claimedCount = 0
+        var rewardTotal = 0
+        var blockedCount = 0
+
+        // 第二轮：统一按 stageState 领奖（含 FAIL 补领）
+        for (i in 0 until freshList.length()) {
+            val task = freshList.optJSONObject(i) ?: continue
+            val missionDefId = task.optLong("missionDefId").takeIf { it > 0 } ?: task.optLong("id")
+            if (missionDefId <= 0) continue
+
+            val actionType = task.optJSONObject("actionConfig")?.optString("actionType").orEmpty().uppercase()
+            if (actionType == "ORDER" || actionType == "P2P") continue
+
+            val title = taskTitle(task)
+            if (riskTasks.contains(missionDefId.toString()) ||
+                fansirsqi.xposed.sesame.util.TaskBlacklist.isTaskInBlacklist(title) ||
+                fansirsqi.xposed.sesame.util.TaskBlacklist.isTaskInBlacklist(missionDefId.toString())
+            ) {
+                continue
+            }
+
+            val stages = getRewardStages(task)
+            val targets: List<JSONObject?> = if (stages.isNotEmpty()) {
+                stages
+            } else if (isTaskRewardable(task)) {
+                listOf(null)
+            } else {
+                emptyList()
+            }
+            if (targets.isEmpty()) continue
+
+            for (stage in targets) {
+                val r = receivePrize(cookie, task, stage, bizScene)
+                if (r.isSuccess) {
+                    claimedCount++
+                    var gain = 0
+                    val rewardsArr = stage?.optJSONArray("rewards")
+                    if (rewardsArr != null) {
+                        for (j in 0 until rewardsArr.length()) {
+                            val rw = rewardsArr.optJSONObject(j) ?: continue
+                            val v = rw.optDouble("value", 0.0).toInt()
+                            if (v > 0) gain += v
+                        }
+                    }
+                    if (gain == 0) gain = 1
+                    rewardTotal += gain
+                    val gainLabel = if (rewardUnit == "免单卡") "免单卡 ×$gain" else "+$gain $rewardUnit"
+                    Log.other("饿了么", "$label · 领奖 $title $gainLabel")
+                } else {
+                    val rawStr = "${r.errorCode} ${r.errorMsg} ${r.rawJson?.toString().orEmpty()}"
+                    val isRisk = Regex("FAIL_BIZ_USER_RISK|RISK_USER|USER_RISK|NO_DECISION_ITEM|风控用户", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(rawStr)
+                    if (isRisk) {
+                        blockedCount++
+                        Log.other("饿了么", "$label 🛡️ 领奖被拦 $title: ${r.errorCode}::${r.errorMsg}（继续尝试下一项）")
+                    } else {
+                        Log.other("饿了么", "$label ❌ 领奖失败 $title: ${r.errorCode}::${r.errorMsg}")
+                        if (fansirsqi.xposed.sesame.entity.ElemeRiskTaskEntity.isTaskClosedError(r.errorCode, r.errorMsg)) {
+                            fansirsqi.xposed.sesame.entity.ElemeRiskTaskEntity.recordRiskTask(
+                                missionDefId.toString(), title, "任务已关闭或阶段无法达成"
+                            )
+                        }
+                    }
+                }
+                Thread.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(2200, 3100))
+            }
+        }
+
+        return TaskSceneResult(list.length(), actedCount, claimedCount, rewardTotal, blockedCount, limit405)
     }
 }
