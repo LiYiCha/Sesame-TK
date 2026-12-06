@@ -584,6 +584,7 @@ class AntOrchard : ModelTask() {
             }
 
             val taskList = responseJson.getJSONArray("taskList")
+            enrichMultiStageAntiepTasks(taskList)
             for (i in 0 until taskList.length()) {
                 val task = taskList.getJSONObject(i)
                 val taskStatus = task.optString("taskStatus")
@@ -1270,6 +1271,51 @@ class AntOrchard : ModelTask() {
             Status.antOrchardAssistFriendToday()
         } catch (t: Throwable) {
             Log.printStackTrace(TAG, "orchardAssistFriend err:", t)
+        }
+    }
+
+    /**
+     * 按场景补查 ANTIEP 多阶段任务详情并回填至原任务列表，确保状态与阶段配置完整
+     */
+    private fun enrichMultiStageAntiepTasks(taskList: JSONArray) {
+        try {
+            val grouped = LinkedHashMap<String, MutableList<JSONObject>>()
+            for (i in 0 until taskList.length()) {
+                val task = taskList.optJSONObject(i) ?: continue
+                if (task.optString("actionType") == "MULTI_STAGE" && task.optString("taskPlantType") == "ANTIEP") {
+                    val scene = task.optString("sceneCode")
+                    if (scene.isNotEmpty()) {
+                        grouped.getOrPut(scene) { mutableListOf() }.add(task)
+                    }
+                }
+            }
+            if (grouped.isEmpty()) return
+
+            for ((scene, entries) in grouped) {
+                val ids = entries.mapNotNull { it.optString("taskId").takeIf { id -> id.isNotEmpty() } }
+                if (ids.isEmpty()) continue
+                val detailStr = AntOrchardRpcCall.listTaskByIds(ids, scene)
+                if (detailStr.isEmpty()) continue
+                val detailJson = JSONObject(detailStr)
+                if (!ResChecker.checkRes("$TAG[listTaskByIds][$scene]", detailJson)) continue
+                val detailArr = detailJson.optJSONArray("taskList") ?: continue
+                val detailMap = LinkedHashMap<String, JSONObject>()
+                for (j in 0 until detailArr.length()) {
+                    val d = detailArr.optJSONObject(j) ?: continue
+                    val id = d.optString("taskId")
+                    if (id.isNotEmpty()) detailMap[id] = d
+                }
+                for (orig in entries) {
+                    val detail = detailMap[orig.optString("taskId")] ?: continue
+                    val keys = detail.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        orig.put(k, detail.opt(k))
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "补查 ANTIEP 多阶段任务详情异常:", t)
         }
     }
 

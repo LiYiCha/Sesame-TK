@@ -195,10 +195,27 @@ public class AntDodo extends ModelTask {
                     return false;
                 }
                 JSONObject data = result.optJSONObject("data");
-                rewards.put(key, data != null ? data.optInt("energyGram", -1) : -1);
-                fansirsqi.xposed.sesame.util.DataStore.INSTANCE.put(pendingKey, rewards);
+                int energy = data != null ? data.optInt("energyGram", -1) : -1;
+                if (data != null && data.optBoolean("scratched")) {
+                    card.put("scratched", true);
+                    rewards.remove(key);
+                    fansirsqi.xposed.sesame.util.DataStore.INSTANCE.put(pendingKey, rewards);
+                    Log.forest("神奇物种🎫[" + animal.optString("name") + "]已刮1张"
+                            + (energy >= 0 ? "，获得能量" + energy + "g" : ""));
+                } else {
+                    rewards.put(key, energy);
+                    fansirsqi.xposed.sesame.util.DataStore.INSTANCE.put(pendingKey, rewards);
+                }
                 fansirsqi.xposed.sesame.util.GlobalThreadPools.sleepCompat(500L);
             }
+            boolean stillPendingForAnimal = false;
+            for (String key : rewards.keySet()) {
+                if (key.startsWith(prefix)) {
+                    stillPendingForAnimal = true;
+                    break;
+                }
+            }
+            if (!stillPendingForAnimal) return true;
             // 回查确认：重查主页，已 scratched 的卡与待确认表求交集
             JSONObject refreshed = new JSONObject(AntDodoRpcCall.homePage());
             if (!ResChecker.checkRes(TAG, refreshed)) return false;

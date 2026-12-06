@@ -76,16 +76,15 @@ object FreeOrderTask {
             if (mainPageData != null) {
                 val union = mainPageData.optString("unionParams")
                 if (union.isNotEmpty()) currentUnionParams = union
-                availableDraws = mainPageData.optJSONObject("popupShareWinV2")
-                    ?.optJSONObject("freeCardInfo")?.optInt("count") ?: 0
-                if (availableDraws == 0) {
-                    val homeText = mainPageData.toString()
-                    val chanceMatch = Regex("可抽(\\d+)次").find(homeText)
-                        ?: Regex("当前还有(\\d+)次").find(homeText)
-                        ?: Regex("还有(\\d+)次").find(homeText)
-                        ?: Regex("(\\d+)次抽奖机会").find(homeText)
-                    availableDraws = chanceMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                }
+                val homeText = mainPageData.toString()
+                val chanceMatch = Regex("可抽(\\d+)次").find(homeText)
+                    ?: Regex("当前还有(\\d+)次").find(homeText)
+                    ?: Regex("还有(\\d+)次").find(homeText)
+                    ?: Regex("(\\d+)次抽奖机会").find(homeText)
+                availableDraws = chanceMatch?.groupValues?.get(1)?.toIntOrNull()
+                    ?: mainPageData.optJSONObject("popupShareWinV2")
+                        ?.optJSONObject("freeCardInfo")?.optInt("count")
+                    ?: 0
             }
 
             val totalDraws = maxOf(availableDraws, taskRes.rewardTotal)
@@ -154,51 +153,58 @@ object FreeOrderTask {
     private fun runDrawLottery(cookie: String, unionParams: String, initialCount: Int) {
         var count = initialCount
         var draws = 0
-        var maxDraws = 6
+        var maxDraws = 10
         while (count > 0 && maxDraws > 0) {
             maxDraws--
             Thread.sleep(RandomUtil.nextGaussianLong(900, 1500))
             val drawRes = LuckyStarRpcCall.drawEtmdIcon(cookie, unionParams = unionParams)
-            if (drawRes.isSuccess) {
-                val dataObj = drawRes.data?.optJSONObject("data") ?: drawRes.data
-                val innerCode = dataObj?.optString("errorCode").orEmpty()
-                if (innerCode.isNotEmpty() && innerCode != "0" && innerCode != "SUCCESS") {
-                    val note = when (innerCode) {
-                        "25" -> "抽奖机会已用尽(25)"
-                        "23" -> "今日免单券池已抽完(23)"
-                        else -> dataObj?.optString("errorMessage").orEmpty()
-                            .ifEmpty { dataObj?.optString("errorMsg").orEmpty() }
-                            .ifEmpty { innerCode }
-                    }
-                    Log.other("饿了么", "[抽免单] 🎲 抽免单结束: $note")
-                    break
-                }
+            val dataObj = (drawRes.data?.optJSONObject("data") ?: drawRes.data)
+                ?: (drawRes.rawJson?.optJSONObject("data")?.let { it.optJSONObject("data") ?: it })
+            val floatIcon = dataObj?.optJSONObject("floatIcon")
+            val typeEnum = floatIcon?.optString("typeEnum").orEmpty()
+            val btnText = floatIcon?.optString("buttonText").orEmpty()
+            val innerCode = dataObj?.optString("errorCode").orEmpty().ifEmpty { drawRes.errorCode }
+            val innerMsg = dataObj?.optString("errorMessage").orEmpty()
+                .ifEmpty { dataObj?.optString("errorMsg").orEmpty() }
+                .ifEmpty { drawRes.errorMsg }
 
+            if (drawRes.isSuccess && (innerCode.isEmpty() || innerCode == "0" || innerCode == "SUCCESS")) {
                 draws++
-                val prizeLabel = parseDrawPrize(dataObj)
-                Log.other("饿了么", "[抽免单] 🎁 第 $draws 次抽奖: $prizeLabel")
-                if (prizeLabel.contains("免单") && !prizeLabel.contains("未抽")) {
-                    Status.setFlagToday(FLAG_ETMD_WON)
-                    Notify.sendPrizeNotification("🎉 饿了么免单中奖通知", "恭喜在天天抽免单中命中【$prizeLabel】！")
+                val drawResult = dataObj?.optJSONObject("popupShareWinV2")?.optString("drawResult").orEmpty()
+                if (drawResult == "NOT_DRAWN") {
+                    Log.other("饿了么", "[抽免单] 🎲 第 $draws 次抽奖: 未中奖 ($btnText)")
+                } else {
+                    val prizeLabel = parseDrawPrize(dataObj)
+                    Log.other("饿了么", "[抽免单] 🎁 第 $draws 次抽奖: $prizeLabel")
+                    if (prizeLabel.contains("免单") && !prizeLabel.contains("未抽")) {
+                        Status.setFlagToday(FLAG_ETMD_WON)
+                        Notify.sendPrizeNotification("🎉 饿了么免单中奖通知", "恭喜在天天抽免单中命中【$prizeLabel】！")
+                        break
+                    }
+                }
+            } else if (innerCode == "23" || innerMsg.contains("NO_COUPON_LEFT") || innerMsg.contains("NO_COUPON")) {
+                draws++
+                Log.other("饿了么", "[抽免单] 🎲 第 $draws 次抽奖: 未中奖 (谢谢惠顾 / NO_COUPON_LEFT)")
+                if (typeEnum == "NO_WIN_NO_CHANCE") {
+                    Log.other("饿了么", "[抽免单] ℹ️ 抽奖次数已用完 ($btnText)")
                     break
                 }
-
-                val freeCard = dataObj?.optJSONObject("popupShareWinV2")?.optJSONObject("freeCardInfo")
-                count = freeCard?.optInt("count") ?: (count - 1)
-                val typeEnum = dataObj?.optJSONObject("floatIcon")?.optString("typeEnum").orEmpty()
-                if (typeEnum == "NO_WIN_NO_CHANCE" || count <= 0) break
+            } else if (innerCode == "25" || innerMsg.contains("机会") || innerMsg.contains("CHANCE")) {
+                Log.other("饿了么", "[抽免单] ℹ️ 抽奖机会已用尽")
+                break
             } else {
-                val msg = "${drawRes.errorCode} ${drawRes.errorMsg}"
-                when {
-                    drawRes.errorCode == "23" || msg.contains("NO_COUPON_LEFT") || msg.contains("NO_COUPON") ->
-                        Log.other("饿了么", "[抽免单] 🎲 今日免单券池已抽完 (NO_COUPON_LEFT)")
-                    drawRes.errorCode == "25" || msg.contains("机会") || msg.contains("CHANCE") ->
-                        Log.other("饿了么", "[抽免单] 🎲 抽奖机会已用尽")
-                    else ->
-                        Log.other("饿了么", "[抽免单] ❌ 抽免单失败: ${drawRes.errorCode}::${drawRes.errorMsg}")
-                }
+                Log.other("饿了么", "[抽免单] ❌ 抽免单失败: $innerCode::$innerMsg")
                 break
             }
+
+            if (typeEnum == "NO_WIN_NO_CHANCE") break
+            val mainCards = dataObj?.optJSONArray("mainCard")
+                ?: dataObj?.optJSONObject("popupShareWinV2")?.optJSONArray("mainCard")
+            val subBtnText = mainCards?.optJSONObject(0)
+                ?.optJSONObject("button")?.optString("subButtonText").orEmpty()
+            val remainMatch = Regex("(\\d+)次").find(subBtnText)
+            count = remainMatch?.groupValues?.get(1)?.toIntOrNull() ?: (count - 1)
+            if (count <= 0) break
         }
     }
 
@@ -206,7 +212,9 @@ object FreeOrderTask {
     private fun parseDrawPrize(dataObj: JSONObject?): String {
         if (dataObj == null) return "已抽"
         val win = dataObj.optJSONObject("popupShareWinV2")
-        val cards = dataObj.optJSONArray("mainCard") ?: dataObj.optJSONArray("cardList")
+        val cards = dataObj.optJSONArray("mainCard")
+            ?: win?.optJSONArray("mainCard")
+            ?: dataObj.optJSONArray("cardList")
         val first = cards?.optJSONObject(0)
         val name = win?.optString("prizeName")?.takeIf { it.isNotEmpty() }
             ?: first?.optString("couponName")?.takeIf { it.isNotEmpty() }

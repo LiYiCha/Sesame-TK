@@ -906,16 +906,53 @@ object ElemeMtopUtil {
                     fansirsqi.xposed.sesame.hook.Toast.show("CK 已复制到剪贴板（${ck.length} 字符）")
                 }
             }
-            .setNeutralButton("校验并刷新CK") { _, _ ->
+            .setNeutralButton("校验CK") { _, _ ->
+                val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                val loading = runCatching {
+                    @Suppress("DEPRECATION")
+                    android.app.ProgressDialog(context).apply {
+                        setMessage("正在校验饿了么 CK...")
+                        setCancelable(false)
+                        show()
+                    }
+                }.getOrNull()
                 Thread {
-                    val result = runCatching {
+                    val outcome = runCatching {
                         val ck = ElemeAuth.peekCookie()
-                        ElemeAuth.validateOrRefreshCookie(ck) != null
-                    }.getOrDefault(false)
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        fansirsqi.xposed.sesame.hook.Toast.show(
-                            if (result) "CK 校验通过或已自动刷新自愈" else "CK 校验失败，请在支付宝打开饿了么小程序重新授权"
-                        )
+                        if (ck.isEmpty()) {
+                            false to "当前没有可用 CK。\n请等待支付宝内自动执行任务时获取，或在支付宝打开一次饿了么小程序完成授权。"
+                        } else {
+                            val res = LuckyStarRpcCall.checkLoginResult(ck)
+                            if (res.isSuccess && !res.isNotLogin) {
+                                true to "CK 校验通过（有效，共 ${ck.length} 字符）"
+                            } else if (!res.isNotLogin) {
+                                true to "CK 登录态有效（业务接口返回: ${res.errorCode} ${res.errorMsg}）"
+                            } else {
+                                false to "CK 已失效，设置页不支持跨进程换票。\n请等待支付宝内自动执行任务时刷新，或在支付宝打开一次饿了么小程序重新授权。"
+                            }
+                        }
+                    }.getOrElse { e ->
+                        false to "校验异常: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                    mainHandler.post {
+                        runCatching { loading?.dismiss() }
+                        if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) return@post
+                        runCatching {
+                            android.widget.Toast.makeText(
+                                context.applicationContext,
+                                if (outcome.first) "CK 校验通过" else "CK 无效或已失效",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        runCatching {
+                            androidx.appcompat.app.AlertDialog.Builder(context)
+                                .setTitle(if (outcome.first) "校验成功" else "校验失败")
+                                .setMessage(outcome.second)
+                                .setPositiveButton("确定") { _, _ ->
+                                    showAccountStatusDialog(context)
+                                }
+                                .show()
+                        }
                     }
                 }.start()
             }
@@ -1041,9 +1078,8 @@ object ElemeMtopUtil {
                     // 手动刷新失败必须留痕：否则弹窗仍显示旧缓存，用户会误以为拉取成功
                     val err = lastError ?: "接口未返回有效数据"
                     val raw = lastResponse ?: "无原始响应"
-                    val detail = "[兑换商城] ❌ 拉取商品失败: $err\n完整响应:\n$raw"
-                    Log.error("ElemeMtopUtil", detail)
-                    Log.other("饿了么", detail)
+                    Log.error("ElemeMtopUtil", "[兑换商城] ❌ 拉取商品失败: $err\n完整响应:\n$raw")
+                    Log.other("饿了么", "[兑换商城] ❌ 拉取商品失败: ${err.lineSequence().firstOrNull().orEmpty()}")
                 }
                 val mallItems = fansirsqi.xposed.sesame.entity.ElemeMallEntity.getList().filter { it.id != "0" }
 
@@ -1690,7 +1726,7 @@ object ElemeMtopUtil {
 
                 if (isNotLogin) {
                     Log.error("ElemeMtopUtil", "[$api] 会话已失效(需要重新登录)! 完整响应:\n$resp")
-                    Log.other("饿了么", "[$api] ⚠️ 会话已失效(需要重新登录)，自动清除本地凭据以便刷新\n完整响应:\n$resp")
+                    Log.other("饿了么", "[$api] ⚠️ 会话已失效(需要重新登录)，自动清除本地凭据以便刷新")
                     ElemeAuth.invalidate()
                     val err = "会话失效: 需要登录"
                     lastError = err
@@ -1720,12 +1756,10 @@ object ElemeMtopUtil {
                         // 风控拦截：业务层已单独记入名单并打印，此处不重复刷屏
                         "405::行为受限", "417::"
                     ).any { allErr.contains(it) }
-                    // 预期业务状态只写 error 日志（供排查），不写运行日志刷屏；真实错误则两处都记
-                    if (isExpectedBizStatus) {
+                    // 预期业务状态（如抽奖未中/已签到等）交由业务层打印 Log.other，此处不打 runtime/error；真实错误才打 error 与 other
+                    if (!isExpectedBizStatus) {
                         Log.error("ElemeMtopUtil", err)
-                    } else {
-                        Log.error("ElemeMtopUtil", err)
-                        Log.other("饿了么", "❌ [$api] 响应失败: $readableErr\n完整响应:\n$resp")
+                        Log.other("饿了么", "❌ [$api] 响应失败: $readableErr")
                     }
                     MtopResult(isSuccess = false, isNotLogin = false, errorCode = errorCode, errorMsg = readableErr, data = dataObj, rawJson = root)
                 }
@@ -1733,7 +1767,7 @@ object ElemeMtopUtil {
                 val err = "[$api] 解析 JSON 异常: ${it.message}\n原始响应:\n$resp"
                 lastError = err
                 Log.error("ElemeMtopUtil", err)
-                Log.other("饿了么", "❌ $err")
+                Log.other("饿了么", "❌ [$api] 解析 JSON 异常: ${it.message}")
             }.getOrElse {
                 return MtopResult(isSuccess = false, isNotLogin = false, errorMsg = lastError.orEmpty())
             }

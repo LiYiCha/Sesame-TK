@@ -32,6 +32,51 @@ object AntOrchardRpcCall {
         )
     }
 
+    /** 查询助农/支持农业活动状态 */
+    fun querySupportAgriActivity(periodId: String): String = RequestManager.requestString(
+        "com.alipay.antorchard.querySupportAgriActivity",
+        JSONArray().put(
+            JSONObject().put("periodId", periodId).put("requestType", "NORMAL")
+                .put("sceneCode", "ORCHARD").put("source", "ch_appcenter__chsub_commonapp").put("version", VERSION)
+        ).toString()
+    )
+
+    /** 助农抽卡（支持单抽与 5 连抽） */
+    fun drawSupportAgriCard(activityId: String, sceneCode: String, times: Int): String {
+        val args = JSONObject().put("activityId", activityId).put("requestType", "NORMAL")
+            .put("sceneCode", sceneCode).put("source", "antorchard").put("version", VERSION)
+        if (times == 5) args.put("times", times)
+        return RequestManager.requestString(
+            if (times == 5) "com.alipay.antiepdrawprod.batchDrawantorchard" else "com.alipay.antiepdrawprod.drawantorchard",
+            JSONArray().put(args).toString()
+        )
+    }
+
+    /** 领取助农活动阶段奖励 */
+    fun claimSupportAgriReward(periodId: String, stageId: String): String = RequestManager.requestString(
+        "com.alipay.antorchard.claimSupportAgriReward",
+        JSONArray().put(
+            JSONObject().put("periodId", periodId).put("stageId", stageId)
+                .put("requestType", "NORMAL").put("sceneCode", "ORCHARD")
+                .put("source", "ch_appcenter__chsub_commonapp").put("version", VERSION)
+        ).toString()
+    )
+
+    /** 按任务 ID 列表补查 ANTIEP 多阶段任务详情 */
+    fun listTaskByIds(taskIds: List<String>, sceneCode: String): String {
+        val args = JSONObject()
+            .put("extend", JSONObject().put("plantScene", "MAIN"))
+            .put("requestType", "NORMAL")
+            .put("sceneCode", sceneCode)
+            .put("source", "ch_appcenter__chsub_commonapp")
+            .put("taskTypeList", JSONArray(taskIds))
+            .put("version", VERSION)
+        return RequestManager.requestString(
+            "com.alipay.antieptask.listTaskByIdsantorchard",
+            JSONArray().put(args).toString()
+        )
+    }
+
     // 修改：增加 LIMITED_TIME_CHALLENGE 和 LOTTERY_PLUS 类型
     fun querySubplotsActivity(treeLevel: String): String {
         return RequestManager.requestString(

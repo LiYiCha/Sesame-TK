@@ -111,8 +111,8 @@ object baoguo {
                         continue
                     }
 
-                    // Step A: 报名 (如需要)
-                    if (needSignUp && status == "NONE_SIGNUP") {
+                    // Step A: 报名 (如需要，含报名过期重新报名)
+                    if (needSignUp && (status == "NONE_SIGNUP" || status == "SIGNUP_EXPIRED")) {
                         val signupRes = baoguoRpcCall.handleTask(taskId, "signup", tci)
                         val signupJo = runCatching { JSONObject(signupRes) }.getOrNull()
                         val signupOk = signupJo?.optBoolean("success") ?: false

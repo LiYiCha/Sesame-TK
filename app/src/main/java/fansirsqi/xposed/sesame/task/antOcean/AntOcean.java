@@ -671,8 +671,11 @@ public class AntOcean extends ModelTask {
                     String taskStatus = task.getString("taskStatus");
                     if (TaskStatus.FINISHED.name().equals(taskStatus)) {
                         JSONObject joAward = new JSONObject(AntOceanRpcCall.receiveTaskAward(sceneCode, taskType));
-                        if (ResChecker.checkRes(TAG + "领取海洋任务奖励失败:", joAward)) {
-                            Log.forest("海洋奖励🌊[" + taskTitle + "]# " + awardCount + "拼图");
+                        boolean rightsGranted = joAward.optBoolean("provideRightsSuccess") && joAward.optInt("incAwardCount") > 0;
+                        if (rightsGranted || ResChecker.checkRes(TAG + "领取海洋任务奖励失败:", joAward)) {
+                            int inc = joAward.optInt("incAwardCount", 0);
+                            String countStr = inc > 0 ? String.valueOf(inc) : awardCount;
+                            Log.forest("海洋奖励🌊[" + taskTitle + "]# " + countStr + "拼图");
                             done = true;
                         } else {
                             Log.error(TAG, "海洋奖励🌊领取失败：" + joAward);

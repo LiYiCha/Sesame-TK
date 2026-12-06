@@ -24,6 +24,8 @@ class GameCenterGold : BaseCommTask() {
         private const val GIT = "9e159d58cce04c13a"
         private const val APP_ID = "2021003125685383"
         private const val SOURCE = "yxzx_mc_xiutxz04"
+        private const val SOURCE_HOME = "ch_appcollect__chsub_my-recentlyUsed"
+        private const val SOURCE_P2E = "ch_appcenter__chsub_recentUSE"
         private const val FRONT_END_VERSION = "20260820"
         private const val P2E_VERSION = ""
 
@@ -100,10 +102,10 @@ class GameCenterGold : BaseCommTask() {
                 TimeUtil.sleep(RandomUtil.nextLong(2000, 3000))
             }
 
-            // 2. 处理浏览任务 (VIEW_TASK) - 每次做任务前先刷新列表
+            // 2. 处理平台浏览/订阅/添加桌面等自动任务 (双源合并查询 + 曝光上报 + 完成后刷新列表)
             if (needBrowse) {
-                processViewTasks()
-                // 限制浏览任务频率为每1小时执行一次
+                processPlatformTasks()
+                // 限制频率为每1小时执行一次
                 Status.setTemporaryStatusWithExpiry("GameCenterGold_Browse_Limit", 1000 * 60 * 60)
             }
 
@@ -129,71 +131,80 @@ class GameCenterGold : BaseCommTask() {
     }
 
     /**
-     * 1. 访问首页 RPC (全面对齐最新真机抓包参数)
+     * 1. 访问首页 RPC
      */
-    private fun queryHomePage(): String {
+    private fun queryHomePage(source: String = SOURCE_HOME): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.queryHomePage"
-        val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"canAddHome\":false,\"deviceLevel\":\"high\",\"frontEndVersion\":\"$FRONT_END_VERSION\",\"p2eVersion\":\"$P2E_VERSION\",\"screenType\":10,\"source\":\"$SOURCE\",\"subscribePanelCheck\":false,\"unityDeviceLevel\":\"high\"}]"
+        val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"canAddHome\":false,\"deviceLevel\":\"high\",\"frontEndVersion\":\"$FRONT_END_VERSION\",\"p2eVersion\":\"$P2E_VERSION\",\"screenType\":10,\"source\":\"$source\",\"subscribePanelCheck\":true,\"unityDeviceLevel\":\"high\"}]"
         return RequestManager.requestString(method, params)
     }
 
     /**
-     * 2. 获取任务列表 RPC (对齐最新 sessionId、frontEndVersion、source 与 appId)
+     * 2. 获取任务列表 RPC
      */
-    private fun queryTaskList(): String {
+    private fun queryTaskList(source: String = SOURCE_P2E, sessionId: String = System.currentTimeMillis().toString()): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.queryTaskList"
-        val sessionId = System.currentTimeMillis().toString()
-        val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"deviceLevel\":\"high\",\"frontEndVersion\":\"$FRONT_END_VERSION\",\"p2eVersion\":\"$P2E_VERSION\",\"panelLaunchableCheckMap\":{\"SET_HEAD_TASK\":false},\"sessionId\":\"$sessionId\",\"setHeadPanelCheck\":false,\"source\":\"$SOURCE\",\"subscribePanelCheck\":false,\"unityDeviceLevel\":\"high\"}]"
+        val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"deviceLevel\":\"high\",\"frontEndVersion\":\"$FRONT_END_VERSION\",\"p2eVersion\":\"$P2E_VERSION\",\"panelLaunchableCheckMap\":{\"SET_HEAD_TASK\":true},\"sessionId\":\"$sessionId\",\"setHeadPanelCheck\":true,\"source\":\"$source\",\"subscribePanelCheck\":true,\"unityDeviceLevel\":\"high\"}]"
         return RequestManager.requestString(method, params)
     }
 
     /**
-     * 3. 上报展示的任务 RPC
+     * 3. 上报展示的任务 RPC（触发服务端刷新可领/新下发任务）
      */
     private fun reportExposedTasks(exposedTaskList: JSONArray) {
         try {
             val list = JSONArray()
             for (i in 0 until exposedTaskList.length()) {
-                val task = exposedTaskList.getJSONObject(i)
+                val task = exposedTaskList.optJSONObject(i) ?: continue
+                val taskId = task.optString("taskId")
+                val taskType = task.optString("taskType")
+                if (taskId.isBlank() || taskType.isBlank()) continue
                 val item = JSONObject()
-                item.put("taskId", task.optString("taskId"))
-                item.put("taskType", task.optString("taskType"))
+                item.put("taskId", taskId)
+                item.put("taskType", taskType)
                 list.put(item)
             }
+            if (list.length() == 0) return
             val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.reportExposedTasks"
-            val params = "[{\"exposedTaskList\":$list}]"
-            RequestManager.requestString(method, params)
+            val params = "[{\"exposedTaskList\":$list,\"__git\":\"$GIT\"}]"
+            val resp = RequestManager.requestString(method, params)
+            if (resp.isNotEmpty()) {
+                val jo = JSONObject(resp)
+                if (!jo.optBoolean("success")) {
+                    Log.error(TAG, "上报曝光任务失败: $resp")
+                }
+            }
         } catch (e: Exception) {
             Log.error(TAG, "上报展示任务异常: ${e.message}")
         }
     }
 
     /**
-     * 4. 报名浏览任务
+     * 4. 报名平台任务
      */
-    private fun platformTaskSignUp(taskId: String, taskToken: String, actionChannel: String): String {
+    private fun platformTaskSignUp(taskId: String, taskToken: String, actionChannel: String, source: String = SOURCE_P2E): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.platformTaskSignUp"
-        val params = "[{\"actionChannel\":\"$actionChannel\",\"activityId\":\"P2E_PLATFORM_TASK\",\"source\":\"$SOURCE\",\"taskId\":\"$taskId\",\"taskToken\":\"$taskToken\"}]"
+        val params = "[{\"__git\":\"$GIT\",\"actionChannel\":\"$actionChannel\",\"activityId\":\"P2E_PLATFORM_TASK\",\"source\":\"$source\",\"taskId\":\"$taskId\",\"taskToken\":\"$taskToken\"}]"
         return RequestManager.requestString(method, params)
     }
 
     /**
-     * 5. 完成浏览任务
+     * 5. 完成平台任务
      */
-    private fun platformTaskComplete(taskId: String, taskToken: String, actionChannel: String): String {
+    private fun platformTaskComplete(taskId: String, taskToken: String, actionChannel: String, source: String = SOURCE_P2E): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.platformTaskComplete"
-        val params = "[{\"actionChannel\":\"$actionChannel\",\"activityId\":\"P2E_PLATFORM_TASK\",\"source\":\"$SOURCE\",\"taskId\":\"$taskId\",\"taskToken\":\"$taskToken\"}]"
+        val params = "[{\"__git\":\"$GIT\",\"actionChannel\":\"$actionChannel\",\"activityId\":\"P2E_PLATFORM_TASK\",\"source\":\"$source\",\"taskId\":\"$taskId\",\"taskToken\":\"$taskToken\"}]"
         return RequestManager.requestString(method, params)
     }
 
     /**
-     * 6. 领取浏览任务奖励 (对齐最新 appId、p2eVersion 与 oriChInfo)
+     * 6. 领取任务奖励
      */
-    private fun gameP2eTaskReceive(taskId: String, taskToken: String, taskType: String): String {
+    private fun gameP2eTaskReceive(taskId: String, taskToken: String, taskType: String, source: String = SOURCE_P2E): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.gameP2eTaskReceive"
         val type = if (taskType.isNotEmpty()) taskType else "PLATFORM_TRAN_TASK"
         val tokenParam = if (taskToken.isNotEmpty()) ",\"taskToken\":\"$taskToken\"" else ""
-        val params = "[{\"__git\":\"$GIT\",\"actionChannel\":\"taskList\",\"activityId\":\"P2E_PLATFORM_TASK\",\"appId\":\"$APP_ID\",\"oriChInfo\":\"$SOURCE\",\"p2eVersion\":\"$P2E_VERSION\",\"source\":\"$SOURCE\",\"taskId\":\"$taskId\"$tokenParam,\"taskType\":\"$type\"}]"
+        val params = "[{\"__git\":\"$GIT\",\"actionChannel\":\"taskList\",\"activityId\":\"P2E_PLATFORM_TASK\",\"appId\":\"$APP_ID\",\"oriChInfo\":\"$source\",\"p2eVersion\":\"$P2E_VERSION\",\"source\":\"$source\",\"taskId\":\"$taskId\"$tokenParam,\"taskType\":\"$type\"}]"
         return RequestManager.requestString(method, params)
     }
 
@@ -252,114 +263,199 @@ class GameCenterGold : BaseCommTask() {
     }
 
     /**
-     * 处理所有的浏览任务 (做任务前先刷新列表，完成后再次刷新，动态响应状态)
+     * 合并首页与任务列表两个数据源中的任务容器与曝光列表
      */
-    private fun processViewTasks() {
+    private data class CombinedTaskSnapshot(
+        val tasks: List<JSONObject>,
+        val exposedTasks: JSONArray
+    )
+
+    private fun fetchCombinedTasks(): CombinedTaskSnapshot {
+        val mergedMap = LinkedHashMap<String, JSONObject>()
+        val exposedMap = LinkedHashMap<String, JSONObject>()
+
+        fun collectFromArray(arr: JSONArray?, container: String, source: String, isExposed: Boolean = false) {
+            if (arr == null) return
+            for (i in 0 until arr.length()) {
+                val raw = arr.optJSONObject(i) ?: continue
+                val taskId = raw.optString("taskId")
+                if (taskId.isBlank()) continue
+                val copy = JSONObject(raw.toString())
+                copy.put("_gcContainer", container)
+                copy.put("_gcSource", source)
+                if (!mergedMap.containsKey(taskId)) {
+                    mergedMap[taskId] = copy
+                }
+                if (isExposed && !exposedMap.containsKey(taskId)) {
+                    exposedMap[taskId] = copy
+                }
+            }
+        }
+
+        fun collectFromResponse(respStr: String?, source: String) {
+            if (respStr.isNullOrEmpty()) return
+            runCatching {
+                val root = JSONObject(respStr)
+                if (!root.optBoolean("success")) {
+                    Log.error(TAG, "查询游戏中心任务快照失败($source): $respStr")
+                    return
+                }
+                val data = root.optJSONObject("data") ?: return
+                val exposedArr = data.optJSONObject("exposedTaskModuleVO")?.optJSONArray("exposedTaskList")
+                collectFromArray(exposedArr, "exposedTaskModule", source, isExposed = true)
+                collectFromArray(data.optJSONArray("platformTaskList"), "taskList", source)
+                val platformModule = data.optJSONObject("platformGameTaskModule")
+                if (platformModule != null) {
+                    collectFromArray(platformModule.optJSONArray("platformTaskList"), "taskList", source)
+                    collectFromArray(platformModule.optJSONArray("taskList"), "taskList", source)
+                    collectFromArray(platformModule.optJSONArray("gameTaskList"), "taskList", source)
+                }
+            }.onFailure {
+                Log.error(TAG, "解析游戏中心任务快照异常($source): ${it.message}")
+            }
+        }
+
+        collectFromResponse(queryHomePage(SOURCE_HOME), SOURCE_HOME)
+        collectFromResponse(queryTaskList(SOURCE_P2E), SOURCE_P2E)
+
+        val exposedArray = JSONArray().apply {
+            exposedMap.values.forEach { put(it) }
+        }
+        return CombinedTaskSnapshot(mergedMap.values.toList(), exposedArray)
+    }
+
+    private fun isSupportedPlatformTask(task: JSONObject): Boolean {
+        val actionType = task.optString("actionType").uppercase()
+        val taskType = task.optString("taskType").uppercase()
+        if (taskType == "LIGHT_TRAN_TASK" && actionType == "GAME_BROWSE") return true
+        return actionType in setOf(
+            "VIEW_TASK",
+            "SUBSCRIBE_TASK",
+            "ADD_DESKTOP_TASK",
+            "SWITCH_APP_TASK",
+            "SET_HEAD_TASK"
+        )
+    }
+
+    /**
+     * 处理所有的平台浏览/订阅/添加桌面等自动任务（双源合并、曝光上报、完成后刷新列表）
+     */
+    private fun processPlatformTasks() {
         val maxIterations = 20
         var loopCount = 0
-        val completedTaskIds = mutableSetOf<String>()
+        val attemptedTaskIds = mutableSetOf<String>()
 
         while (loopCount < maxIterations) {
             loopCount++
             try {
-                // 每次循环重新拉取最新的任务列表
-                val listRes = queryTaskList()
-                if (listRes.isNullOrEmpty()) break
-                val listJson = JSONObject(listRes)
-                if (!listJson.optBoolean("success")) break
-                val data = listJson.optJSONObject("data") ?: break
-
-                val exposedTaskModuleVO = data.optJSONObject("exposedTaskModuleVO")
-                val exposedTaskList = exposedTaskModuleVO?.optJSONArray("exposedTaskList")
-                if (loopCount == 1 && exposedTaskList != null && exposedTaskList.length() > 0) {
-                    reportExposedTasks(exposedTaskList)
+                val snapshot = fetchCombinedTasks()
+                if (snapshot.exposedTasks.length() > 0) {
+                    reportExposedTasks(snapshot.exposedTasks)
                 }
 
-                val platformTaskList = data.optJSONArray("platformTaskList")
-
-                // 找出一个可做的 VIEW_TASK
                 var targetTask: JSONObject? = null
-                var actionChannel = "taskList"
-
-                // 优先从 platformTaskList 找
-                if (platformTaskList != null) {
-                    for (i in 0 until platformTaskList.length()) {
-                        val task = platformTaskList.getJSONObject(i)
-                        val taskId = task.optString("taskId")
-                        val actionType = task.optString("actionType")
-                        val taskStatus = task.optString("taskStatus")
-                        if (actionType == "VIEW_TASK" && taskStatus != "FINISHED" && taskStatus != "RECEIVED" && !completedTaskIds.contains(taskId)) {
-                            targetTask = task
-                            actionChannel = "taskList"
-                            break
-                        }
-                    }
-                }
-
-                // 若没找到，从 exposedTaskList 找
-                if (targetTask == null && exposedTaskList != null) {
-                    for (i in 0 until exposedTaskList.length()) {
-                        val task = exposedTaskList.getJSONObject(i)
-                        val taskId = task.optString("taskId")
-                        val actionType = task.optString("actionType")
-                        val taskStatus = task.optString("taskStatus")
-                        if (actionType == "VIEW_TASK" && taskStatus != "FINISHED" && taskStatus != "RECEIVED" && !completedTaskIds.contains(taskId)) {
-                            targetTask = task
-                            actionChannel = "exposedTaskModule"
-                            break
-                        }
-                    }
+                for (task in snapshot.tasks) {
+                    val taskId = task.optString("taskId")
+                    val status = task.optString("taskStatus").uppercase()
+                    if (taskId.isEmpty() || attemptedTaskIds.contains(taskId)) continue
+                    if (status in setOf("RECEIVED", "DONE", "SUCCESS")) continue
+                    if (!isSupportedPlatformTask(task)) continue
+                    targetTask = task
+                    break
                 }
 
                 if (targetTask == null) {
-                    break // 没有可做的浏览任务了
+                    if (loopCount == 1) {
+                        Log.runtime(TAG, "$displayName: 本轮共查询到 ${snapshot.tasks.size} 个任务，暂无待处理平台任务")
+                    }
+                    break
                 }
 
                 val taskId = targetTask.optString("taskId")
                 val taskToken = targetTask.optString("taskToken")
-                val title = targetTask.optString("title")
-                val taskStatus = targetTask.optString("taskStatus")
+                val title = targetTask.optString("title").ifEmpty { targetTask.optString("subTitle", taskId) }
+                val taskStatus = targetTask.optString("taskStatus").uppercase()
                 val taskType = targetTask.optString("taskType", "PLATFORM_TRAN_TASK")
+                val actionChannel = targetTask.optString("_gcContainer", "taskList")
+                val taskSource = targetTask.optString("_gcSource", SOURCE_P2E)
+                val needSignUp = targetTask.optBoolean("needSignUp", false)
                 val goldCoinAmount = targetTask.optInt("goldCoinAmount", 0)
 
-                var success = false
-                if (taskStatus == "UN_SIGNUP") {
-                    val signupRes = platformTaskSignUp(taskId, taskToken, actionChannel)
-                    if (signupRes.isNotEmpty() && JSONObject(signupRes).optBoolean("success")) {
-                        val sleepTime = RandomUtil.nextLong(16000, 18000)
-                        TimeUtil.sleep(sleepTime)
-                        val completeRes = platformTaskComplete(taskId, taskToken, actionChannel)
-                        if (completeRes.isNotEmpty() && JSONObject(completeRes).optBoolean("success")) {
-                            success = true
-                        }
-                    }
-                } else if (taskStatus == "SIGNUP_COMPLETED" || taskStatus == "SIGNUP_COMPLETE") {
-                    val sleepTime = RandomUtil.nextLong(16000, 18000)
-                    TimeUtil.sleep(sleepTime)
-                    val completeRes = platformTaskComplete(taskId, taskToken, actionChannel)
-                    if (completeRes.isNotEmpty() && JSONObject(completeRes).optBoolean("success")) {
-                        success = true
-                    }
-                } else if (taskStatus == "COMPLETED") {
-                    success = true
+                attemptedTaskIds.add(taskId)
+
+                if (taskToken.isEmpty() && taskStatus !in setOf("COMPLETED", "COMPLETE", "FINISHED")) {
+                    Log.runtime(TAG, "$displayName: 任务[$title]缺少 taskToken，跳过")
+                    continue
                 }
 
-                if (success) {
+                var readyToReceive = false
+                when (taskStatus) {
+                    "COMPLETED", "COMPLETE", "FINISHED" -> {
+                        readyToReceive = true
+                    }
+                    "SIGNUP_COMPLETED", "SIGNUP_COMPLETE" -> {
+                        TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
+                        val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
+                        val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
+                        if (completeJo != null && completeJo.optBoolean("success")) {
+                            readyToReceive = true
+                        } else {
+                            Log.error(TAG, "完成任务[$title]失败: $completeRes")
+                        }
+                    }
+                    "UN_SIGNUP", "NONE_SIGNUP" -> {
+                        val signupOk = if (needSignUp) {
+                            val signupRes = platformTaskSignUp(taskId, taskToken, actionChannel, taskSource)
+                            val signupJo = runCatching { JSONObject(signupRes) }.getOrNull()
+                            val ok = signupJo != null && signupJo.optBoolean("success")
+                            if (!ok) Log.error(TAG, "报名任务[$title]失败: $signupRes")
+                            ok
+                        } else {
+                            true
+                        }
+                        if (signupOk) {
+                            TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
+                            val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
+                            val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
+                            if (completeJo != null && completeJo.optBoolean("success")) {
+                                readyToReceive = true
+                            } else {
+                                Log.error(TAG, "完成任务[$title]失败: $completeRes")
+                            }
+                        }
+                    }
+                    "NOT_DONE", "IN_COMPLETE", "PROCESSING" -> {
+                        TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
+                        val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
+                        val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
+                        if (completeJo != null && completeJo.optBoolean("success")) {
+                            readyToReceive = true
+                        } else {
+                            Log.error(TAG, "完成任务[$title]失败: $completeRes")
+                        }
+                    }
+                    else -> {
+                        Log.runtime(TAG, "$displayName: 任务[$title]状态[$taskStatus]暂不处理，跳过")
+                    }
+                }
+
+                if (readyToReceive) {
                     TimeUtil.sleep(RandomUtil.nextLong(1000, 1500))
-                    val receiveRes = gameP2eTaskReceive(taskId, taskToken, taskType)
+                    val receiveRes = gameP2eTaskReceive(taskId, taskToken, taskType, taskSource)
                     if (receiveRes.isNotEmpty()) {
                         val receiveJson = JSONObject(receiveRes)
                         if (receiveJson.optBoolean("success")) {
                             val rData = receiveJson.optJSONObject("data")
                             val earned = rData?.optInt("coinAmount", goldCoinAmount) ?: goldCoinAmount
-                            Log.other("$displayName: 浏览任务[$title]已完成✅, 获得金币🪙: $earned")
+                            Log.other("$displayName: 任务[$title]已完成✅, 获得金币🪙: $earned")
+                        } else {
+                            Log.error(TAG, "领取任务[$title]奖励失败: $receiveRes")
                         }
                     }
                 }
-                completedTaskIds.add(taskId)
                 TimeUtil.sleep(RandomUtil.nextLong(1500, 2500))
             } catch (e: Exception) {
-                Log.error(TAG, "处理浏览任务单次异常: ${e.message}")
+                Log.error(TAG, "处理平台任务单次异常: ${e.message}")
                 TimeUtil.sleep(3000)
             }
         }
@@ -757,32 +853,37 @@ class GameCenterGold : BaseCommTask() {
 
     private fun handleMilestoneRewards() {
         try {
-            val listRes = queryTaskList()
-            if (listRes.isNullOrEmpty()) return
-            val listJson = JSONObject(listRes)
-            if (!listJson.optBoolean("success")) return
-            val data = listJson.optJSONObject("data") ?: return
+            val handledIds = mutableSetOf<String>()
+            for (respStr in listOf(queryTaskList(SOURCE_P2E), queryHomePage(SOURCE_HOME))) {
+                if (respStr.isEmpty()) continue
+                val listJson = JSONObject(respStr)
+                if (!listJson.optBoolean("success")) continue
+                val data = listJson.optJSONObject("data") ?: continue
 
-            val taskMileStoneRewardVO = data.optJSONObject("taskMileStoneRewardVO") ?: return
-            val taskMileStoneList = taskMileStoneRewardVO.optJSONArray("taskMileStoneList") ?: return
+                val taskMileStoneRewardVO = data.optJSONObject("taskMileStoneRewardVO") ?: continue
+                val taskMileStoneList = taskMileStoneRewardVO.optJSONArray("taskMileStoneList") ?: continue
 
-            for (i in 0 until taskMileStoneList.length()) {
-                val milestone = taskMileStoneList.getJSONObject(i)
-                val status = milestone.optString("status")
-                if (status == "COMPLETED") {
+                for (i in 0 until taskMileStoneList.length()) {
+                    val milestone = taskMileStoneList.optJSONObject(i) ?: continue
                     val taskMileStoneId = milestone.optString("taskMileStoneId")
-                    val outBizNo = milestone.optString("outBizNo")
-                    val sign = milestone.optString("sign")
-                    val goldCoinAmount = milestone.optInt("goldCoinAmount", 0)
-                    if (taskMileStoneId.isNotEmpty() && outBizNo.isNotEmpty() && sign.isNotEmpty()) {
-                        val rewardRes = receiveTaskMileStoneReward(taskMileStoneId, outBizNo, sign)
-                        if (rewardRes.isNotEmpty()) {
-                            val resJson = JSONObject(rewardRes)
-                            if (resJson.optBoolean("success")) {
-                                Log.other("$displayName: 阶段奖励[$taskMileStoneId]领取成功✅, 获得金币🪙: $goldCoinAmount")
+                    if (taskMileStoneId.isEmpty() || !handledIds.add(taskMileStoneId)) continue
+                    val status = milestone.optString("status")
+                    if (status == "COMPLETED") {
+                        val outBizNo = milestone.optString("outBizNo")
+                        val sign = milestone.optString("sign")
+                        val goldCoinAmount = milestone.optInt("goldCoinAmount", 0)
+                        if (outBizNo.isNotEmpty() && sign.isNotEmpty()) {
+                            val rewardRes = receiveTaskMileStoneReward(taskMileStoneId, outBizNo, sign)
+                            if (rewardRes.isNotEmpty()) {
+                                val resJson = JSONObject(rewardRes)
+                                if (resJson.optBoolean("success")) {
+                                    Log.other("$displayName: 阶段奖励[$taskMileStoneId]领取成功✅, 获得金币🪙: $goldCoinAmount")
+                                } else {
+                                    Log.error(TAG, "领取阶段奖励[$taskMileStoneId]失败: $rewardRes")
+                                }
                             }
+                            TimeUtil.sleep(RandomUtil.nextLong(1500, 2500))
                         }
-                        TimeUtil.sleep(RandomUtil.nextLong(1500, 2500))
                     }
                 }
             }

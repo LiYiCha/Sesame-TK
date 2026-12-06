@@ -61,6 +61,8 @@ object ForestRead {
         }
     }
 
+    private var activeToken: String = ""
+
     private fun loginAndSave(): String {
         val code = AuthCodeHelper.getAuthCode(APP_ID)
         require(!code.isNullOrBlank()) { "无纸阅读授权码为空" }
@@ -68,12 +70,14 @@ object ForestRead {
             .put("app_id", APP_ID).put("cid", "7001")).getJSONObject("data")
         val token = data.getString("token")
         require(token.isNotBlank()) { "无纸阅读登录缺少 token" }
+        activeToken = token
         DataStore.put(tokenKey, token)
         return token
     }
 
-    private suspend fun doWork(token: String) {
-        var progress = energy(token)
+    private suspend fun doWork(initialToken: String) {
+        activeToken = initialToken
+        var progress = energy(activeToken)
         var current = progress.getInt("current")
         val total = progress.getInt("total")
         require(current >= 0 && total > 0) { "无纸阅读收益进度无效: $progress" }
@@ -95,7 +99,7 @@ object ForestRead {
         var chapters = 0
         while (current < total && chapters < MAX_CHAPTERS) {
             if (bookId.isBlank() || needPick) {
-                val freeBooks = queryFreeBooks(token, finished)
+                val freeBooks = queryFreeBooks(activeToken, finished)
                 val book = freeBooks[bookId] ?: freeBooks.values.firstOrNull()
                 if (book == null) {
                     Log.runtime(TAG, "无纸阅读暂无未读免费书籍")
@@ -109,17 +113,17 @@ object ForestRead {
                 bookName = book.optString("name", bookId)
                 needPick = false
             }
-            val chapter = chapter(token, bookId, nextChapterId)
+            val chapter = chapter(activeToken, bookId, nextChapterId)
             val chapterId = chapter.getString("id")
             require(chapterId.isNotBlank() && chapter.has("next_id")) { "无纸阅读章节结构不完整: $chapter" }
             val started = System.currentTimeMillis()
             delay(READ_INTERVAL_MS)
             val seconds = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis() - started)
-            report(token, bookId, chapterId, seconds)
-            recent(token, bookId, chapterId, chapter.optString("name"))
+            report(activeToken, bookId, chapterId, seconds)
+            recent(activeToken, bookId, chapterId, chapter.optString("name"))
             chapters++
 
-            progress = energy(token)
+            progress = energy(activeToken)
             val now = progress.getInt("current")
             val gain = now - current
             if (gain <= 0 && now < total) {
@@ -208,41 +212,53 @@ object ForestRead {
     }
 
     private fun request(path: String, token: String, body: JSONObject? = null): JSONObject {
-        val connection = URL("$API$path").openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = if (body == null) "GET" else "POST"
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            System.getProperty("http.agent")?.takeIf { it.isNotBlank() }?.let {
-                connection.setRequestProperty("User-Agent", it)
+        var currentToken = token
+        var renewed = false
+        while (true) {
+            val connection = URL("$API$path").openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = if (body == null) "GET" else "POST"
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 20_000
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                System.getProperty("http.agent")?.takeIf { it.isNotBlank() }?.let {
+                    connection.setRequestProperty("User-Agent", it)
+                }
+                connection.setRequestProperty("Content-Type", "application/json;charset=UTF-8")
+                connection.setRequestProperty("alipayminimark", miniMark)
+                connection.setRequestProperty("Referer", "https://$APP_ID.hybrid.alipay-eco.com/$APP_ID/$VERSION/index.html")
+                connection.setRequestProperty("x-release-type", "ONLINE")
+                if (currentToken.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $currentToken")
+                val bytes = body?.toString()?.toByteArray(Charsets.UTF_8)
+                if (bytes != null) {
+                    connection.doOutput = true
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.outputStream.use { it.write(bytes) }
+                }
+                val httpCode = connection.responseCode
+                val stream = if (httpCode in 200..299) connection.inputStream else connection.errorStream
+                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (httpCode == 401) throw AuthExpired()
+                check(httpCode in 200..299) { "无纸阅读 HTTP=$httpCode path=$path" }
+                val response = JSONObject(raw)
+                check(response.has("code")) { "无纸阅读响应缺少业务状态 path=$path" }
+                when (response.getInt("code")) {
+                    401 -> throw AuthExpired()
+                    2000 -> return response
+                    else -> throw IllegalStateException("无纸阅读请求失败 path=$path code=${response.getInt("code")}")
+                }
+            } catch (e: AuthExpired) {
+                // 无请求体查询鉴权失效时，重新登录并刷新凭证重试一次
+                if (body == null && !renewed && path != "/authorization") {
+                    renewed = true
+                    currentToken = loginAndSave()
+                    continue
+                }
+                throw e
+            } finally {
+                connection.disconnect()
             }
-            connection.setRequestProperty("Content-Type", "application/json;charset=UTF-8")
-            connection.setRequestProperty("alipayminimark", miniMark)
-            connection.setRequestProperty("Referer", "https://$APP_ID.hybrid.alipay-eco.com/$APP_ID/$VERSION/index.html")
-            connection.setRequestProperty("x-release-type", "ONLINE")
-            if (token.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $token")
-            val bytes = body?.toString()?.toByteArray(Charsets.UTF_8)
-            if (bytes != null) {
-                connection.doOutput = true
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
-            }
-            val httpCode = connection.responseCode
-            val stream = if (httpCode in 200..299) connection.inputStream else connection.errorStream
-            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (httpCode == 401) throw AuthExpired()
-            check(httpCode in 200..299) { "无纸阅读 HTTP=$httpCode path=$path" }
-            val response = JSONObject(raw)
-            check(response.has("code")) { "无纸阅读响应缺少业务状态 path=$path" }
-            when (response.getInt("code")) {
-                401 -> throw AuthExpired()
-                2000 -> return response
-                else -> throw IllegalStateException("无纸阅读请求失败 path=$path code=${response.getInt("code")}")
-            }
-        } finally {
-            connection.disconnect()
         }
     }
 }

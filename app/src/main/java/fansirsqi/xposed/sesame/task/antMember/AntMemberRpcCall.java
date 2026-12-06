@@ -403,7 +403,42 @@ public class AntMemberRpcCall {
     public static String zmlCheckInQueryTaskLists() {
         return RequestManager.requestString(
                 "com.antgroup.zmxy.zmmemberop.biz.rpc.pointtask.CheckInTaskRpcManager.queryTaskLists",
-                "[{\"supportMakeUp\":true,\"version\":\"2025-10-22\"}]");
+                "[{\"monthData\":true,\"supportMakeUp\":true,\"version\":\"2025-10-22\"}]");
+    }
+
+    /** 芝麻粒瓜分活动查询 */
+    public static String querySplitActivity() {
+        return RequestManager.requestString(
+                "com.antgroup.zmxy.zmmemberop.biz.rpc.activity.ZmlSplitActivityRpcManager.query",
+                "[{\"triggerSettle\":true}]");
+    }
+
+    /** 芝麻粒瓜分活动报名 */
+    public static String signSplitActivity() {
+        return RequestManager.requestString(
+                "com.antgroup.zmxy.zmmemberop.biz.rpc.activity.ZmlSplitActivityRpcManager.sign",
+                "[null]");
+    }
+
+    /** 芝麻信用小目标列表 */
+    public static String querySmallGoals() {
+        return RequestManager.requestString(
+                "com.antgroup.zmxy.zmmemberop.biz.rpc.smallgoal.SmallGoalRpcManager.queryGoalList",
+                "[{}]");
+    }
+
+    /** 加入芝麻信用小目标 */
+    public static String joinSmallGoal(String goalId) {
+        return RequestManager.requestString(
+                "com.antgroup.zmxy.zmmemberop.biz.rpc.smallgoal.SmallGoalRpcManager.joinGoal",
+                "[{\"goalId\":\"" + goalId + "\"}]");
+    }
+
+    /** 芝麻信用小目标每日打卡 */
+    public static String checkinSmallGoal(String goalId, String expectedGoalInstanceId) {
+        return RequestManager.requestString(
+                "com.antgroup.zmxy.zmmemberop.biz.rpc.smallgoal.SmallGoalRpcManager.checkinGoal",
+                "[{\"expectedGoalInstanceId\":\"" + expectedGoalInstanceId + "\",\"goalId\":\"" + goalId + "\"}]");
     }
 
     /**
@@ -412,6 +447,38 @@ public class AntMemberRpcCall {
     public static String queryAvailableSesameTask() {
         return RequestManager.requestString("com.antgroup.zmxy.zmmemberop.biz.rpc.creditaccumulate.CreditAccumulateStrategyRpcManager.queryListV3",
                 "[{\"chInfo\":\"ch_zhimahome__chsub_zml_doudi\",\"deliverStatus\":\"\",\"deliveryTemplateId\":\"\",\"sceneCode\":\"DAILY_MUST_DO_CARD\",\"searchAddToHomeTask\":true,\"searchGuidePopFlag\":true,\"searchShareAssistTask\":true,\"searchSubscribeTask\":true,\"supportJumpAuth\":true,\"version\":\"new\"}]");
+    }
+
+    /** 芝麻信用位置分组任务列表 (V4) */
+    public static String queryPositionTasks(String taskDisplayPositions, String version) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("chInfo", "");
+            args.put("deliveryTemplateId", "");
+            args.put("taskDisplayPositions", taskDisplayPositions);
+            args.put("version", version);
+            if ("new".equals(version)) {
+                args.put("deliverStatus", "");
+                args.put("sceneCode", "DAILY_MUST_DO_CARD");
+                args.put("searchAddToHomeTask", true);
+                args.put("searchGuidePopFlag", true);
+                args.put("searchShareAssistTask", true);
+                args.put("searchSubscribeTask", true);
+                args.put("supportJumpAuth", true);
+            }
+            return RequestManager.requestString(
+                    "com.antgroup.zmxy.zmmemberop.biz.rpc.creditaccumulate.CreditAccumulateStrategyRpcManager.queryListV4",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 芝麻信用小目标详情 */
+    public static String querySmallGoalDetail(String goalId) {
+        return RequestManager.requestString(
+                "com.antgroup.zmxy.zmmemberop.biz.rpc.smallgoal.SmallGoalRpcManager.queryGoalDetail",
+                "[{\"goalId\":\"" + goalId + "\"}]");
     }
 
     /**
@@ -1338,6 +1405,34 @@ public class AntMemberRpcCall {
                     new JSONArray().put(args).toString());
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /**
+     * 触发黄金票任务大奖
+     */
+    public static String goldTicketTriggerBigPrize() {
+        try {
+            return RequestManager.requestString(
+                    "com.alipay.wealthgoldtwa.needle.task.triggerBigPrize",
+                    "[null]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * 查询黄金票提取结果
+     *
+     * @param writeOffNo 核销单号
+     */
+    public static String queryConsumeResult(String writeOffNo) {
+        try {
+            return RequestManager.requestString(
+                    "com.alipay.wealthgoldtwa.goldbill.v4.consume.result",
+                    "[{\"writeOffNo\":\"" + writeOffNo + "\"}]");
+        } catch (Exception e) {
+            return "";
         }
     }
 
@@ -2305,6 +2400,53 @@ public class AntMemberRpcCall {
             args.put("sourcePassMap", buildMemberSourcePassMap());
             return RequestManager.requestString(
                     "com.alipay.amic.memtask.h5.MemTaskManagerFacade.executeTask",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 成就馆主页 V3 */
+    public static String queryAccomplishmentHallV3(String visitId, String tabCode) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("visitId", visitId);
+            if (tabCode != null && !tabCode.isEmpty()) {
+                args.put("tabCode", tabCode);
+            }
+            return RequestManager.requestString(
+                    "com.antgroup.zmxy.zmcustprod.biz.rpc.creditidentity.api.CreditIdentityAchievementRpcManager.queryAccomplishmentHallV3",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 成就馆系列勋章领取 V3 */
+    public static String claimAccomplishmentSeriesV3(String medalSeriesCode) {
+        return RequestManager.requestString(
+                "com.antgroup.zmxy.zmcustprod.biz.rpc.creditidentity.api.CreditIdentityAchievementRpcManager.claimAccomplishmentSeriesV3",
+                "[{\"medalSeriesCode\":\"" + medalSeriesCode + "\"}]");
+    }
+
+    /** 新版会员广告任务专用报名接口 */
+    public static String applyAdTask(String bizId, String adId, Integer awardNum, JSONObject extMap) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("adBizId", bizId);
+            args.put("bizNo", bizId);
+            args.put("extMap", extMap);
+            args.put("scene", "TASK_WALL");
+            args.put("sourcePassMap", buildMemberSourcePassMap());
+            args.put("spaceCode", "ant_member_xlight_task");
+            if (adId != null && !adId.isEmpty()) {
+                args.put("adId", adId);
+            }
+            if (awardNum != null) {
+                args.put("awardNum", awardNum);
+            }
+            return RequestManager.requestString(
+                    "com.alipay.amic.memtask.h5.MemTaskAdFacade.applyAdTask",
                     "[" + args + "]");
         } catch (Exception e) {
             return "";

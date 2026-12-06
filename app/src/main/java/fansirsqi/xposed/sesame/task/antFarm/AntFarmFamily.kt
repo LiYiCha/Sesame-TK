@@ -121,6 +121,7 @@ data object AntFarmFamily {
                 if (familyOptions.value.contains("ExchangeFamilyDecoration")) {
                     autoExchangeFamilyDecoration()
                 }
+                doFamilyMultiStageTasks()
             }
         } catch (e: Exception) {
             Log.printStackTrace(TAG,  e)
@@ -679,6 +680,73 @@ data object AntFarmFamily {
         }
     }
 
+
+    /**
+     * 家庭多档任务（ANTFARM_FAMILY_TASK）：按 taskMode / bizKey 完成并领奖
+     */
+    private fun doFamilyMultiStageTasks() {
+        try {
+            val res = AntFarmRpcCall.listFarmTask("ANTFARM_FAMILY_TASK")
+            if (res.isEmpty()) return
+            val jo = JSONObject(res)
+            if (!ResChecker.checkRes(TAG, jo)) return
+            val tasks = jo.optJSONArray("farmTaskList") ?: return
+
+            for (i in 0 until tasks.length()) {
+                val task = tasks.optJSONObject(i) ?: continue
+                val taskId = task.optString("taskId")
+                val bizKey = task.optString("bizKey").ifBlank { taskId }
+                val title = task.optString("title", taskId)
+                val status = task.optString("taskStatus")
+                val taskMode = task.optString("taskMode")
+
+                if ((taskId == "FAMILY_SIGN_TASK" || bizKey == "FAMILY_SIGN_TASK") && status == "RECEIVED") {
+                    Status.setFlagToday("farmfamily::dailySign")
+                    continue
+                }
+                if (status == "RECEIVED") continue
+
+                if (status == "FINISHED") {
+                    val claimRaw = AntFarmRpcCall.familyReceiveFarmTaskAward(taskId)
+                    val claim = runCatching { JSONObject(claimRaw) }.getOrNull()
+                    if (claim != null && ResChecker.checkRes(TAG, claim)) {
+                        Log.farm("家庭多档任务🎁[$title] 领取奖励成功")
+                    } else {
+                        Log.error(TAG, "家庭多档任务🎁[$title] 领奖失败: $claimRaw")
+                    }
+                    continue
+                }
+
+                if (status == "TODO") {
+                    val rightsTimes = task.optInt("rightsTimes", 0)
+                    val rightsLimit = task.optInt("rightsTimesLimit", 0)
+                    val canRun = (bizKey in setOf("TREAT", "FAMILY_TREAD_MALL") || taskMode in setOf("JUMP", "VIEW")) &&
+                        (rightsLimit <= 0 || rightsTimes < rightsLimit)
+                    if (!canRun) continue
+
+                    val doRaw = AntFarmRpcCall.doFarmTask(bizKey, "ANTFARM_FAMILY_TASK")
+                    val doRes = runCatching { JSONObject(doRaw) }.getOrNull()
+                    if (doRes != null && ResChecker.checkRes(TAG, doRes)) {
+                        Log.farm("家庭多档任务✅[$title] 完成")
+                        Thread.sleep(800)
+                        val claimRaw = AntFarmRpcCall.familyReceiveFarmTaskAward(taskId)
+                        val claim = runCatching { JSONObject(claimRaw) }.getOrNull()
+                        if (claim != null && ResChecker.checkRes(TAG, claim)) {
+                            Log.farm("家庭多档任务🎁[$title] 领取奖励成功")
+                        } else {
+                            Log.error(TAG, "家庭多档任务🎁[$title] 领奖失败: $claimRaw")
+                        }
+                    } else {
+                        Log.error(TAG, "家庭多档任务[$title]完成失败: $doRaw")
+                    }
+                }
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "doFamilyMultiStageTasks err:", t)
+        }
+    }
 
     /**
      * 通用时间差格式化（自动区分过去/未来）

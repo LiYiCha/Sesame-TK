@@ -188,6 +188,18 @@ public class AntFarmRpcCall {
         return RequestManager.requestString("com.alipay.antfarm.listFarmTask", args1);
     }
 
+    public static String listFarmTask(String taskSceneCode) {
+        String args1 = "[{\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"taskSceneCode\":\""
+                + taskSceneCode + "\",\"version\":\"" + VERSION + "\"}]";
+        return RequestManager.requestString("com.alipay.antfarm.listFarmTask", args1);
+    }
+
+    public static String doFarmTask(String bizKey, String taskSceneCode) {
+        String args1 = "[{\"bizKey\":\"" + bizKey + "\",\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"taskSceneCode\":\""
+                + taskSceneCode + "\",\"version\":\"" + VERSION + "\"}]";
+        return RequestManager.requestString("com.alipay.antfarm.doFarmTask", args1);
+    }
+
     public static String receiveFarmTaskAward(String taskId) {
         String args1 = "[{\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\",\"taskId\":\""
                 + taskId + "\",\"version\":\"" + VERSION + "\"}]";
@@ -1531,5 +1543,28 @@ public class AntFarmRpcCall {
             args.put("source", "H5");
         } catch (Exception ignored) {}
         return RequestManager.requestString("com.alipay.antfarm.hireAnimal", new JSONArray().put(args).toString());
+    }
+
+    /** 查询葵花籽捐赠项目详情 */
+    public static String getSoldByProjectInfo(String projectId) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("projectId", projectId);
+            args.put("requestType", "NORMAL");
+            args.put("sceneCode", "ANTFARM");
+            args.put("source", "ANTFARM");
+            args.put("version", VERSION);
+            return RequestManager.requestString("com.alipay.antfarm.getSoldByProjectInfo", "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 饲料兑换面包 */
+    public static String makeSnack(int count) {
+        return RequestManager.requestString(
+                "com.alipay.antfarm.makeSnack",
+                "[{\"count\":" + count + ",\"requestType\":\"NORMAL\",\"sceneCode\":\"ANTFARM\",\"source\":\"H5\"}]"
+        );
     }
 }

@@ -115,6 +115,57 @@ object GameCenterPlayRpcCall {
         }
     }
 
+    fun receiveLadderTaskPrize(task: JSONObject, mainActivityId: String, prizeId: String): FloatingBallAck =
+        requestAck(
+            "com.alipay.gamecenteruprod.biz.rpc.receiveLadderTaskPrize",
+            JSONObject().put("activityId", task.getString("activityId"))
+                .put("appId", task.getString("appId"))
+                .put("mainActivityId", mainActivityId)
+                .put("prizeId", prizeId)
+                .put("taskIndex", task.getInt("taskIndex"))
+                .put("taskModuleType", task.getString("taskModuleType")),
+        )
+
+    /**
+     * 解析非时长游戏任务的动作码与剩余执行次数（支持 UNIFY 任务与顶层进度字段）
+     */
+    fun nonDurationAction(task: JSONObject, appId: String, singleDefaultAction: String = ""): Pair<String, Int>? {
+        if (task.optString("appId").let { it.isNotBlank() && it != appId } ||
+            task.optString("taskType") == "GAME_PAY"
+        ) {
+            return null
+        }
+        if (appId == "2021005109675436" &&
+            listOf(task.optString("bizKey"), task.optString("taskType"), task.optString("taskId"))
+                .contains("AI_KITCHEN_GAME_MSQYJ")
+        ) {
+            return "iapmsqyj_game_hecheng_every_10" to
+                if (task.optString("taskStatus") in setOf("FINISHED", "RECEIVED")) 0 else 3
+        }
+        val taskId = task.optString("taskId")
+        val countedId = taskId.contains("__")
+        val parts = taskId.split(if (countedId) "__" else "#")
+        val action = task.optString("actionCode").ifBlank {
+            when {
+                parts.size == 3 && parts[0] == appId -> parts[1]
+                !countedId && parts.size == 2 && parts[0] != appId -> parts[0]
+                taskId.split("@").let { it.size == 4 && it[0] == "UNIFY" && it[2] == appId } ->
+                    singleDefaultAction
+                else -> ""
+            }
+        }
+        if (action.isBlank()) return null
+        val progress = task.optJSONObject("taskProgressVO")
+        val total = progress?.optInt("totalProgress", -1) ?: task.optInt("targetProgress", -1)
+        val current = progress?.optInt("currentProgress", -1) ?: task.optInt("currentProgress", -1)
+        val remaining = when {
+            task.optString("taskStatus") in setOf("FINISHED", "RECEIVED", "COMPLETED") -> 0
+            total >= 0 && current >= 0 -> (total - current).coerceAtLeast(0)
+            else -> 1
+        }
+        return action to remaining
+    }
+
     fun directFinishDecision(reason: String): TaskActionDecision =
         TaskActionDecision(TaskAction.DIRECT_FINISH, reason = reason)
 

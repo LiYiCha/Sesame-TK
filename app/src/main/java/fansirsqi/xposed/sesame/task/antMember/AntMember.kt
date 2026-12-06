@@ -85,6 +85,7 @@ class AntMember : ModelTask() {
 
     // 芝麻炼金
     private var sesameAlchemy: BooleanModelField? = null
+    private var sesameSplitActivity: BooleanModelField? = null
 
     // 芝麻树
     private var enableZhimaTree: BooleanModelField? = null
@@ -147,6 +148,11 @@ class AntMember : ModelTask() {
             BooleanModelField(
                 "sesameTask", "芝麻信用|芝麻粒信用任务", false
             ).also { sesameTask = it })
+        modelFields.addField(
+            BooleanModelField(
+                "sesameSplitActivity", "芝麻信用|芝麻粒瓜分报名", false,
+                "按当前活动要求消耗芝麻粒报名瓜分。"
+            ).also { sesameSplitActivity = it })
         modelFields.addField(
             BooleanModelField(
                 "sesameAchievements", "芝麻信用|成就馆领取", false
@@ -258,9 +264,13 @@ class AntMember : ModelTask() {
                             // 芝麻信用任务（今日首次）
                             Log.runtime(TAG, "🎮 开始执行芝麻信用任务（今日首次）")
                             doAllAvailableSesameTask()
+                            handleSmallGoals()
                             handleGrowthGuideTasks()
                             queryAndCollect() //做完任务领取球
                             Log.runtime(TAG, "✅ 芝麻信用任务已完成，今天不再执行")
+                        }
+                        if (sesameSplitActivity?.value == true) {
+                            handleSplitActivity()
                         }
                         // 芝麻信用通行证（每次执行）
                         if (sesameTask!!.value) {
@@ -629,14 +639,26 @@ class AntMember : ModelTask() {
     }
 
     /**
+     * 查询成就馆主页/页签数据（优先 V3，失败或为空时回退 V2）
+     */
+    private fun queryAccomplishmentWithFallback(visitId: String, tabCode: String): JSONObject? {
+        val v3Raw = AntMemberRpcCall.queryAccomplishmentHallV3(visitId, tabCode)
+        val v3Jo = v3Raw?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (v3Jo != null && ResChecker.checkRes(TAG, v3Jo)) {
+            return v3Jo
+        }
+        val v2Raw = AntMemberRpcCall.queryAccomplishmentHome(tabCode)
+        val v2Jo = v2Raw?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        return if (v2Jo != null && ResChecker.checkRes(TAG, v2Jo)) v2Jo else null
+    }
+
+    /**
      * 成就馆：自动领取已达成的成就勋章
      */
     private fun handleCreditAchievements() {
         try {
-            val homeRaw = AntMemberRpcCall.queryAccomplishmentHome("") ?: return
-            if (homeRaw.isEmpty()) return
-            val home = JSONObject(homeRaw)
-            if (!ResChecker.checkRes(TAG, home)) {
+            val visitId = java.util.UUID.randomUUID().toString()
+            val home = queryAccomplishmentWithFallback(visitId, "") ?: run {
                 Log.error("$TAG.handleCreditAchievements", "成就馆查询失败")
                 return
             }
@@ -644,8 +666,10 @@ class AntMember : ModelTask() {
             for (i in 0 until tabs.length()) {
                 val tabCode = tabs.optJSONObject(i)?.optString("tabCode").orEmpty()
                 if (tabCode.isEmpty()) continue
-                claimAchievementsInTab(tabCode)
+                claimAchievementsInTab(visitId, tabCode)
             }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
         } catch (t: Throwable) {
             Log.printStackTrace("handleCreditAchievements", t)
         }
@@ -654,11 +678,8 @@ class AntMember : ModelTask() {
     /**
      * 遍历单个页签下的成就系列，领取已达标的勋章等级
      */
-    private fun claimAchievementsInTab(tabCode: String) {
-        val raw = AntMemberRpcCall.queryAccomplishmentHome(tabCode) ?: return
-        if (raw.isEmpty()) return
-        val resp = JSONObject(raw)
-        if (!ResChecker.checkRes(TAG, resp)) {
+    private fun claimAchievementsInTab(visitId: String, tabCode: String) {
+        val resp = queryAccomplishmentWithFallback(visitId, tabCode) ?: run {
             Log.error("$TAG.handleCreditAchievements", "成就馆页签查询失败 tab=$tabCode")
             return
         }
@@ -693,13 +714,20 @@ class AntMember : ModelTask() {
                     (target.optLong("threshold") > 0 && target.optLong("currentValue") >= target.optLong("threshold")))
                 if (!ready) continue
                 val medalName = target.optString("medalName", seriesCode)
-                val claimRaw = AntMemberRpcCall.claimAccomplishmentV2(seriesCode) ?: continue
-                val claimJo = JSONObject(claimRaw)
-                if (ResChecker.checkRes(TAG, claimJo)) {
+                val v3Raw = AntMemberRpcCall.claimAccomplishmentSeriesV3(seriesCode)
+                val v3Jo = v3Raw?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (v3Jo != null && ResChecker.checkRes(TAG, v3Jo)) {
                     Log.other("成就馆🎖️[领取成功] $medalName")
                     Thread.sleep(1000)
                 } else {
-                    Log.error("$TAG.handleCreditAchievements", "成就馆领取失败 $medalName - $claimRaw")
+                    val v2Raw = AntMemberRpcCall.claimAccomplishmentV2(seriesCode)
+                    val v2Jo = v2Raw?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    if (v2Jo != null && ResChecker.checkRes(TAG, v2Jo)) {
+                        Log.other("成就馆🎖️[领取成功] $medalName")
+                        Thread.sleep(1000)
+                    } else {
+                        Log.error("$TAG.handleCreditAchievements", "成就馆领取失败 $medalName - v3=$v3Raw v2=$v2Raw")
+                    }
                 }
             }
         }
@@ -1204,6 +1232,150 @@ class AntMember : ModelTask() {
     }
 
     /**
+     * 芝麻信用小目标：自动加入并完成每日打卡，回查确认当天的 CHECKED 状态
+     */
+    private suspend fun handleSmallGoals() {
+        try {
+            val listRes = AntMemberRpcCall.querySmallGoals()
+            if (listRes.isEmpty()) return
+            val jo = JSONObject(listRes)
+            if (!ResChecker.checkRes(TAG, jo)) return
+            val data = jo.optJSONObject("data") ?: return
+            val businessDate = data.optJSONObject("meta")?.optString("businessDate").orEmpty()
+            val goals = data.optJSONArray("goals") ?: data.optJSONArray("goalList") ?: return
+
+            for (i in 0 until goals.length()) {
+                val goal = goals.optJSONObject(i) ?: continue
+                val goalId = goal.optString("goalId").ifEmpty { goal.optString("id") }
+                val title = goal.optString("title").ifEmpty { goal.optString("goalName", goalId) }
+                if (goalId.isEmpty() || TaskBlacklist.isTaskInBlacklist(title)) continue
+
+                var action = goal.optString("action").uppercase()
+                var joined = goal.optBoolean("joined", false)
+                var instance = goal.optJSONObject("goalInstance")
+
+                if (action == "JOIN" || !joined) {
+                    val joinRaw = AntMemberRpcCall.joinSmallGoal(goalId)
+                    val joinJo = runCatching { JSONObject(joinRaw) }.getOrNull()
+                    if (joinJo == null || !ResChecker.checkRes(TAG, joinJo)) {
+                        Log.error(TAG, "芝麻小目标加入失败[$title]: $joinRaw")
+                        continue
+                    }
+                    delay(500)
+                    val refreshed = runCatching { JSONObject(AntMemberRpcCall.querySmallGoals()) }.getOrNull()
+                    val refGoals = refreshed?.optJSONObject("data")?.let { d ->
+                        d.optJSONArray("goals") ?: d.optJSONArray("goalList")
+                    }
+                    val updated = (0 until (refGoals?.length() ?: 0))
+                        .mapNotNull { refGoals?.optJSONObject(it) }
+                        .firstOrNull { it.optString("goalId").ifEmpty { it.optString("id") } == goalId }
+                    if (updated != null) {
+                        action = updated.optString("action").uppercase()
+                        joined = updated.optBoolean("joined", false)
+                        instance = updated.optJSONObject("goalInstance")
+                    }
+                }
+
+                if (joined && action == "CHECKIN") {
+                    val instanceId = instance?.optString("operationGoalInstanceId").orEmpty()
+                    if (instanceId.isEmpty()) continue
+                    val checkinRaw = AntMemberRpcCall.checkinSmallGoal(goalId, instanceId)
+                    val checkinJo = runCatching { JSONObject(checkinRaw) }.getOrNull()
+                    if (checkinJo == null || !ResChecker.checkRes(TAG, checkinJo)) {
+                        Log.error(TAG, "芝麻小目标打卡失败[$title]: $checkinRaw")
+                        continue
+                    }
+                    val acceptedDate = checkinJo.optJSONObject("data")?.optString("acceptedDate").orEmpty()
+                    delay(500)
+                    val refreshed = runCatching { JSONObject(AntMemberRpcCall.querySmallGoals()) }.getOrNull()
+                    val refData = refreshed?.optJSONObject("data")
+                    val refDate = refData?.optJSONObject("meta")?.optString("businessDate").orEmpty().ifEmpty { businessDate }
+                    val refGoals = refData?.let { d -> d.optJSONArray("goals") ?: d.optJSONArray("goalList") }
+                    val updatedGoal = (0 until (refGoals?.length() ?: 0))
+                        .mapNotNull { refGoals?.optJSONObject(it) }
+                        .firstOrNull { it.optString("goalId").ifEmpty { it.optString("id") } == goalId }
+                    val refInstance = updatedGoal?.optJSONObject("goalInstance")
+                    val days = refInstance?.optJSONArray("days")
+                    val targetDate = acceptedDate.ifEmpty { refDate }
+                    val confirmed = targetDate.isNotEmpty() && days != null && (0 until days.length()).any { idx ->
+                        val day = days.optJSONObject(idx)
+                        day != null && day.optString("date") == targetDate && day.optString("state") == "CHECKED"
+                    }
+                    if (confirmed) {
+                        Log.other("芝麻小目标[当日打卡已确认] $title date=$targetDate 累计${refInstance?.optInt("checkedCount", 0)}天")
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            Log.printStackTrace(TAG, "handleSmallGoals err:", t)
+        }
+    }
+
+    /**
+     * 芝麻粒瓜分活动报名：校验轮次、余额与报名状态，报名后回查 SIGNED 确认
+     */
+    private suspend fun handleSplitActivity() {
+        var taskKey = "芝麻粒瓜分报名"
+        if (TaskBlacklist.isTaskInBlacklist(taskKey)) return
+        var raw = ""
+        try {
+            raw = AntMemberRpcCall.querySplitActivity()
+            if (raw.isEmpty()) return
+            val response = JSONObject(raw)
+            if (!ResChecker.checkRes(TAG, response)) {
+                Log.error(TAG, "瓜分活动查询失败: $raw")
+                return
+            }
+            val data = response.optJSONObject("data") ?: return
+            if (data.optBoolean("degrade")) return
+            val activity = data.optJSONObject("activityVO") ?: return
+            if (activity.optBoolean("end")) return
+            val round = data.optJSONObject("roundVO")?.optString("round").orEmpty()
+            if (round.isEmpty()) return
+            taskKey = "芝麻粒瓜分报名:$round"
+            if (TaskBlacklist.isTaskInBlacklist(taskKey)) return
+
+            val playStatus = data.optJSONObject("playVO")?.optString("status").orEmpty()
+            if (playStatus == "SIGNED") {
+                Log.runtime(TAG, "瓜分芝麻粒[已报名] round=$round")
+                return
+            }
+
+            val cost = activity.optLong("signCostPoint", -1L)
+            val balance = data.optLong("zmlBalance", -1L)
+            if (cost < 0 || balance < 0) return
+            if (balance < cost) {
+                Log.other("瓜分芝麻粒[余额不足] 需要${cost}粒，当前${balance}粒")
+                return
+            }
+
+            raw = AntMemberRpcCall.signSplitActivity()
+            val signed = JSONObject(raw)
+            if (!ResChecker.checkRes(TAG, signed) || signed.optJSONObject("data")?.optBoolean("success") != true) {
+                Log.error(TAG, "瓜分活动报名失败: $raw")
+                return
+            }
+
+            delay(500)
+            raw = AntMemberRpcCall.querySplitActivity()
+            val refreshed = JSONObject(raw)
+            val after = refreshed.optJSONObject("data")
+            if (ResChecker.checkRes(TAG, refreshed) && after != null &&
+                after.optJSONObject("roundVO")?.optString("round") == round &&
+                after.optJSONObject("playVO")?.optString("status") == "SIGNED"
+            ) {
+                Log.other("瓜分芝麻粒[报名已确认] round=$round 消耗${cost}粒")
+            } else {
+                Log.error(TAG, "瓜分活动报名后未确认 SIGNED: $raw")
+            }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            Log.printStackTrace(TAG, "瓜分芝麻粒处理异常 raw=$raw", t)
+        }
+    }
+
+    /**
      * 芝麻粒福利签到：查询签到任务列表，今日可签到时完成签到
      */
     private fun doSesameZmlCheckIn() {
@@ -1456,14 +1628,28 @@ class AntMember : ModelTask() {
         }
 
         delay(16000)
-        // V2 流程: 先报名再执行
+        // V2 流程: 先报名再执行（含新版 lightsAdExtMap 广告专用报名）
+        val adExtMap = task.optJSONObject("lightsAdExtMap") ?: taskConfigInfo.optJSONObject("lightsAdExtMap")
         try {
-            val applyResp = AntMemberRpcCall.applyMemberTask(id.toString())
-            val applyJo = JSONObject(applyResp)
-            if (ResChecker.checkRes(TAG, applyJo)) {
-                Log.other(TAG, "会员任务V2报名[$name]成功")
+            val applyResp = if (adExtMap != null) {
+                val adBizId = adExtMap.optString("bizId").ifBlank { bizParam.orEmpty() }
+                val adId = adExtMap.optString("adId")
+                AntMemberRpcCall.applyAdTask(adBizId, adId, awardParamPoint.toIntOrNull(), adExtMap)
+            } else {
+                AntMemberRpcCall.applyMemberTask(id.toString())
             }
-        } catch (_: Exception) {}
+            val applyJo = runCatching { JSONObject(applyResp) }.getOrNull()
+            if (applyJo != null && ResChecker.checkRes(TAG, applyJo)) {
+                Log.other(TAG, "会员任务V2报名[$name]成功")
+            } else {
+                Log.error(TAG, "会员任务V2报名[$name]未成功: $applyResp")
+                if (adExtMap != null) return@run
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.error(TAG, "会员任务V2报名[$name]异常: ${e.message}")
+            if (adExtMap != null) return@run
+        }
         val str = AntMemberRpcCall.executeTask(bizParam, bizSubType, bizType, id)
         val jo = JSONObject(str)
         if (!ResChecker.checkRes(TAG + "执行会员任务失败:", jo)) {
@@ -1525,9 +1711,20 @@ class AntMember : ModelTask() {
                 }
             }
 
-            // 2. 执行签到
+            // 2. 执行签到及任务大奖领取
             if (doSignIn && homeResult != null) {
                 doGoldTicketSignIn(homeResult)
+                val taskModule = homeResult.optJSONObject("taskModule")
+                if (taskModule?.optBoolean("canTriggerBigPrize") == true) {
+                    val bigRaw = AntMemberRpcCall.goldTicketTriggerBigPrize()
+                    val bigJo = runCatching { JSONObject(bigRaw) }.getOrNull()
+                    if (bigJo != null && ResChecker.checkRes(TAG, bigJo)) {
+                        val amount = bigJo.optJSONObject("result")?.optJSONObject("bigPrizeInfo")?.optString("amount").orEmpty()
+                        Log.other("黄金票🎫[任务大奖领取成功]${if (amount.isNotEmpty()) "#${amount}元" else ""}")
+                    } else {
+                        Log.error(TAG, "黄金票🎫[任务大奖领取失败]: $bigRaw")
+                    }
+                }
             }
 
             // 3. 执行提取 (提取功能独立，总是需要调用 queryConsumeHome 获取最新余额)
@@ -1632,8 +1829,11 @@ class AntMember : ModelTask() {
                     val submitResult = submitJson.optJSONObject("result")
                     val writeOffNo = if (submitResult != null) submitResult.optString("writeOffNo") else ""
 
-                    if (!writeOffNo.isEmpty()) {
-                        Log.other("黄金票🎫[提取成功]#消耗: $extractAmount 份")
+                    if (writeOffNo.isNotEmpty()) {
+                        val resultRaw = AntMemberRpcCall.queryConsumeResult(writeOffNo)
+                        val resultJo = runCatching { JSONObject(resultRaw) }.getOrNull()
+                        val state = resultJo?.optJSONObject("result")?.optString("status").orEmpty()
+                        Log.other("黄金票🎫[提取已受理]#消耗: $extractAmount 份${if (state.isNotEmpty()) " ($state)" else ""}")
                     } else {
                         Log.error("黄金票🎫[提取失败] 未返回核销码")
                     }

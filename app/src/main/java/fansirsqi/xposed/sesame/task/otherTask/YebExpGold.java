@@ -73,7 +73,12 @@ public class YebExpGold extends BaseCommTask {
             boolean handledTask = false;
             List<String> manualTaskTitles = new ArrayList<>();
 
-            // ===== 第1轮：主查询 → 签到 → 任务处理 =====
+            // 签到（独立查询 expGold.index，并使用 expGold.sign 签到）
+            boolean signHandled = trySignIn(manualTaskTitles);
+            // 优先执行 expGold.index 首页任务组
+            handledTask = handleExpGoldIndexTasks(manualTaskTitles) || handledTask;
+
+            // ===== 第1轮：主查询 → 任务处理 =====
             JSONObject mainResponse = queryMain(false, null);
             if (!isSuccess(mainResponse)) {
                 Log.error(TAG, "余额宝体验金任务查询失败: " + getErrorDesc(mainResponse));
@@ -88,14 +93,8 @@ public class YebExpGold extends BaseCommTask {
                 return;
             }
 
-            // 签到（成功后刷新 queryMain 获取最新状态）
-            boolean signHandled = trySignIn(resultData, manualTaskTitles);
             if (signHandled) {
                 handledTask = true;
-                JSONObject refreshed = queryMain(false, null);
-                if (isSuccess(refreshed)) {
-                    resultData = refreshed.optJSONObject("resultData");
-                }
             }
 
             // 双源任务归并执行
@@ -132,62 +131,166 @@ public class YebExpGold extends BaseCommTask {
         }
     }
 
+    // ==================== 新版 expGold.index / expGold.sign 协议 ====================
+
+    private JSONObject parseJsonSafe(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            return new JSONObject(raw);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private JSONObject queryExpGoldIndex(int modeFlag) {
+        String res = RequestManager.requestString(
+                "com.alipay.yebscenebff.needle.expGold.index",
+                "[{\"modeFlag\":" + modeFlag + "}]");
+        return parseJsonSafe(res);
+    }
+
+    private boolean handleExpGoldIndexTasks(List<String> manualTaskTitles) {
+        boolean handled = false;
+        try {
+            JSONObject indexResp = queryExpGoldIndex(4);
+            if (!isSuccess(indexResp)) return false;
+            JSONObject result = indexResp.optJSONObject("result");
+            if (result == null) return false;
+            JSONObject taskConfig = result.optJSONObject("config") == null ? null
+                    : result.optJSONObject("config").optJSONObject("taskConfig");
+            JSONObject taskList = result.optJSONObject("taskList");
+            if (taskConfig == null || taskList == null || !taskList.optBoolean("success", false)) {
+                return false;
+            }
+            String playEntrance = taskConfig.optString("playEntrance");
+            String triggerCode = taskConfig.optString("triggerCompleteTaskCode");
+            String queryCode = taskConfig.optString("queryCompleteTaskCode");
+            if (playEntrance.isEmpty() || triggerCode.isEmpty() || queryCode.isEmpty()) {
+                return false;
+            }
+            JSONArray tasks = taskList.optJSONObject("data") == null ? null
+                    : taskList.optJSONObject("data").optJSONArray("taskDetailList");
+            if (tasks == null) return false;
+
+            for (int i = 0; i < tasks.length(); i++) {
+                JSONObject task = tasks.optJSONObject(i);
+                if (task == null) continue;
+                String taskId = task.optString("taskId");
+                String title = task.optString("title", taskId);
+                String status = task.optString("taskStatus", "");
+                if (taskId.isEmpty() || "SIGN".equalsIgnoreCase(task.optString("taskType"))) continue;
+                if ("RECEIVE_SUCCESS".equalsIgnoreCase(status) || "COMPLETED".equalsIgnoreCase(status)) {
+                    Status.setFlagToday(FLAG_TASK_PREFIX + taskId);
+                    continue;
+                }
+                if (Status.hasFlagToday(FLAG_TASK_PREFIX + taskId) || TaskBlacklist.isTaskInBlacklist(title)) {
+                    continue;
+                }
+                if ("NOT_DONE".equalsIgnoreCase(status) || "TODO".equalsIgnoreCase(status)) {
+                    JSONObject compArgs = new JSONObject()
+                            .put("context", new JSONObject())
+                            .put("outBizNo", taskId + "-" + System.currentTimeMillis())
+                            .put("playActionCode", triggerCode)
+                            .put("playEntrance", playEntrance)
+                            .put("taskId", taskId);
+                    String compRaw = RequestManager.requestString(
+                            "com.alipay.yebscenebff.promosdk2024.task.complete",
+                            new JSONArray().put(compArgs).toString());
+                    JSONObject compResp = parseJsonSafe(compRaw);
+                    if (!isSuccess(compResp)) {
+                        Log.error(TAG, "体验金 index 任务提交失败[" + title + "]: " + compRaw);
+                        continue;
+                    }
+                    Thread.sleep(600);
+                    JSONObject qArgs = new JSONObject()
+                            .put("playActionCode", queryCode)
+                            .put("playEntrance", playEntrance)
+                            .put("taskId", taskId);
+                    String qRaw = RequestManager.requestString(
+                            "com.alipay.yebscenebff.promosdk2024.task.queryCompleteTaskByTaskId",
+                            new JSONArray().put(qArgs).toString());
+                    JSONObject qResp = parseJsonSafe(qRaw);
+                    if (isSuccess(qResp)) {
+                        Log.other(TAG, "完成任务[" + title + "]");
+                        Status.setFlagToday(FLAG_TASK_PREFIX + taskId);
+                        handled = true;
+                    } else {
+                        Log.error(TAG, "体验金 index 任务确认失败[" + title + "]: " + qRaw);
+                        manualTaskTitles.add(title);
+                    }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Throwable t) {
+            Log.error(TAG, "处理体验金 index 任务异常: " + t.getMessage());
+        }
+        return handled;
+    }
+
     // ==================== 签到 ====================
 
-    private boolean trySignIn(JSONObject resultData, List<String> manualTaskTitles) {
+    private boolean trySignIn(List<String> manualTaskTitles) {
         try {
             if (Status.hasFlagToday(FLAG_SIGN)) {
                 return false;
             }
-            JSONObject signItem = findTodaySignItem(resultData);
-            if (signItem == null) {
+            JSONObject indexResp = queryExpGoldIndex(2);
+            if (!isSuccess(indexResp)) {
+                Log.error(TAG, "余额宝体验金签到查询失败: " + getErrorDesc(indexResp));
                 return false;
             }
-            JSONObject signInfo = signItem.optJSONObject("signInfo");
-            String signStatus = signInfo == null ? "" : signInfo.optString("signStatus").toUpperCase();
-            if (!"TO_SIGNED".equals(signStatus) && !"UNSIGNED".equals(signStatus)) {
+            JSONObject signObj = indexResp.optJSONObject("result") == null ? null
+                    : indexResp.optJSONObject("result").optJSONObject("sign");
+            if (signObj == null || !signObj.optBoolean("success", false) || signObj.optBoolean("degraded", false)) {
+                Log.error(TAG, "余额宝体验金签到组件不可用: " + indexResp);
+                return false;
+            }
+            JSONObject signData = signObj.optJSONObject("data");
+            Boolean canSign = signData != null && signData.has("canSign") ? signData.optBoolean("canSign") : null;
+            if (Boolean.FALSE.equals(canSign)) {
                 Status.setFlagToday(FLAG_SIGN);
                 return false;
             }
-            String amount = "";
-            JSONObject prizeInfo = signItem.optJSONObject("prizeInfo");
-            if (prizeInfo != null && prizeInfo.opt("prizeAmount") != null) {
-                amount = prizeInfo.opt("prizeAmount").toString();
+            JSONObject todaySign = findTodaySignItem(indexResp);
+            String signStatus = todaySign != null && todaySign.optJSONObject("signInfo") != null
+                    ? todaySign.optJSONObject("signInfo").optString("signStatus").toUpperCase() : "";
+            if ("SIGNED".equals(signStatus)) {
+                Status.setFlagToday(FLAG_SIGN);
+                return false;
             }
+            String amount = signData != null ? signData.optString("prizeAmountFormat", "") : "";
             String title = amount.isEmpty() ? "余额宝体验金签到" : "余额宝体验金签到(" + amount + "元)";
             if (TaskBlacklist.isTaskInBlacklist(title)) {
                 Log.error(TAG, "任务在自动跳过列表(黑名单)中，跳过[" + title + "]");
                 Status.setFlagToday(FLAG_SIGN);
                 return false;
             }
-            JSONObject signResponse = new JSONObject(RequestManager.requestString(
-                    "com.alipay.yebscenebff.needle.yebExpGold.signIn",
-                    "[{\"signInPlayId\":\"" + SIGN_IN_PLAY_ID + "\"}]"));
+            String signRaw = RequestManager.requestString(
+                    "com.alipay.yebscenebff.needle.expGold.sign",
+                    "[null]");
+            JSONObject signResponse = parseJsonSafe(signRaw);
             if (!isSuccess(signResponse)) {
-                Log.error(TAG, "余额宝体验金签到失败: " + getErrorDesc(signResponse));
+                Log.error(TAG, "余额宝体验金签到失败: " + (signResponse != null ? getErrorDesc(signResponse) : signRaw));
                 manualTaskTitles.add(title);
                 return false;
             }
             logSignInRewards(amount, signResponse);
-            // 回查签到状态：SIGNED 或签到奖励订单 sendStatus=SUCCESS 才确认
+            // 回查签到状态：确认 canSign 为 false 或 signStatus 为 SIGNED
             boolean confirmed = false;
-            JSONObject refreshed = queryMain(false, null);
-            if (isSuccess(refreshed)) {
-                JSONObject refreshedData = refreshed.optJSONObject("resultData");
-                JSONObject refreshedItem = refreshedData == null ? null : findTodaySignItem(refreshedData);
-                JSONObject refreshedSignInfo = refreshedItem == null ? null : refreshedItem.optJSONObject("signInfo");
-                String refreshedStatus = refreshedSignInfo == null ? "" : refreshedSignInfo.optString("signStatus").toUpperCase();
-                if ("SIGNED".equals(refreshedStatus)) {
+            JSONObject confirmedItem = findTodaySignItem(signResponse);
+            if (confirmedItem != null && confirmedItem.optJSONObject("signInfo") != null
+                    && "SIGNED".equalsIgnoreCase(confirmedItem.optJSONObject("signInfo").optString("signStatus"))) {
+                confirmed = true;
+            } else {
+                JSONObject refreshed = queryExpGoldIndex(2);
+                JSONObject refreshedSign = refreshed == null || refreshed.optJSONObject("result") == null ? null
+                        : refreshed.optJSONObject("result").optJSONObject("sign");
+                if (isSuccess(refreshed) && refreshedSign != null && refreshedSign.optBoolean("success", false)
+                        && !refreshedSign.optBoolean("degraded", false)
+                        && refreshedSign.optJSONObject("data") != null
+                        && !refreshedSign.optJSONObject("data").optBoolean("canSign", true)) {
                     confirmed = true;
-                } else {
-                    JSONArray orders = signItem.optJSONArray("prizeOrderDTOList");
-                    for (int i = 0; orders != null && i < orders.length(); i++) {
-                        JSONObject order = orders.optJSONObject(i);
-                        if (order != null && "SUCCESS".equalsIgnoreCase(order.optString("sendStatus"))) {
-                            confirmed = true;
-                            break;
-                        }
-                    }
                 }
             }
             if (confirmed) {

@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets
 object ElemeHttpUtil {
     private const val CONNECT_TIMEOUT = 8000
     private const val READ_TIMEOUT = 10000
-    private const val MAX_RETRIES = 1
+    private const val MAX_RETRIES = 2
 
     data class HttpResult(
         val body: String?,
@@ -44,24 +44,36 @@ object ElemeHttpUtil {
         extraHeaders: Map<String, String>?
     ): HttpResult {
         var attempts = 0
+        var lastErrLog: String? = null
         while (attempts <= MAX_RETRIES) {
-            val (result, needRetry) = executeOnce(urlStr, method, body, cookie, extraHeaders)
+            val (result, needRetry, errDetail) = executeOnce(urlStr, method, body, cookie, extraHeaders)
             if (result.body != null || result.setCookies.isNotEmpty()) {
                 return result
             }
+            if (errDetail != null) lastErrLog = errDetail
             if (!needRetry || attempts >= MAX_RETRIES) {
                 break
             }
             attempts++
             try {
-                Thread.sleep(300)
+                Thread.sleep(500L * attempts)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 break
             }
         }
+        if (lastErrLog != null) {
+            Log.error("ElemeHttpUtil", lastErrLog)
+            Log.other("饿了么", "❌ $lastErrLog")
+        }
         return HttpResult(null)
     }
+
+    private data class OnceResult(
+        val http: HttpResult,
+        val needRetry: Boolean,
+        val errDetail: String? = null
+    )
 
     private fun executeOnce(
         urlStr: String,
@@ -69,7 +81,7 @@ object ElemeHttpUtil {
         body: String?,
         cookie: String,
         extraHeaders: Map<String, String>?
-    ): Pair<HttpResult, Boolean> {
+    ): OnceResult {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(urlStr)
@@ -103,20 +115,16 @@ object ElemeHttpUtil {
             val resp = stream?.bufferedReader()?.use { it.readText() }
             if (code !in 200..299) {
                 val detail = "$method HTTP 异常状态码: $code (URL: $urlStr), 完整响应: $resp"
-                Log.error("ElemeHttpUtil", detail)
-                Log.other("饿了么", "❌ $detail")
-                Pair(HttpResult(null, setCookies), code >= 500)
+                OnceResult(HttpResult(null, setCookies), code >= 500, detail)
             } else {
-                Pair(HttpResult(resp, setCookies), false)
+                OnceResult(HttpResult(resp, setCookies), false)
             }
         } catch (t: Throwable) {
             val errType = t.javaClass.simpleName
             val errMsg = t.message ?: errType
             val causeMsg = t.cause?.let { " | cause=${it.javaClass.simpleName}:${it.message}" }.orEmpty()
             val detail = "$method 网络请求异常 [$errType]: $errMsg$causeMsg (URL: $urlStr)"
-            Log.error("ElemeHttpUtil", detail)
-            Log.other("饿了么", "❌ $detail")
-            Pair(HttpResult(null), true)
+            OnceResult(HttpResult(null), true, detail)
         } finally {
             conn?.disconnect()
         }

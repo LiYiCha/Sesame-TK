@@ -259,6 +259,7 @@ class AntFarm : ModelTask() {
     private var paradiseCoinExchangeBenefitList: SelectModelField? = null
 
     private var visitAnimal: BooleanModelField? = null
+    private var useFeedToMakeSnack: BooleanModelField? = null
     private var useSmartSchedulerManager: BooleanModelField? = null
     private var antFarmRankAward: BooleanModelField? = null
     private var antFarmRankAwardTime: StringModelField? = null
@@ -347,6 +348,13 @@ class AntFarm : ModelTask() {
                 "收取饲料奖励",
                 false
             ).also { receiveFarmTaskAward = it })
+        modelFields.addField(
+            BooleanModelField(
+                "useFeedToMakeSnack",
+                "饲料兑换面包",
+                false,
+                "活动开放且领奖容量不足时，保留基本喂食饲料，按需兑换面包腾出容量。"
+            ).also { useFeedToMakeSnack = it })
         modelFields.addField(
             BooleanModelField(
                 "useBigEaterTool",
@@ -2568,15 +2576,17 @@ class AntFarm : ModelTask() {
                                 }
                                 if (awardCount > foodStockLeft) {
                                     if (!isNight) {
-                                        // 20点前，为了不浪费，跳过当前奖励。
+                                        // 20点前，为了不浪费，跳过当前奖励；如开启饲料兑换面包则尝试按需腾出空间
                                         if (awardCount > 90 && foodStockLeft >= 90) {
                                             unreceiveTaskAward++
                                             continue
                                         }
-                                        Log.runtime(TAG, "领取任务：${taskTitle} 的饲料奖励 ${awardCount}g后将超过[${foodStockLimit}g]上限!终止领取。现有饲料${foodStock}g")
-                                        unreceiveTaskAward++
-                                        isFeedFull = true
-                                        break
+                                        if (!tryMakeSnackForSpace(awardCount)) {
+                                            Log.runtime(TAG, "领取任务：${taskTitle} 的饲料奖励 ${awardCount}g后将超过[${foodStockLimit}g]上限!终止领取。现有饲料${foodStock}g")
+                                            unreceiveTaskAward++
+                                            isFeedFull = true
+                                            break
+                                        }
                                     } else {
                                         Log.runtime("20点后领取任务：${taskTitle} 的饲料奖励 ${awardCount}g后饲料将超过上限，现有饲料${foodStock}g，溢出${awardCount - foodStockLeft}g")
                                     }
@@ -5575,6 +5585,61 @@ class AntFarm : ModelTask() {
         } catch (t: Throwable) {
             Log.runtime(TAG, "❌ manualUseFarmTool 出错: ${t.message}")
             Log.printStackTrace(t)
+        }
+    }
+
+    /**
+     * 当领奖时饲料槽剩余空间不足时，按需将多余饲料兑换为面包腾出容量
+     */
+    private fun tryMakeSnackForSpace(requiredSpace: Int): Boolean {
+        if (useFeedToMakeSnack?.value != true || requiredSpace <= 0 || requiredSpace > foodStockLimit) {
+            return false
+        }
+        return try {
+            val uid = UserMap.currentUid ?: return false
+            val home = JSONObject(AntFarmRpcCall.enterFarm(uid, uid))
+            if (!ResChecker.checkRes("$TAG[snackEnterFarm]", home)) return false
+            val machine = home.optJSONObject("dynamicGlobalConfig")?.optJSONObject("snackMachineInfo")
+            if (machine?.optBoolean("enabled") != true) {
+                Log.runtime(TAG, "面包机活动未开放，暂不兑换面包")
+                return false
+            }
+            val cost = machine.optInt("costFood", 0)
+            if (cost <= 0) return false
+            val farm = home.optJSONObject("farmVO") ?: return false
+            foodStock = farm.optInt("foodStock", foodStock)
+            foodStockLimit = farm.optInt("foodStockLimit", foodStockLimit)
+            val missing = requiredSpace - (foodStockLimit - foodStock)
+            if (missing <= 0) return true
+
+            // 保留基本喂食饲料余量（至少 180g），避免兑换后无粮喂鸡
+            val reserve = 180
+            val count = (missing + cost - 1) / cost
+            if (count <= 0 || foodStock - count * cost < reserve) {
+                Log.runtime(TAG, "兑换面包需保留喂食饲料余量，跳过本次兑换")
+                return false
+            }
+
+            val before = foodStock
+            val resStr = AntFarmRpcCall.makeSnack(count)
+            val result = JSONObject(resStr)
+            if (!ResChecker.checkRes("$TAG[makeSnack]", result)) {
+                Log.error(TAG, "制作面包失败: $resStr")
+                return false
+            }
+            val snackCount = result.optInt("snackCount", -1)
+            val newStock = result.optInt("foodStock", -1)
+            if (snackCount != count || newStock != before - count * cost) {
+                Log.error(TAG, "制作面包数量或饲料扣除异常: $resStr")
+                return false
+            }
+            foodStock = newStock
+            Log.farm("制作面包🍞[${result.optString("snackName", "面包")}x$count] 消耗${count * cost}g饲料，剩余${foodStock}g")
+            foodStockLimit - foodStock >= requiredSpace
+        } catch (t: Throwable) {
+            if (t is CancellationException || t is InterruptedException) throw t
+            Log.printStackTrace(TAG, "面包兑换异常:", t)
+            false
         }
     }
 }
