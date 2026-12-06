@@ -60,7 +60,7 @@ public class DebugRpc {
                 switch (testType) {
                     case "Rpc":
                         String s = ReserveRpcCall.queryPost(broadcastFun, broadcastData);
-                        Log.debug("收到测试消息:\n方法:" + broadcastFun + "\n数据:" + broadcastData + "\n结果:" + s);
+                        Log.debugForce("收到测试消息:\n方法:" + broadcastFun + "\n数据:" + broadcastData + "\n结果:" + s);
 
                         // 发送一次广播
                         if (context != null) {

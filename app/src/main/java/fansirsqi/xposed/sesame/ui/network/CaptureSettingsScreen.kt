@@ -29,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import fansirsqi.xposed.sesame.hook.network.capture.RpcTrafficCapture
+import fansirsqi.xposed.sesame.ui.extra.activity.RpcDebugActivity
 import fansirsqi.xposed.sesame.ui.logviewer.LogViewerComposeActivity
 import fansirsqi.xposed.sesame.util.CaptureFilter
 import fansirsqi.xposed.sesame.util.Files
@@ -325,6 +327,16 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("查看抓包日志")
+                }
+            }
+            item {
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(Intent(context, RpcDebugActivity::class.java))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("模拟请求（请求与响应记入调试日志）")
                 }
             }
             item {

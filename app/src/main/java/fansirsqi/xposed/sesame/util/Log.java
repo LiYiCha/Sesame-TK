@@ -104,6 +104,11 @@ public class Log {
         if (!Boolean.TRUE.equals(BaseModel.getTestLog().getValue())) {
             return;
         }
+        debugForce(message);
+    }
+
+    /** 强制写入调试日志（用于模拟请求等主动调试场景，不受测试日志开关限制） */
+    public static void debugForce(String message) {
         runtime(message);
         DEBUG_LOGGER.info("{}", message);
         // 添加结束分隔符

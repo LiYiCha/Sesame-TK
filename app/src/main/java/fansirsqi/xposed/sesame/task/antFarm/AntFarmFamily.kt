@@ -718,15 +718,16 @@ data object AntFarmFamily {
                 }
 
                 if (status == "TODO") {
+                    if (bizKey == "TREAT" || Status.hasFlagToday("farmfamily::nonRetry::$taskId")) continue
                     val rightsTimes = task.optInt("rightsTimes", 0)
                     val rightsLimit = task.optInt("rightsTimesLimit", 0)
-                    val canRun = (bizKey in setOf("TREAT", "FAMILY_TREAD_MALL") || taskMode in setOf("JUMP", "VIEW")) &&
+                    val canRun = (bizKey == "FAMILY_TREAD_MALL" || taskMode in setOf("JUMP", "VIEW")) &&
                         (rightsLimit <= 0 || rightsTimes < rightsLimit)
                     if (!canRun) continue
 
                     val doRaw = AntFarmRpcCall.doFarmTask(bizKey, "ANTFARM_FAMILY_TASK")
                     val doRes = runCatching { JSONObject(doRaw) }.getOrNull()
-                    if (doRes != null && ResChecker.checkRes(TAG, doRes)) {
+                    if (doRes != null && doRes.optBoolean("success")) {
                         Log.farm("家庭多档任务✅[$title] 完成")
                         Thread.sleep(800)
                         val claimRaw = AntFarmRpcCall.familyReceiveFarmTaskAward(taskId)
@@ -737,7 +738,14 @@ data object AntFarmFamily {
                             Log.error(TAG, "家庭多档任务🎁[$title] 领奖失败: $claimRaw")
                         }
                     } else {
-                        Log.error(TAG, "家庭多档任务[$title]完成失败: $doRaw")
+                        val code = doRes?.optString("resultCode").orEmpty()
+                        val retryable = doRes?.optBoolean("retryable", true) ?: true
+                        if (code == "3D26" || !retryable) {
+                            Status.setFlagToday("farmfamily::nonRetry::$taskId")
+                            Log.runtime(TAG, "家庭多档任务[$title]不支持RPC完成($code)，今日跳过")
+                        } else {
+                            Log.error(TAG, "家庭多档任务[$title]完成失败: $doRaw")
+                        }
                     }
                 }
             }

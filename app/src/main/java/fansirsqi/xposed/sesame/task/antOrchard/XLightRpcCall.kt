@@ -9,14 +9,14 @@ object XLightRpcCall {
 
     // 固定 SDK 信息
     private const val AD_COMPONENT_TYPE = "FEEDS"
-    private const val AD_COMPONENT_VERSION = "4.28.66"
+    private const val AD_COMPONENT_VERSION = "4.30.57"
     private const val ENABLE_FUSION = true
     private const val NETWORK_TYPE = "WIFI"
     private const val PAGE_NO = 1
     private const val UNION_APP_ID = "2060090000304921"
-    private const val XLIGHT_RUNTIME_SDK_VERSION = "4.28.66"
+    private const val XLIGHT_RUNTIME_SDK_VERSION = "4.30.57"
     private const val XLIGHT_SDK_TYPE = "h5"
-    private const val XLIGHT_SDK_VERSION = "4.28.66"
+    private const val XLIGHT_SDK_VERSION = "4.30.57"
 
     /**
      * 调用 xlightPlugin

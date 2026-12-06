@@ -164,6 +164,21 @@ public class AntMemberRpcCall {
         }
     }
 
+    /**
+     * 广告任务互动完成上报
+     */
+    public static String adTaskInteractionFinish(String playBizId, String source) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("playBizId", playBizId);
+            args.put("source", source != null && !source.isEmpty() ? source : "browseComponent");
+            return RequestManager.requestString("com.alipay.adtask.biz.mobilegw.service.interaction.finish",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     public static String taskReceive(String taskCode) {
         return RequestManager.requestString("alipay.mrchservbase.sqyj.task.receive",
                 "[{\"compId\":\"ZTS_TASK_RECEIVE\",\"extInfo\":{\"taskCode\":\"" + taskCode + "\"}}]");
@@ -2003,6 +2018,7 @@ public class AntMemberRpcCall {
             args.put("pageNo", pageNo);
             args.put("pageSize", 8);
             args.put("session", session);
+            args.put("sessionId", "");
             args.put("switchNormal", true);
             args.put("previewTime", "");
             args.put("source", "antmember");
@@ -2069,6 +2085,27 @@ public class AntMemberRpcCall {
     }
 
     /**
+     * 查询单个广告任务进度详情
+     */
+    public static String querySingleTaskProcessDetail(String adBizId, String configId, String spaceCode) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("adBizId", adBizId);
+            args.put("adTaskFlag", true);
+            args.put("alipayGrowthFlag", false);
+            args.put("configId", configId);
+            args.put("sourcePassMap", buildMemberSourcePassMap());
+            args.put("spaceCode", spaceCode != null && !spaceCode.isEmpty() ? spaceCode : "ant_member_xlight_task");
+            args.put("taskProcessId", "");
+            return RequestManager.requestString(
+                    "com.alipay.amic.memtask.h5.MemTaskListQueryFacade.querySingleTaskProcessDetail",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
      * 会员任务领奖
      * 对应: com.alipay.alipaymember.biz.rpc.membertask.h5.award
      */
@@ -2123,6 +2160,26 @@ public class AntMemberRpcCall {
             args.put("extMap", new JSONObject());
             args.put("sourcePassMap", buildMemberSourcePassMap());
             args.put("taskType", "MULTIPLE_TIMER_TASK");
+            return RequestManager.requestString(
+                    "com.alipay.amic.biz.rpc.signin.h5.triggerSignFloatingBall",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * 按任务类型触发签到浮窗（支持 AD_VIDEO_TASK / MULTIPLE_TIMER_TASK）
+     */
+    public static String triggerSignFloatingBallByType(String bizNo, String taskType) {
+        try {
+            JSONObject args = new JSONObject();
+            if (bizNo != null && !bizNo.isEmpty()) {
+                args.put("bizNo", bizNo);
+            }
+            args.put("extMap", new JSONObject());
+            args.put("sourcePassMap", buildMemberSourcePassMap());
+            args.put("taskType", taskType);
             return RequestManager.requestString(
                     "com.alipay.amic.biz.rpc.signin.h5.triggerSignFloatingBall",
                     "[" + args + "]");
@@ -2375,19 +2432,11 @@ public class AntMemberRpcCall {
     }
 
     /**
-     * MemberNew 硬编码的 com.alipay.adtask.biz.mobilegw.service.task.finish
-     * 对齐游戏中心 V3: doTaskSend
+     * 广告任务完成上报
+     * 对应: com.alipay.adtask.biz.mobilegw.service.task.finish
      */
     public static String adTaskFinish(String bizId) {
-        try {
-            JSONObject args = new JSONObject();
-            args.put("taskId", bizId);
-            return RequestManager.requestString(
-                    "com.alipay.gamecenteruprod.biz.rpc.v3.doTaskSend",
-                    "[" + args + "]");
-        } catch (Exception e) {
-            return "";
-        }
+        return taskFinish(bizId, true);
     }
 
     /**
@@ -2431,14 +2480,30 @@ public class AntMemberRpcCall {
 
     /** 新版会员广告任务专用报名接口 */
     public static String applyAdTask(String bizId, String adId, Integer awardNum, JSONObject extMap) {
+        return applyAdTask(bizId, bizId, adId, awardNum, extMap, "TASK_WALL", null, "ant_member_xlight_task");
+    }
+
+    /** 新版会员广告任务专用报名接口（支持自定义场景与展位） */
+    public static String applyAdTask(
+            String adBizId,
+            String bizNo,
+            String adId,
+            Integer awardNum,
+            JSONObject extMap,
+            String scene,
+            String subScene,
+            String spaceCode) {
         try {
             JSONObject args = new JSONObject();
-            args.put("adBizId", bizId);
-            args.put("bizNo", bizId);
-            args.put("extMap", extMap);
-            args.put("scene", "TASK_WALL");
+            args.put("adBizId", adBizId);
+            args.put("bizNo", bizNo != null && !bizNo.isEmpty() ? bizNo : adBizId);
+            args.put("extMap", extMap != null ? extMap : new JSONObject());
+            args.put("scene", scene != null && !scene.isEmpty() ? scene : "TASK_WALL");
             args.put("sourcePassMap", buildMemberSourcePassMap());
-            args.put("spaceCode", "ant_member_xlight_task");
+            args.put("spaceCode", spaceCode != null && !spaceCode.isEmpty() ? spaceCode : "ant_member_xlight_task");
+            if (subScene != null && !subScene.isEmpty()) {
+                args.put("subScene", subScene);
+            }
             if (adId != null && !adId.isEmpty()) {
                 args.put("adId", adId);
             }
@@ -2447,6 +2512,35 @@ public class AntMemberRpcCall {
             }
             return RequestManager.requestString(
                     "com.alipay.amic.memtask.h5.MemTaskAdFacade.applyAdTask",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 查询会员首页基础信息 */
+    public static String querySimpleIndex() {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("sourcePassMap", buildMemberSourcePassMap());
+            return RequestManager.requestString(
+                    "com.alipay.alipaymember.biz.rpc.member.h5.querySimpleIndex",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 上报会员任务曝光 */
+    public static String reportMemberTaskExposure(JSONArray configIds) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("configIds", configIds);
+            args.put("sourcePassMap", buildMemberSourcePassMap());
+            args.put("transScene", "TASK");
+            args.put("transType", "EXPOSURE");
+            return RequestManager.requestString(
+                    "com.alipay.amic.biz.rpc.component.h5.UserBehaviorTransFacade.report",
                     "[" + args + "]");
         } catch (Exception e) {
             return "";
