@@ -18,7 +18,7 @@ object HaoJiaWuyou {
         } catch (e: Exception) {
             Log.printStackTrace(TAG, e)
         }
-        //Log.runtime(TAG, "执行结束")
+        //Log.debug(TAG, "执行结束")
     }
 
     /**

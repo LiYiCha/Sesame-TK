@@ -51,7 +51,7 @@ public class Log {
     }
 
     public static void runtime(String message) {
-        if (!Boolean.TRUE.equals(BaseModel.getTestLog().getValue())) {
+        if (!Boolean.TRUE.equals(BaseModel.getRecordLog().getValue())) {
             return;
         }
         system(message);
@@ -117,7 +117,6 @@ public class Log {
 
     public static void debug(String TAG, String message) {
         debug("[" + TAG + "]: " + message);
-        DEBUG_LOGGER.info(separator);
     }
 
     public static void error(String message) {

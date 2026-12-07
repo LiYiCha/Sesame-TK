@@ -105,7 +105,7 @@ class AntOrchard : ModelTask() {
 
     override suspend fun runSuspend() {
         try {
-            Log.runtime(TAG, "执行开始-$name")
+            Log.debug(TAG, "执行开始-$name")
             executeIntervalInt = maxOf(executeInterval.value, 500)
 
             val indexResponse = AntOrchardRpcCall.orchardIndex()
@@ -229,7 +229,7 @@ class AntOrchard : ModelTask() {
         } catch (t: Throwable) {
             Log.printStackTrace(TAG, "start.run err:", t)
         } finally {
-            Log.runtime(TAG, "执行结束-$name")
+            Log.debug(TAG, "执行结束-$name")
         }
     }
 

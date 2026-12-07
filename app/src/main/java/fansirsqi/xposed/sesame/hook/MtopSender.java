@@ -95,10 +95,10 @@ public final class MtopSender {
                     new Handler(Looper.getMainLooper()).postDelayed(
                             () -> installCaptureHook(cl), 4000L);
                 } catch (Throwable t) {
-                    Log.runtime(TAG, "调度捕获 hook 重试失败: " + t);
+                    Log.debug(TAG, "调度捕获 hook 重试失败: " + t);
                 }
             } else {
-                Log.runtime(TAG, "mtopsdk MtopBuilder 未加载，捕获 hook 放弃安装");
+                Log.debug(TAG, "mtopsdk MtopBuilder 未加载，捕获 hook 放弃安装");
             }
             return;
         }
@@ -107,9 +107,9 @@ public final class MtopSender {
             overloads = hookMtopBuild(cl);
         }
         if (overloads > 0 && captureHookInstalled.compareAndSet(false, true)) {
-            Log.runtime(TAG, "MTOP 实例捕获 hook 已安装, overloads=" + overloads);
+            Log.debug(TAG, "MTOP 实例捕获 hook 已安装, overloads=" + overloads);
         } else if (overloads == 0) {
-            Log.runtime(TAG, "MTOP 实例捕获 hook 未找到可用发送方法");
+            Log.debug(TAG, "MTOP 实例捕获 hook 未找到可用发送方法");
         }
     }
 
@@ -133,7 +133,7 @@ public final class MtopSender {
                 });
                 hooked++;
             } catch (Throwable t) {
-                Log.runtime(TAG, "hook " + n + " 失败: " + t);
+                Log.debug(TAG, "hook " + n + " 失败: " + t);
             }
         }
         return hooked;
@@ -166,11 +166,11 @@ public final class MtopSender {
                     });
                     hooked++;
                 } catch (Throwable t) {
-                    Log.runtime(TAG, "hook Mtop.build 失败: " + t);
+                    Log.debug(TAG, "hook Mtop.build 失败: " + t);
                 }
             }
         } catch (Throwable t) {
-            Log.runtime(TAG, "定位 Mtop.build 失败: " + t);
+            Log.debug(TAG, "定位 Mtop.build 失败: " + t);
         }
         return hooked;
     }
@@ -224,7 +224,7 @@ public final class MtopSender {
             if (observed == null || observed.isEmpty()) {
                 return result;
             }
-            Log.runtime(TAG, "签名重试: " + apiName + " 首次返回 " + result.brief() + ", 改用宿主请求头重发");
+            Log.debug(TAG, "签名重试: " + apiName + " 首次返回 " + result.brief() + ", 改用宿主请求头重发");
             Object builder2 = newBuilder(mtop, request);
             if (builder2 == null) {
                 return result;
@@ -304,7 +304,7 @@ public final class MtopSender {
         } catch (Throwable t) {
             int n = captureFailures.incrementAndGet();
             if (n <= 3) {
-                Log.runtime(TAG, "捕获 builder 失败(第" + n + "次): " + t);
+                Log.debug(TAG, "捕获 builder 失败(第" + n + "次): " + t);
             }
         }
     }
@@ -406,7 +406,7 @@ public final class MtopSender {
             return;
         }
         mtopInstance = candidate;
-        Log.runtime(TAG, "已捕获宿主 Mtop 实例: " + candidate.getClass().getName());
+        Log.debug(TAG, "已捕获宿主 Mtop 实例: " + candidate.getClass().getName());
     }
 
     private static Object resolveMtop() {
@@ -744,7 +744,7 @@ public final class MtopSender {
             how = putHeaders(request, headers);
         }
         if (how == null) {
-            Log.runtime(TAG, "未找到宿主请求头落点, token 头未注入(可能鉴权失败)");
+            Log.debug(TAG, "未找到宿主请求头落点, token 头未注入(可能鉴权失败)");
             return "headers=未找到落点";
         }
         return "headers=" + how;
@@ -1012,14 +1012,14 @@ public final class MtopSender {
                 ? (StringUtil.isEmpty(code) ? "接口返回失败" : code + " " + msg)
                 : retText);
         if (!ok) {
-            Log.runtime(TAG, api + " → " + mask(reason, 300) + " | " + note);
+            Log.debug(TAG, api + " → " + mask(reason, 300) + " | " + note);
         }
         return new Result(ok, api, code, msg, retText, data, reason, note);
     }
 
     private static Result fail(String api, String reason, String note) {
         String suffix = note == null || note.isEmpty() ? "" : " | " + note;
-        Log.runtime(TAG, api + " → " + mask(reason, 300) + suffix);
+        Log.debug(TAG, api + " → " + mask(reason, 300) + suffix);
         return new Result(false, api, "", "", "", null, reason, note);
     }
 

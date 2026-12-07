@@ -51,10 +51,10 @@ public class AlarmScheduler {
                 calendar.set(Calendar.MILLISECOND, 0);
                 if (setAlarmTask(calendar.getTimeInMillis(), pendingIntent)) {
                     alarm0Pi = pendingIntent;
-                    Log.runtime("⏰ 设置定时唤醒:0|000000");
+                    Log.debug("⏰ 设置定时唤醒:0|000000");
                 }
             } catch (Exception e) {
-                Log.runtime(TAG, "setWakenAt0 err:");
+                Log.debug(TAG, "setWakenAt0 err:");
                 Log.printStackTrace(TAG, e);
             }
             List<String> wakenAtTimeList = BaseModel.getWakenAtTimeList().getValue();
@@ -72,18 +72,18 @@ public class AlarmScheduler {
                                 if (setAlarmTask(wakenAtTimeCalendar.getTimeInMillis(), wakenAtTimePendingIntent)) {
                                     String wakenAtTimeKey = i + "|" + wakenAtTime;
                                     wakenAtTimeAlarmMap.put(wakenAtTimeKey, wakenAtTimePendingIntent);
-                                    Log.runtime("⏰ 设置定时唤醒:" + wakenAtTimeKey);
+                                    Log.debug("⏰ 设置定时唤醒:" + wakenAtTimeKey);
                                 }
                             }
                         }
                     } catch (Exception e) {
-                        Log.runtime(TAG, "setWakenAtTime err:");
+                        Log.debug(TAG, "setWakenAtTime err:");
                         Log.printStackTrace(TAG, e);
                     }
                 }
             }
         } catch (Exception e) {
-            Log.runtime(TAG, "setWakenAtTimeAlarm err:");
+            Log.debug(TAG, "setWakenAtTimeAlarm err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -99,24 +99,24 @@ public class AlarmScheduler {
                     PendingIntent wakenAtTimePendingIntent = entry.getValue();
                     if (unsetAlarmTask(wakenAtTimePendingIntent)) {
                         wakenAtTimeAlarmMap.remove(wakenAtTimeKey);
-                        Log.runtime("⏰ 取消定时唤醒:" + wakenAtTimeKey);
+                        Log.debug("⏰ 取消定时唤醒:" + wakenAtTimeKey);
                     }
                 } catch (Exception e) {
-                    Log.runtime(TAG, "unsetWakenAtTime err:");
+                    Log.debug(TAG, "unsetWakenAtTime err:");
                     Log.printStackTrace(TAG, e);
                 }
             }
             try {
                 if (unsetAlarmTask(alarm0Pi)) {
                     alarm0Pi = null;
-                    Log.runtime("⏰ 取消定时唤醒:0|000000");
+                    Log.debug("⏰ 取消定时唤醒:0|000000");
                 }
             } catch (Exception e) {
-                Log.runtime(TAG, "unsetWakenAt0 err:");
+                Log.debug(TAG, "unsetWakenAt0 err:");
                 Log.printStackTrace(TAG, e);
             }
         } catch (Exception e) {
-            Log.runtime(TAG, "unsetWakenAtTimeAlarm err:");
+            Log.debug(TAG, "unsetWakenAtTimeAlarm err:");
             Log.printStackTrace(TAG, e);
         }
     }
@@ -134,12 +134,12 @@ public class AlarmScheduler {
             } else {
                 alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation);
             }
-            Log.runtime("setAlarmTask triggerAtMillis:" +
+            Log.debug("setAlarmTask triggerAtMillis:" +
                 new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(triggerAtMillis) +
                 " operation:" + operation);
             return true;
         } catch (Throwable th) {
-            Log.runtime(TAG, "setAlarmTask err:");
+            Log.debug(TAG, "setAlarmTask err:");
             Log.printStackTrace(TAG, th);
         }
         return false;
@@ -157,7 +157,7 @@ public class AlarmScheduler {
             }
             return true;
         } catch (Throwable th) {
-            Log.runtime(TAG, "unsetAlarmTask err:");
+            Log.debug(TAG, "unsetAlarmTask err:");
             Log.printStackTrace(TAG, th);
         }
         return false;
@@ -203,7 +203,7 @@ public class AlarmScheduler {
                 alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent);
             }
 
-            Log.runtime("scheduleExactAlarm: " + taskId + " at " +
+            Log.debug("scheduleExactAlarm: " + taskId + " at " +
                 new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(triggerAtMillis));
             return true;
         } catch (Throwable th) {
@@ -228,7 +228,7 @@ public class AlarmScheduler {
             if (pendingIntent != null && context != null) {
                 AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
                 alarmManager.cancel(pendingIntent);
-                Log.runtime("cancelExactAlarm: " + taskId);
+                Log.debug("cancelExactAlarm: " + taskId);
                 return true;
             }
         } catch (Throwable th) {
@@ -248,7 +248,7 @@ public class AlarmScheduler {
             }
             exactAlarmPendingIntents.clear();
             exactAlarmCallbacks.clear();
-            Log.runtime("cancelAllExactAlarms: 已取消所有精确唤醒任务");
+            Log.debug("cancelAllExactAlarms: 已取消所有精确唤醒任务");
         } catch (Throwable th) {
             Log.error(TAG, "cancelAllExactAlarms err: " + th.getMessage());
         }
@@ -263,7 +263,7 @@ public class AlarmScheduler {
 
         if (callback != null) {
             try {
-                Log.runtime("handleExactAlarmTrigger: " + taskId);
+                Log.debug("handleExactAlarmTrigger: " + taskId);
                 callback.run();
             } catch (Throwable th) {
                 Log.error(TAG, "handleExactAlarmTrigger callback err: " + th.getMessage());

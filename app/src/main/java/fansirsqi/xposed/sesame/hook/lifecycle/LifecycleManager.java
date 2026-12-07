@@ -238,7 +238,7 @@ public class LifecycleManager {
     @SuppressLint("WakelockTimeout")
     public static synchronized Boolean initHandler(Boolean force, String reason) {
         if (pendingInit) {
-            Log.runtime(TAG, "初始化正在进行中，跳过本次重复触发");
+            Log.debug(TAG, "初始化正在进行中，跳过本次重复触发");
             return false;
         }
         // 启动类触发竞态防护
@@ -247,12 +247,12 @@ public class LifecycleManager {
         // 广播类触发（broadcast_restart 等）不受此保护，必须保持全量重载语义
         if (Boolean.TRUE.equals(force) && init && !offline
                 && ("onResume".equals(reason) || "service_onCreate".equals(reason))) {
-            Log.runtime(TAG, "✅ 已初始化完成，忽略重复初始化触发: " + reason);
+            Log.debug(TAG, "✅ 已初始化完成，忽略重复初始化触发: " + reason);
             return true;
         }
         try {
             if (TaskScheduler.isStopped() && (force == null || !force)) {
-                Log.runtime(TAG, "⏸ 任务已被用户停止，跳过 initHandler 自动重载与执行");
+                Log.debug(TAG, "⏸ 任务已被用户停止，跳过 initHandler 自动重载与执行");
                 return false;
             }
             // 已完成初始化、用户未变化且非离线且非强制时，跳过重复全量初始化，只按需补跑任务；
@@ -260,7 +260,7 @@ public class LifecycleManager {
             if (init && !offline && (force == null || !force)) {
                 String loggedInUser = ApplicationHook.getUserId();
                 if (loggedInUser != null && loggedInUser.equals(UserMap.currentUid)) {
-                    Log.runtime(TAG, "已初始化且用户未变化，跳过重复全量初始化");
+                    Log.debug(TAG, "已初始化且用户未变化，跳过重复全量初始化");
                     if (!TaskScheduler.isStopped()) {
                         execHandler();
                     }
@@ -274,7 +274,7 @@ public class LifecycleManager {
                 return false;
             }
             if (TaskCommon.IS_MODULE_SLEEP_TIME) {
-                Log.runtime("💤 模块休眠中,停止初始化");
+                Log.debug("💤 模块休眠中,停止初始化");
                 return false;
             }
             destroyHandler(force);
@@ -284,14 +284,14 @@ public class LifecycleManager {
                     String activeUser = Files.getActiveUser();
                     if (activeUser != null && retryCount < 5) {
                         retryCount++;
-                        Log.runtime("有已保存的活跃用户(" + activeUser + ")，但当前获取为null，可能是服务未就绪，将在5秒后重试(" + retryCount + "/5)...");
+                        Log.debug("有已保存的活跃用户(" + activeUser + ")，但当前获取为null，可能是服务未就绪，将在5秒后重试(" + retryCount + "/5)...");
                         AppContext.getMainHandler().postDelayed(() -> {
                             if (!init) {
                                 initHandler(force, reason);
                             }
                         }, 5000);
                     } else {
-                        Log.runtime("用户未登录");
+                        Log.debug("用户未登录");
                         Toast.show("用户未登录");
                     }
                     return false;
@@ -302,26 +302,26 @@ public class LifecycleManager {
                 // 在确保支付宝相关类加载后再初始化 UserMap
                 try {
                     UserMap.initUser(userId);
-                    Log.runtime("UserMap initialized successfully");
+                    Log.debug("UserMap initialized successfully");
                 } catch (Exception e) {
-                    Log.runtime("Failed to initialize UserMap: " + e);
+                    Log.debug("Failed to initialize UserMap: " + e);
                 }
                 // 启动所有模型
                 Model.initAllModel();
                 String startMsg = "芝麻粒-TK 开始初始化...";
-                Log.runtime(startMsg);
-                Log.runtime("⚙️模块版本：" + modelVersion);
-                Log.runtime("📦应用版本：" + AppContext.getAlipayVersion().getVersionString());
+                Log.debug(startMsg);
+                Log.debug("⚙️模块版本：" + modelVersion);
+                Log.debug("📦应用版本：" + AppContext.getAlipayVersion().getVersionString());
                 Config.load(userId);
                 if (!Config.isLoaded()) {
-                    Log.runtime("用户模块配置加载失败");
+                    Log.debug("用户模块配置加载失败");
                     Toast.show("用户模块配置加载失败");
                     return false;
                 }
                 // ！！所有权限申请应该放在加载配置之后
                 //闹钟权限申请
                 if (!PermissionUtil.checkAlarmPermissions()) {
-                    Log.runtime("❌ 目标应用无闹钟权限");
+                    Log.debug("❌ 目标应用无闹钟权限");
                     Handler mainHandler = AppContext.getMainHandler();
                     mainHandler.postDelayed(
                             () -> {
@@ -334,7 +334,7 @@ public class LifecycleManager {
                 }
                 // 检查并请求后台运行权限
                 if (BaseModel.getBatteryPerm().getValue() && !init && !PermissionUtil.checkBatteryPermissions()) {
-                    Log.runtime("目标应用无始终在后台运行权限");
+                    Log.debug("目标应用无始终在后台运行权限");
                     Handler mainHandler = AppContext.getMainHandler();
                     mainHandler.postDelayed(
                             () -> {
@@ -346,7 +346,7 @@ public class LifecycleManager {
                 }
                 Notify.start(service);
                 if (!Objects.requireNonNull(Model.getModel(BaseModel.class)).getEnableField().getValue()) {
-                    Log.runtime("❌ 芝麻粒已禁用");
+                    Log.debug("❌ 芝麻粒已禁用");
                     Toast.show("❌ 芝麻粒已禁用");
                     Notify.setStatusTextDisabled();
                     return false;
@@ -368,7 +368,7 @@ public class LifecycleManager {
                 try {
                     MiscHookModule.delayRegisterBundleHooks(AppContext.getClassLoader());
                 } catch (Throwable t) {
-                    Log.runtime(TAG, "delayRegisterBundleHooks 失败: " + t.getMessage());
+                    Log.debug(TAG, "delayRegisterBundleHooks 失败: " + t.getMessage());
                 }
                 // 启动所有模型
                 Model.bootAllModel(AppContext.getClassLoader());
@@ -377,7 +377,7 @@ public class LifecycleManager {
                 updateDay(userId);
 
                 String successMsg = "芝麻粒-TK 加载成功✨";
-                Log.runtime(successMsg);
+                Log.debug(successMsg);
                 Toast.show(successMsg);
 
             }
@@ -386,14 +386,14 @@ public class LifecycleManager {
                 // 用户已通过停止广播显式停止任务：保持停止粘性，只完成初始化不启动任务，
                 // 防止 restart 广播/服务重建等 force=true 路径绕过停止态复活任务；
                 // 只有 rerun 广播（先 setStopped(false)）才能恢复任务执行
-                Log.runtime(TAG, "⏸ 任务已被用户停止，初始化完成但保持停止状态，跳过任务启动");
+                Log.debug(TAG, "⏸ 任务已被用户停止，初始化完成但保持停止状态，跳过任务启动");
             } else {
                 execHandler();
             }
             init = true;
             return true;
         } catch (Throwable th) {
-            Log.runtime(TAG, "startHandler err:");
+            Log.debug(TAG, "startHandler err:");
             Log.printStackTrace(TAG, th);
             Toast.show("芝麻粒加载失败 🎃");
             return false;
@@ -438,7 +438,7 @@ public class LifecycleManager {
                 ModelTask.stopAllTask();
             }
         } catch (Throwable th) {
-            Log.runtime(TAG, "stopHandler err:");
+            Log.debug(TAG, "stopHandler err:");
             Log.printStackTrace(TAG, th);
         }
     }
@@ -484,7 +484,7 @@ public class LifecycleManager {
                 dayCalendar.set(Calendar.HOUR_OF_DAY, 0);
                 dayCalendar.set(Calendar.MINUTE, 0);
                 dayCalendar.set(Calendar.SECOND, 0);
-                Log.runtime("初始化日期为：" + dayCalendar.get(Calendar.YEAR) + "-" + (dayCalendar.get(Calendar.MONTH) + 1) + "-" + dayCalendar.get(Calendar.DAY_OF_MONTH));
+                Log.debug("初始化日期为：" + dayCalendar.get(Calendar.YEAR) + "-" + (dayCalendar.get(Calendar.MONTH) + 1) + "-" + dayCalendar.get(Calendar.DAY_OF_MONTH));
                 AlarmScheduler.setWakenAtTimeAlarm();
                 return;
             }
@@ -497,7 +497,7 @@ public class LifecycleManager {
                 dayCalendar.set(Calendar.HOUR_OF_DAY, 0);
                 dayCalendar.set(Calendar.MINUTE, 0);
                 dayCalendar.set(Calendar.SECOND, 0);
-                Log.runtime("日期更新为：" + nowYear + "-" + (nowMonth + 1) + "-" + nowDay);
+                Log.debug("日期更新为：" + nowYear + "-" + (nowMonth + 1) + "-" + nowDay);
                 AlarmScheduler.setWakenAtTimeAlarm();
             }
         } catch (Exception e) {
@@ -520,7 +520,7 @@ public class LifecycleManager {
 
     public static void setAlipayLoginActive(boolean active) {
         isAlipayLoginActive = active;
-        Log.runtime("LifecycleManager", "AlipayLogin 活跃状态变更为: " + active);
+        Log.debug("LifecycleManager", "AlipayLogin 活跃状态变更为: " + active);
     }
 
     /**
@@ -528,13 +528,13 @@ public class LifecycleManager {
      */
     public static void reLogin() {
         if (isAlipayLoginActive) {
-            Log.runtime("LifecycleManager", "AlipayLogin 登录页面已处于活跃状态，忽略重复拉起请求");
+            Log.debug("LifecycleManager", "AlipayLogin 登录页面已处于活跃状态，忽略重复拉起请求");
             return;
         }
 
         long currentTime = System.currentTimeMillis();
         if (currentTime - lastReLoginTime < 30000) {
-            Log.runtime("LifecycleManager", "重新登录请求过于频繁，忽略本次拉起");
+            Log.debug("LifecycleManager", "重新登录请求过于频繁，忽略本次拉起");
             return;
         }
         lastReLoginTime = currentTime;
@@ -550,7 +550,7 @@ public class LifecycleManager {
                         offline = true;
                         AppContext.getContext().startActivity(intent);
                     } catch (Throwable t) {
-                        Log.runtime("LifecycleManager", "拉起登录页面异常: " + t.getMessage());
+                        Log.debug("LifecycleManager", "拉起登录页面异常: " + t.getMessage());
                     }
                 });
     }
@@ -607,9 +607,9 @@ public class LifecycleManager {
                 context.registerReceiver(receiver, filter);
             }
             logReceiverRegistered = true;
-            Log.runtime(TAG, "Registered WRITE_CAPTURE_LOG receiver successfully");
+            Log.debug(TAG, "Registered WRITE_CAPTURE_LOG receiver successfully");
         } catch (Throwable t) {
-            Log.runtime(TAG, "Register WRITE_CAPTURE_LOG receiver err: " + t.getMessage());
+            Log.debug(TAG, "Register WRITE_CAPTURE_LOG receiver err: " + t.getMessage());
         }
     }
 
@@ -720,11 +720,11 @@ public class LifecycleManager {
                 Class<?> cls = XposedHelpers.findClassIfExists(clsName, classLoader);
                 if (cls != null) {
                     rpcDebugUnhooks.addAll(de.robv.android.xposed.XposedBridge.hookAllMethods(cls, "rpc", h5RpcHook));
-                    Log.runtime(TAG, "hook " + clsName + ".rpc successfully");
+                    Log.debug(TAG, "hook " + clsName + ".rpc successfully");
                 }
             }
         } catch (Throwable t) {
-            Log.runtime(TAG, "hook record request err:");
+            Log.debug(TAG, "hook record request err:");
             Log.printStackTrace(TAG, t);
         }
 
@@ -761,9 +761,9 @@ public class LifecycleManager {
                             }
                         }
                     }));
-            Log.runtime(TAG, "hook record response successfully");
+            Log.debug(TAG, "hook record response successfully");
         } catch (Throwable t) {
-            Log.runtime(TAG, "hook record response err:");
+            Log.debug(TAG, "hook record response err:");
             Log.printStackTrace(TAG, t);
         }
 
@@ -952,10 +952,10 @@ public class LifecycleManager {
                             writeCaptureLog(logMessage);
                         }
                     }));
-                Log.runtime(TAG, "hook RpcInvocationHandler successfully");
+                Log.debug(TAG, "hook RpcInvocationHandler successfully");
             }
         } catch (Throwable t) {
-            Log.runtime(TAG, "hook RpcInvocationHandler err: " + t.getMessage());
+            Log.debug(TAG, "hook RpcInvocationHandler err: " + t.getMessage());
         }
     }
 
@@ -970,7 +970,7 @@ public class LifecycleManager {
         rpcDebugUnhooks.clear();
         rpcHookMap.clear();
         h5BridgePending.clear();
-        Log.runtime(TAG, "RPC 调试 Hook 已卸载");
+        Log.debug(TAG, "RPC 调试 Hook 已卸载");
     }
 
     private static final Object captureSwitchLock = new Object();

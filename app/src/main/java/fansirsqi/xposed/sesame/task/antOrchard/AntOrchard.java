@@ -113,7 +113,7 @@
 //  @Override
 //  public void runJava() {
 //    try {
-//      Log.runtime(TAG,"执行开始-" + getName());
+//      Log.debug(TAG,"执行开始-" + getName());
 //      if (executeInterval != null) {
 //        executeIntervalInt = Math.max(executeInterval.getValue(), 500);
 //      } else {
@@ -180,7 +180,7 @@
 //      Log.runtime(TAG, "start.run err:");
 //      Log.printStackTrace(TAG, t);
 //    }finally {
-//      Log.runtime(TAG,"执行结束-" + getName());
+//      Log.debug(TAG,"执行结束-" + getName());
 //    }
 //  }
 //  private String getWua() {

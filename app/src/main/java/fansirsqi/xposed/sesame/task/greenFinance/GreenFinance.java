@@ -66,7 +66,7 @@ public class GreenFinance extends ModelTask {
     @Override
     protected void runJava() {
         try {
-            Log.runtime(TAG,"执行开始-" + getName());
+            Log.debug(TAG,"执行开始-" + getName());
             String s = GreenFinanceRpcCall.greenFinanceIndex();
             JSONObject jo = new JSONObject(s);
             if (!jo.optBoolean("success")) {
@@ -112,7 +112,7 @@ public class GreenFinance extends ModelTask {
         } catch (Throwable th) {
             Log.printStackTrace(TAG, "index err:",th);
         }finally {
-            Log.runtime(TAG,"执行结束-" + getName());
+            Log.debug(TAG,"执行结束-" + getName());
         }
     }
 

@@ -71,14 +71,14 @@ object ThemeHookV2 {
     fun applyHooks(enabled: Boolean) {
         val classLoader = savedClassLoader
         if (classLoader == null) {
-            Log.runtime(TAG, "❌ ClassLoader未初始化")
+            Log.debug(TAG, "❌ ClassLoader未初始化")
             return
         }
 
         if (!enabled) {
             // 进程内只提示一次：开关未开是 hooks 全部未安装的最常见原因
             if (!disabledLogged) {
-                Log.runtime(TAG, "⛔ 主题Hook未启用（皮肤模块开关未开启），官方门检/校验不会被拦截")
+                Log.debug(TAG, "⛔ 主题Hook未启用（皮肤模块开关未开启），官方门检/校验不会被拦截")
                 disabledLogged = true
             }
             isHooked = false
@@ -86,7 +86,7 @@ object ThemeHookV2 {
         }
 
         if (isHooked) {
-            //Log.runtime(TAG, "⚠️ 主题Hook已经应用")
+            //Log.debug(TAG, "⚠️ 主题Hook已经应用")
             return
         }
 
@@ -104,10 +104,10 @@ object ThemeHookV2 {
         if (failed.isEmpty()) {
             isHooked = true
             // 成功只打一行汇总，各 hook 内部成功日志降级 debug
-            Log.runtime(TAG, "✓ 主题Hook安装完成: 缓存读取/回滚门/hasEnableSkin/文件保护/文件路径/资源加载")
+            Log.debug(TAG, "✓ 主题Hook安装完成: 缓存读取/回滚门/hasEnableSkin/文件保护/文件路径/资源加载")
             // 重绘通知不在这里调度：只有真正注入主题缓存后才补发（见 injectCustomCache）
         } else {
-            Log.runtime(TAG, "❌ 主题Hook关键项${failed.size}/${critical.size}失败: ${failed.keys.joinToString("/")}")
+            Log.debug(TAG, "❌ 主题Hook关键项${failed.size}/${critical.size}失败: ${failed.keys.joinToString("/")}")
             // 保险：打印官方类的真实方法清单到 debug 日志，便于比对混淆名漂移
             dumpSkinCenterMethods(classLoader)
             // 关键项全灭时保持未挂钩状态，允许下次配置同步时重试
@@ -169,11 +169,11 @@ object ThemeHookV2 {
                 }.getOrElse { false }
             }
             if (hookedName == null) {
-                Log.runtime(TAG, "✗ Hook缓存读取失败: 未找到 G()/K() 方法（混淆名版本漂移）")
+                Log.debug(TAG, "✗ Hook缓存读取失败: 未找到 G()/K() 方法（混淆名版本漂移）")
             }
             return hookedName != null
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ Hook缓存读取异常: ${e.message}")
+            Log.debug(TAG, "✗ Hook缓存读取异常: ${e.message}")
             Log.printStackTrace(TAG, e)
             return false
         }
@@ -186,20 +186,20 @@ object ThemeHookV2 {
         try {
             // 内存缓存 Map：动态扫描 ConcurrentHashMap 实例字段（本版字段名为 e，旧版为 g，不硬编码）
             val cacheMap = findCacheMapField(manager) ?: run {
-                Log.runtime(TAG, "⚠️ 无法定位内存缓存Map字段（ConcurrentHashMap）")
+                Log.debug(TAG, "⚠️ 无法定位内存缓存Map字段（ConcurrentHashMap）")
                 return
             }
 
             // 获取当前用户ID
             val currentUserId = getCurrentUserId(classLoader) ?: run {
-                Log.runtime(TAG, "⚠️ 无法获取当前用户ID，跳过注入")
+                Log.debug(TAG, "⚠️ 无法获取当前用户ID，跳过注入")
                 return
             }
 
             // 动态读取主题信息
             val themeInfo = loadThemeInfo(currentUserId)
             if (themeInfo == null) {
-                Log.runtime(TAG, "⚠️ 未找到主题信息，跳过注入")
+                Log.debug(TAG, "⚠️ 未找到主题信息，跳过注入")
                 return
             }
 
@@ -246,7 +246,7 @@ object ThemeHookV2 {
             // 注入到内存缓存
             cacheMap["theme"] = customCache
 
-            Log.runtime(TAG, "🎨 动态主题生效中: ${themeInfo.name}")
+            Log.debug(TAG, "🎨 动态主题生效中: ${themeInfo.name}")
 
             // 持久化到磁盘：防止支付宝清理缓存后主题丢失需重新设置
             persistCacheToDisk(classLoader, cacheMap)
@@ -256,7 +256,7 @@ object ThemeHookV2 {
             scheduleBootRenderNotify()
 
         } catch (e: Exception) {
-            Log.runtime(TAG, "❌ 注入缓存失败: ${e.message}")
+            Log.debug(TAG, "❌ 注入缓存失败: ${e.message}")
             Log.printStackTrace(TAG, e)
         }
     }
@@ -287,7 +287,7 @@ object ThemeHookV2 {
                 ThemeManager.notifyAppliedThemeForRender()
                 bootRenderNotified = true
             } catch (t: Throwable) {
-                Log.runtime(TAG, "⚠️ 冷启动补发主题重绘通知失败: ${t.message}")
+                Log.debug(TAG, "⚠️ 冷启动补发主题重绘通知失败: ${t.message}")
             } finally {
                 bootNotifyRunning = false
             }
@@ -388,7 +388,7 @@ object ThemeHookV2 {
                     LinkedHashMap()
                 }
             } catch (e: Exception) {
-                Log.runtime(TAG, "⚠️ 解析旧缓存失败，将只写入 theme 场景: ${e.message}")
+                Log.debug(TAG, "⚠️ 解析旧缓存失败，将只写入 theme 场景: ${e.message}")
                 LinkedHashMap()
             }
             merged["theme"] = themeValue
@@ -401,7 +401,7 @@ object ThemeHookV2 {
                 .putString(cacheKey, json)
                 .apply()
         } catch (e: Exception) {
-            Log.runtime(TAG, "⚠️ 持久化主题缓存失败: ${e.message}")
+            Log.debug(TAG, "⚠️ 持久化主题缓存失败: ${e.message}")
         }
     }
 
@@ -422,7 +422,7 @@ object ThemeHookV2 {
             try {
                 ThemeManager.restoreThemeIfMissing(userId)
             } catch (t: Throwable) {
-                Log.runtime(TAG, "⚠️ 自动恢复主题失败: ${t.message}")
+                Log.debug(TAG, "⚠️ 自动恢复主题失败: ${t.message}")
             } finally {
                 restoring = false
             }
@@ -444,7 +444,7 @@ object ThemeHookV2 {
                 // 注入一个空壳缓存条目，官方链路照样渲染不出主题
                 cachedThemeInfo = null
                 lastThemeFileModified = 0L
-                Log.runtime(TAG, "✗ theme 目录下无任何主题目录: ${themeBaseDir.absolutePath}，尝试恢复后跳过注入")
+                Log.debug(TAG, "✗ theme 目录下无任何主题目录: ${themeBaseDir.absolutePath}，尝试恢复后跳过注入")
                 requestThemeRestore(userId)
                 return null
             }
@@ -477,7 +477,7 @@ object ThemeHookV2 {
 
                     return themeInfo
                 } catch (e: Exception) {
-                    Log.runtime(TAG, "⚠️ 解析theme_info.json失败: ${e.message}")
+                    Log.debug(TAG, "⚠️ 解析theme_info.json失败: ${e.message}")
                 }
             }
 
@@ -485,7 +485,7 @@ object ThemeHookV2 {
             return loadThemeInfoFromMeta(themeDir, userId)
 
         } catch (e: Exception) {
-            Log.runtime(TAG, "❌ 加载主题信息失败: ${e.message}")
+            Log.debug(TAG, "❌ 加载主题信息失败: ${e.message}")
             return null
         }
     }
@@ -534,7 +534,7 @@ object ThemeHookV2 {
                 usageScene = "theme"
             )
         } catch (e: Exception) {
-            Log.runtime(TAG, "❌ 从meta.json加载失败: ${e.message}")
+            Log.debug(TAG, "❌ 从meta.json加载失败: ${e.message}")
             return null
         }
     }
@@ -563,7 +563,7 @@ object ThemeHookV2 {
             )
             true
         } catch (t: Throwable) {
-            Log.runtime(TAG, "✗ Hook回滚门失败: ${t.message}")
+            Log.debug(TAG, "✗ Hook回滚门失败: ${t.message}")
             false
         }
     }
@@ -599,11 +599,11 @@ object ThemeHookV2 {
                 }.getOrElse { false }
             }
             if (hookedName == null) {
-                Log.runtime(TAG, "✗ Hook hasEnableSkin失败: 未找到 v()/y() 方法（混淆名版本漂移）")
+                Log.debug(TAG, "✗ Hook hasEnableSkin失败: 未找到 v()/y() 方法（混淆名版本漂移）")
             }
             return hookedName != null
         } catch (t: Throwable) {
-            Log.runtime(TAG, "✗ Hook hasEnableSkin异常: ${t.message}")
+            Log.debug(TAG, "✗ Hook hasEnableSkin异常: ${t.message}")
             Log.printStackTrace(TAG, t)
             return false
         }
@@ -640,7 +640,7 @@ object ThemeHookV2 {
                         if (ThemeManager.isSelectedThemeIntact(userId)) {
                             // void 方法置 null 结果即短路，不再执行官方删除
                             param.result = null
-                            Log.runtime(TAG, "🛡 已阻止官方删除主题目录: ${target.absolutePath}")
+                            Log.debug(TAG, "🛡 已阻止官方删除主题目录: ${target.absolutePath}")
                         }
                     }
                 }
@@ -664,20 +664,20 @@ object ThemeHookV2 {
                             if (scene != "theme") return
                             if (!ThemeManager.isSelectedThemeIntact()) return
                             param.result = null
-                            Log.runtime(TAG, "🛡 已阻止官方清空 theme 的 SCMetaModel 缓存")
+                            Log.debug(TAG, "🛡 已阻止官方清空 theme 的 SCMetaModel 缓存")
                         }
                     }
                 )
                 true
             }.getOrElse {
                 // 非关键项：旧版为 b(String)，本版可能漂移，清空 meta 影响小于整个目录被删
-                Log.runtime(TAG, "⚠️ theme 的 SCMetaModel 清空拦截未挂上: ${it.message}")
+                Log.debug(TAG, "⚠️ theme 的 SCMetaModel 清空拦截未挂上: ${it.message}")
                 false
             }
 
             return true
         } catch (t: Throwable) {
-            Log.runtime(TAG, "✗ Hook文件保护失败（主题目录可能被官方清理）: ${t.message}")
+            Log.debug(TAG, "✗ Hook文件保护失败（主题目录可能被官方清理）: ${t.message}")
             return false
         }
     }
@@ -732,7 +732,7 @@ object ThemeHookV2 {
             return true
         } catch (t: Throwable) {
             // 方法不存在时抛 NoSuchMethodError（Error），必须接 Throwable
-            Log.runtime(TAG, "✗ Hook文件路径失败（本版方法名可能已漂移，渲染层将按官方路径规则解析）: ${t.message}")
+            Log.debug(TAG, "✗ Hook文件路径失败（本版方法名可能已漂移，渲染层将按官方路径规则解析）: ${t.message}")
             return false
         }
     }
@@ -780,7 +780,7 @@ object ThemeHookV2 {
             return true
         } catch (t: Throwable) {
             // 方法不存在时抛 NoSuchMethodError（Error），必须接 Throwable
-            Log.runtime(TAG, "✗ Hook资源加载失败（本版可能无此签名）: ${t.message}")
+            Log.debug(TAG, "✗ Hook资源加载失败（本版可能无此签名）: ${t.message}")
             return false
         }
     }

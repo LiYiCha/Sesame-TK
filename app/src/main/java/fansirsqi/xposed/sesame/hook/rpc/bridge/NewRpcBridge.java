@@ -51,7 +51,7 @@ public class NewRpcBridge implements RpcBridge {
                     }
                 }
                 if (newRpcInstance == null) {
-                    Log.runtime(TAG, "get newRpcInstance null");
+                    Log.debug(TAG, "get newRpcInstance null");
                     throw new RuntimeException("get newRpcInstance is null");
                 }
             }
@@ -76,9 +76,9 @@ public class NewRpcBridge implements RpcBridge {
                     , loader.loadClass("com.alibaba.ariver.engine.api.bridge.model.ApiContext")
                     , bridgeCallbackClazz
             );
-            Log.runtime(TAG, "get newRpcCallMethod successfully");
+            Log.debug(TAG, "get newRpcCallMethod successfully");
         } catch (Exception e) {
-            Log.runtime(TAG, "get newRpcCallMethod err:");
+            Log.debug(TAG, "get newRpcCallMethod err:");
             throw e;
         }
     }
@@ -169,7 +169,7 @@ public class NewRpcBridge implements RpcBridge {
                                                     } catch (InterruptedException e) {
                                                         Log.printStackTrace(e);
                                                     }
-                                                    //Log.runtime("✅ 验证等待结束");
+                                                    //Log.debug("✅ 验证等待结束");
                                                 }
                                             }
                                             
@@ -198,7 +198,7 @@ public class NewRpcBridge implements RpcBridge {
                                 ApplicationHook.setOffline(true);
                                 Notify.updateStatusText("登录超时");
                                 if (BaseModel.getTimeoutRestart().getValue()) {
-                                    Log.runtime("尝试重新登录");
+                                    Log.debug("尝试重新登录");
                                     ApplicationHook.reLoginByBroadcast();
                                 }
                             }

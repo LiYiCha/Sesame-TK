@@ -187,9 +187,12 @@ object AntStallRpcCall {
      * @return 响应字符串
      */
     fun xlightPlugin(): String {
-        return RequestManager.requestString(
-            "com.alipay.adexchange.ad.facade.xlightPlugin",
-            "[{\"positionRequest\":{\"extMap\":{\"xlightPlayInstanceId\":\"300004\"},\"referInfo\":{},\"spaceCode\":\"ANT_FARM_NEW_VILLAGE\"},\"sdkPageInfo\":{\"adComponentType\":\"FEEDS\",\"adComponentVersion\":\"4.11.13\",\"enableFusion\":true,\"networkType\":\"WIFI\",\"pageFrom\":\"ch_url-https://68687809.h5app.alipay.com/www/game.html\",\"pageNo\":1,\"pageUrl\":\"https://render.alipay.com/p/yuyan/180020010001256918/multi-stage-task.html?caprMode=sync&spaceCodeFeeds=ANT_FARM_NEW_VILLAGE&usePlayLink=true&xlightPlayInstanceId=300004\",\"session\":\"u_54b721d9fffd6_1904b8eba8f\",\"unionAppId\":\"2060090000304921\",\"usePlayLink\":\"true\",\"xlightSDKType\":\"h5\",\"xlightSDKVersion\":\"4.11.13\"}}]"
+        return fansirsqi.xposed.sesame.task.antOrchard.XLightRpcCall.xlightPlugin(
+            pageUrl = "https://render.alipay.com/p/yuyan/180020010001256918/multi-stage-task.html?caprMode=sync&spaceCodeFeeds=ANT_FARM_NEW_VILLAGE&usePlayLink=true&xlightPlayInstanceId=300004",
+            pageFrom = "ch_url-https://68687809.h5app.alipay.com/www/game.html",
+            session = "u_54b721d9fffd6_1904b8eba8f",
+            spaceCode = "ANT_FARM_NEW_VILLAGE",
+            extMap = JSONObject().put("xlightPlayInstanceId", "300004")
         )
     }
 
@@ -200,9 +203,11 @@ object AntStallRpcCall {
      * @return 响应字符串
      */
     fun finish(playBizId: String, jsonObject: JSONObject): String {
-        return RequestManager.requestString(
-            "com.alipay.adtask.biz.mobilegw.service.interaction.finish",
-            "[{\"extendInfo\":{\"iepTaskSceneCode\":\"ANTSTALL_TASK\",\"iepTaskType\":\"ANTSTALL_XLIGHT_VARIABLE_AWARD\"},\"playBizId\":\"$playBizId\",\"playEventInfo\":$jsonObject,\"source\":\"adx\" }]"
+        return fansirsqi.xposed.sesame.task.antOrchard.XLightRpcCall.finishTask(
+            playBizId,
+            jsonObject,
+            "ANTSTALL_TASK",
+            "ANTSTALL_XLIGHT_VARIABLE_AWARD"
         )
     }
 

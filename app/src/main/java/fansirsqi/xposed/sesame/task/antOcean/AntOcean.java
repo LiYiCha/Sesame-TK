@@ -123,7 +123,7 @@ public class AntOcean extends ModelTask {
     @Override
     public void runJava() {
         try {
-            Log.runtime(TAG, "执行开始-" + getName());
+            Log.debug(TAG, "执行开始-" + getName());
 
             if (!queryOceanStatus()) {
                 return;
@@ -152,7 +152,7 @@ public class AntOcean extends ModelTask {
         } catch (Throwable t) {
             Log.printStackTrace(TAG,"start.run err:", t);
         } finally {
-            Log.runtime(TAG, "执行结束-" + getName());
+            Log.debug(TAG, "执行结束-" + getName());
         }
     }
 

@@ -62,7 +62,7 @@ object ThemeManager {
             // 备用方案：扫描 skin_center_dir 目录
             val skinCenterDir = File(INTERNAL_STORAGE_PATH)
             if (!skinCenterDir.exists() || !skinCenterDir.isDirectory) {
-                Log.runtime(TAG, "skin_center_dir 目录不存在")
+                Log.debug(TAG, "skin_center_dir 目录不存在")
                 return null
             }
 
@@ -73,14 +73,14 @@ object ThemeManager {
 
             if (userDirs != null && userDirs.isNotEmpty()) {
                 val foundUserId = userDirs[0].name
-                Log.runtime(TAG, "从文件系统扫描到用户ID: $foundUserId")
+                Log.debug(TAG, "从文件系统扫描到用户ID: $foundUserId")
                 return foundUserId
             }
 
-            Log.runtime(TAG, "未找到用户ID目录")
+            Log.debug(TAG, "未找到用户ID目录")
             return null
         } catch (e: Exception) {
-            Log.runtime(TAG, "获取用户ID失败: ${e.message}")
+            Log.debug(TAG, "获取用户ID失败: ${e.message}")
             return null
         }
     }
@@ -131,13 +131,13 @@ object ThemeManager {
             var deletedCount = 0
             customThemes.forEach { theme ->
                 if (theme.deleteRecursively()) {
-                    Log.runtime(TAG, "✓ 已删除自定义主题: ${theme.name}")
+                    Log.debug(TAG, "✓ 已删除自定义主题: ${theme.name}")
                     deletedCount++
                 } else {
-                    Log.runtime(TAG, "✗ 删除自定义主题失败: ${theme.name}")
+                    Log.debug(TAG, "✗ 删除自定义主题失败: ${theme.name}")
                 }
             }
-            Log.runtime(TAG, "✓ 自定义主题删除完成: $deletedCount/${customThemes.size}")
+            Log.debug(TAG, "✓ 自定义主题删除完成: $deletedCount/${customThemes.size}")
             Pair(true, "已删除 $deletedCount 个自定义主题")
         } catch (e: Exception) {
             Pair(false, "删除失败: ${e.message}")
@@ -178,18 +178,18 @@ object ThemeManager {
         val context = AppContext.getAppContext()
         // AppContext 只在支付宝进程内被 hook 填充，UI 进程为 null，返回失败让调用方走广播
         if (context == null) {
-            Log.runtime(TAG, "✗ 通知UI刷新失败: 当前进程无 AppContext")
+            Log.debug(TAG, "✗ 通知UI刷新失败: 当前进程无 AppContext")
             return Pair(false, "当前进程无法直接执行")
         }
         val userId = getRuntimeUserId() ?: getCurrentUserId() ?: run {
-            Log.runtime(TAG, "✗ 通知UI刷新失败: 无用户ID")
+            Log.debug(TAG, "✗ 通知UI刷新失败: 无用户ID")
             return Pair(false, "通知UI刷新失败: 无用户ID")
         }
         val mergedJson = try {
             context.getSharedPreferences("prefs_skincenter_file", android.content.Context.MODE_PRIVATE)
                 .getString("cached_skin_info_v2$userId", null)
         } catch (e: Exception) {
-            Log.runtime(TAG, "⚠️ 读取持久层主题缓存失败: ${e.message}")
+            Log.debug(TAG, "⚠️ 读取持久层主题缓存失败: ${e.message}")
             null
         }
         reloadAndNotifySkinCenter(mergedJson)
@@ -205,7 +205,7 @@ object ThemeManager {
     private fun executeExportOperation(userId: String, userThemeDir: File): Pair<Boolean, String> {
         try {
             if (!userThemeDir.exists()) {
-                Log.runtime(TAG, "✗ 主题导出失败: 目录不存在")
+                Log.debug(TAG, "✗ 主题导出失败: 目录不存在")
                 showToast("主题导出失败: 目录不存在")
                 return Pair(false, "目录不存在")
             }
@@ -222,14 +222,14 @@ object ThemeManager {
             // 导出 theme 目录下的每个主题
             val themeSourceDir = File(userThemeDir, "theme")
             if (!themeSourceDir.exists() || !themeSourceDir.isDirectory) {
-                Log.runtime(TAG, "✗ 主题导出失败: theme 目录不存在")
+                Log.debug(TAG, "✗ 主题导出失败: theme 目录不存在")
                 showToast("主题导出失败: theme 目录不存在")
                 return Pair(false, "theme 目录不存在")
             }
 
             val themeDirs = themeSourceDir.listFiles { file -> file.isDirectory }
             if (themeDirs == null || themeDirs.isEmpty()) {
-                Log.runtime(TAG, "✗ 主题导出失败: 未找到主题目录")
+                Log.debug(TAG, "✗ 主题导出失败: 未找到主题目录")
                 showToast("主题导出失败: 未找到主题目录")
                 return Pair(false, "未找到主题目录")
             }
@@ -249,27 +249,27 @@ object ThemeManager {
                         copyDirectory(ltpSourceDir, ltpTargetDir)
                     }
 
-                    Log.runtime(TAG, "✓ 已导出主题: $themeId")
+                    Log.debug(TAG, "✓ 已导出主题: $themeId")
                     exportedCount++
                 } catch (e: Exception) {
-                    Log.runtime(TAG, "✗ 导出主题失败 (${themeDir.name}): ${e.message}")
+                    Log.debug(TAG, "✗ 导出主题失败 (${themeDir.name}): ${e.message}")
                 }
             }
 
             if (exportedCount > 0) {
                 val message = "✓ 主题导出成功\n已导出 $exportedCount 个主题"
-                Log.runtime(TAG, message)
+                Log.debug(TAG, message)
                 showToast(message)
                 return Pair(true, message)
             } else {
                 val message = "✗ 主题导出失败: 没有成功导出任何主题"
-                Log.runtime(TAG, message)
+                Log.debug(TAG, message)
                 showToast(message)
                 return Pair(false, message)
             }
         } catch (e: Exception) {
             val message = "✗ 主题导出失败: ${e.message}"
-            Log.runtime(TAG, message)
+            Log.debug(TAG, message)
             showToast(message)
             return Pair(false, message)
         }
@@ -292,11 +292,11 @@ object ThemeManager {
 
             // 检查目标主题目录是否存在，以及核心配置文件是否存在
             if (!targetThemeDir.exists() || !File(targetThemeDir, "theme_info.json").exists()) {
-                Log.runtime(TAG, "⚠️ 当前选中主题文件丢失或不完整 ($selectedThemeId)，尝试自动恢复...")
+                Log.debug(TAG, "⚠️ 当前选中主题文件丢失或不完整 ($selectedThemeId)，尝试自动恢复...")
                 applyTheme(userId, userThemeDir, quiet = true)
             }
         } catch (e: Exception) {
-            Log.runtime(TAG, "⚠️ 检查自动恢复时出错: ${e.message}")
+            Log.debug(TAG, "⚠️ 检查自动恢复时出错: ${e.message}")
         }
     }
 
@@ -317,7 +317,7 @@ object ThemeManager {
                     File(themeDir, "theme_info.json").exists() &&
                     !themeDir.listFiles().isNullOrEmpty()
         } catch (e: Exception) {
-            Log.runtime(TAG, "⚠️ 检查选中主题完整性失败: ${e.message}")
+            Log.debug(TAG, "⚠️ 检查选中主题完整性失败: ${e.message}")
             false
         }
     }
@@ -334,21 +334,21 @@ object ThemeManager {
         try {
             val selectedThemeFile = File(EXTERNAL_STORAGE_PATH, SELECTED_THEME_FILE)
             if (!selectedThemeFile.exists()) {
-                Log.runtime(TAG, "✗ 主题更新失败: 未选择主题")
+                Log.debug(TAG, "✗ 主题更新失败: 未选择主题")
                 if (!quiet) showToast("主题更新失败: 未选择主题")
                 return
             }
 
             val selectedThemeId = selectedThemeFile.readText().trim()
             if (selectedThemeId.isEmpty()) {
-                Log.runtime(TAG, "✗ 主题更新失败: 主题ID为空")
+                Log.debug(TAG, "✗ 主题更新失败: 主题ID为空")
                 if (!quiet) showToast("主题更新失败: 主题ID为空")
                 return
             }
 
             val sourceThemeDir = File(EXTERNAL_STORAGE_PATH, "$THEMES_FOLDER/$selectedThemeId")
             if (!sourceThemeDir.exists()) {
-                Log.runtime(TAG, "✗ 主题更新失败: 主题不存在")
+                Log.debug(TAG, "✗ 主题更新失败: 主题不存在")
                 if (!quiet) showToast("主题更新失败: 主题不存在")
                 return
             }
@@ -364,7 +364,7 @@ object ThemeManager {
             // 无脑 deleteRecursively + copyDirectory 会互相删除，把目录再次清空。
             val targetThemeDir = File(themeBaseDir, selectedThemeId)
             if (isThemeDirComplete(targetThemeDir)) {
-                Log.runtime(TAG, "✓ 主题文件已完整存在，跳过重复拷贝: ${targetThemeDir.absolutePath}")
+                Log.debug(TAG, "✓ 主题文件已完整存在，跳过重复拷贝: ${targetThemeDir.absolutePath}")
             } else {
                 // 步骤1: 清空 theme 目录下除目标主题外的所有目录（含官方残留目录），
                 // 避免多主题共存触发官方缓存校验清理，导致目录被删或主题回退
@@ -372,11 +372,11 @@ object ThemeManager {
                     themeBaseDir.listFiles { file -> file.isDirectory }?.forEach { oldTheme ->
                         if (oldTheme.name != selectedThemeId) {
                             oldTheme.deleteRecursively()
-                            Log.runtime(TAG, "✓ 已清理其他主题目录: ${oldTheme.name}")
+                            Log.debug(TAG, "✓ 已清理其他主题目录: ${oldTheme.name}")
                         }
                     }
                 } catch (e: Exception) {
-                    Log.runtime(TAG, "⚠️ 清理其他主题目录失败: ${e.message}")
+                    Log.debug(TAG, "⚠️ 清理其他主题目录失败: ${e.message}")
                 }
 
                 //*** *** 步骤2: 导入新主题文件
@@ -386,9 +386,9 @@ object ThemeManager {
                     }
 
                     copyDirectory(sourceThemeDir, targetThemeDir)
-                    Log.runtime(TAG, "✓ 已复制主题文件到: ${targetThemeDir.absolutePath}")
+                    Log.debug(TAG, "✓ 已复制主题文件到: ${targetThemeDir.absolutePath}")
                 } catch (e: Exception) {
-                    Log.runtime(TAG, "✗ 复制主题文件失败: ${e.message}")
+                    Log.debug(TAG, "✗ 复制主题文件失败: ${e.message}")
                     if (!quiet) showToast("主题更新失败: ${e.message}")
                     return
                 }
@@ -399,7 +399,7 @@ object ThemeManager {
                 // 读取并更新 theme_info.json
                 val themeInfoFile = File(targetThemeDir, "theme_info.json")
                 if (!themeInfoFile.exists()) {
-                    Log.runtime(TAG, "✗ theme_info.json 不存在，无法构建缓存条目")
+                    Log.debug(TAG, "✗ theme_info.json 不存在，无法构建缓存条目")
                     if (!quiet) showToast("主题更新失败: theme_info.json 不存在")
                     return
                 }
@@ -421,7 +421,7 @@ object ThemeManager {
                 val mergedJson = updateSharedPreferences(userId, selectedThemeId, updatedThemeInfo)
 
                 if (mergedJson == null) {
-                    Log.runtime(TAG, "✗ 主题缓存写入失败，终止主题应用")
+                    Log.debug(TAG, "✗ 主题缓存写入失败，终止主题应用")
                     showToast("主题更新失败: 缓存写入失败")
                     return
                 }
@@ -429,16 +429,16 @@ object ThemeManager {
                 // 步骤4: 重载 SkinCenter 内存缓存并通知 UI 应用主题
                 reloadAndNotifySkinCenter(mergedJson)
 
-                Log.runtime(TAG, "✅ 主题切换成功: ${updatedThemeInfo.name} (主题ID=$selectedThemeId, MD5=${updatedThemeInfo.md5})")
+                Log.debug(TAG, "✅ 主题切换成功: ${updatedThemeInfo.name} (主题ID=$selectedThemeId, MD5=${updatedThemeInfo.md5})")
                 if (!quiet) showToast("主题已切换:${updatedThemeInfo.name}")
 
             } catch (e: Exception) {
-                Log.runtime(TAG, "✗ 主题更新失败: ${e.message}")
+                Log.debug(TAG, "✗ 主题更新失败: ${e.message}")
                 Log.printStackTrace(TAG, e)
                 if (!quiet) showToast("主题更新失败: ${e.message}")
             }
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 主题更新失败: ${e.message}")
+            Log.debug(TAG, "✗ 主题更新失败: ${e.message}")
             Log.printStackTrace(TAG, e)
             if (!quiet) showToast("主题更新失败: ${e.message}")
         }
@@ -513,7 +513,7 @@ object ThemeManager {
                 }
             }
         } catch (e: Exception) {
-            Log.runtime(TAG, "Toast 显示失败: ${e.message}")
+            Log.debug(TAG, "Toast 显示失败: ${e.message}")
         }
     }
 
@@ -531,13 +531,13 @@ object ThemeManager {
         try {
             val context = AppContext.getAppContext()
             if (context == null) {
-                Log.runtime(TAG, "✗ 无法获取 Context")
+                Log.debug(TAG, "✗ 无法获取 Context")
                 return null
             }
 
             val runtimeUserId = getRuntimeUserId()
             if (runtimeUserId == null) {
-                Log.runtime(TAG, "✗ 获取支付宝运行时用户ID失败，终止主题缓存写入")
+                Log.debug(TAG, "✗ 获取支付宝运行时用户ID失败，终止主题缓存写入")
                 return null
             }
             val effectiveUserId = runtimeUserId
@@ -571,7 +571,7 @@ object ThemeManager {
                     LinkedHashMap()
                 }
             } catch (e: Exception) {
-                Log.runtime(TAG, "⚠️ 解析旧缓存失败，将只写入 theme 场景: ${e.message}")
+                Log.debug(TAG, "⚠️ 解析旧缓存失败，将只写入 theme 场景: ${e.message}")
                 LinkedHashMap()
             }
             merged["theme"] = themeEntry
@@ -584,7 +584,7 @@ object ThemeManager {
 
             return json
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 更新 SharedPreferences 失败: ${e.message}")
+            Log.debug(TAG, "✗ 更新 SharedPreferences 失败: ${e.message}")
             Log.printStackTrace(TAG, e)
             return null
         }
@@ -605,21 +605,21 @@ object ThemeManager {
     private fun reloadAndNotifySkinCenter(mergedJson: String?) {
         val classLoader = AppContext.getClassLoader()
         if (classLoader == null) {
-            Log.runtime(TAG, "✗ 无法获取 ClassLoader")
+            Log.debug(TAG, "✗ 无法获取 ClassLoader")
             return
         }
 
         val managerClass = try {
             classLoader.loadClass("com.alipay.mobile.skincenter.manage.SCInnerManager")
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 无法加载 SCInnerManager: ${e.message}")
+            Log.debug(TAG, "✗ 无法加载 SCInnerManager: ${e.message}")
             return
         }
 
         // 1. 定位单例
         val instance = findSingletonInstance(managerClass)
         if (instance == null) {
-            Log.runtime(TAG, "✗ 无法定位 SCInnerManager 单例，内存注入与 notifyThemeSkin 均无法执行")
+            Log.debug(TAG, "✗ 无法定位 SCInnerManager 单例，内存注入与 notifyThemeSkin 均无法执行")
             notifySkinChanged()
             return
         }
@@ -637,10 +637,10 @@ object ThemeManager {
         // 3. 重载失败时手动填充缓存 Map（等价实现：解析 JSON 为 SCCacheInfoModel 后按场景写入）
         if (!reloaded && mergedJson != null) {
             if (!manualPopulateCache(managerClass, instance, mergedJson)) {
-                Log.runtime(TAG, "✗ 手动填充内存缓存失败")
+                Log.debug(TAG, "✗ 手动填充内存缓存失败")
             }
         } else if (!reloaded) {
-            Log.runtime(TAG, "✗ 内存缓存重载失败且无合并 JSON 可用于兜底")
+            Log.debug(TAG, "✗ 内存缓存重载失败且无合并 JSON 可用于兜底")
         }
 
         // 3.5 构建 SCMetaModel 渲染元数据（对齐官方 m(scene, model, true)，渲染层依赖它取新皮肤 meta）
@@ -656,7 +656,7 @@ object ThemeManager {
             }.getOrElse { false }
         }
         if (!notified) {
-            Log.runtime(TAG, "✗ 未找到 notifyThemeSkin 入口（C/G 均失败），主题无法触发官方应用链路")
+            Log.debug(TAG, "✗ 未找到 notifyThemeSkin 入口（C/G 均失败），主题无法触发官方应用链路")
         }
 
         // 4.5 门检探针：反射调 v("theme", 空Map) 实测官方门检结果。
@@ -671,7 +671,7 @@ object ThemeManager {
         sendThemeUpdatedBroadcast(mergedJson)
 
         // 成功链路合并为一行，失败分支各自单独报错
-        Log.runtime(TAG, "🎨 当前主题生效中")
+        Log.debug(TAG, "🎨 当前主题生效中")
     }
 
     /**
@@ -699,11 +699,11 @@ object ThemeManager {
         return when (gateResult) {
             true -> true
             false -> {
-                Log.runtime(TAG, "✗ 门检探针: hasEnableSkin(theme)=false，官方门检拒绝当前缓存（hooks 未安装或被绕过）")
+                Log.debug(TAG, "✗ 门检探针: hasEnableSkin(theme)=false，官方门检拒绝当前缓存（hooks 未安装或被绕过）")
                 false
             }
             else -> {
-                Log.runtime(TAG, "✗ 门检探针: 未找到 hasEnableSkin 方法（v/y 均失败），门检状态未知")
+                Log.debug(TAG, "✗ 门检探针: 未找到 hasEnableSkin 方法（v/y 均失败），门检状态未知")
                 false
             }
         }
@@ -723,7 +723,7 @@ object ThemeManager {
             val themeModel = findCacheMap(managerClass, instance)?.get("theme")
                 ?: parseThemeModelFromJson(mergedJson)
             if (themeModel == null) {
-                Log.runtime(TAG, "✗ 无法获取 theme 场景缓存模型，跳过 SCMetaModel 构建")
+                Log.debug(TAG, "✗ 无法获取 theme 场景缓存模型，跳过 SCMetaModel 构建")
                 return false
             }
             val mMethod = managerClass.getDeclaredMethod(
@@ -733,7 +733,7 @@ object ThemeManager {
             mMethod.invoke(instance, "theme", themeModel, true)
             true
         } catch (e: Exception) {
-            Log.runtime(TAG, "⚠️ 构建 SCMetaModel 失败（版本签名可能不同）: ${e.message}")
+            Log.debug(TAG, "⚠️ 构建 SCMetaModel 失败（版本签名可能不同）: ${e.message}")
             false
         }
     }
@@ -754,7 +754,7 @@ object ThemeManager {
             val themeJson = root["theme"] ?: return null
             parseMethod.invoke(null, JsonUtil.formatJson(themeJson), modelClass)
         } catch (e: Exception) {
-            Log.runtime(TAG, "⚠️ 解析 theme 缓存模型失败: ${e.message}")
+            Log.debug(TAG, "⚠️ 解析 theme 缓存模型失败: ${e.message}")
             null
         }
     }
@@ -803,14 +803,14 @@ object ThemeManager {
             val root = mergedJson?.let {
                 JsonUtil.parseObject(it, Map::class.java) as? Map<*, *>
             }?.get("theme") as? Map<*, *> ?: run {
-                Log.runtime(TAG, "✗ 广播兜底失败: 合并缓存 JSON 中无 theme 场景数据")
+                Log.debug(TAG, "✗ 广播兜底失败: 合并缓存 JSON 中无 theme 场景数据")
                 return
             }
 
             val context = AppContext.getAppContext()
             val classLoader = AppContext.getClassLoader()
             if (context == null || classLoader == null) {
-                Log.runtime(TAG, "✗ 广播兜底失败: context=${context != null}, classLoader=${classLoader != null}")
+                Log.debug(TAG, "✗ 广播兜底失败: context=${context != null}, classLoader=${classLoader != null}")
                 return
             }
 
@@ -824,7 +824,7 @@ object ThemeManager {
             val lbmClass = runCatching {
                 classLoader.loadClass("android.support.v4.content.LocalBroadcastManager")
             }.getOrNull() ?: run {
-                Log.runtime(TAG, "✗ 未找到 LocalBroadcastManager，广播兜底无法执行")
+                Log.debug(TAG, "✗ 未找到 LocalBroadcastManager，广播兜底无法执行")
                 return
             }
             val lbm = lbmClass.getMethod("getInstance", android.content.Context::class.java)
@@ -832,7 +832,7 @@ object ThemeManager {
             lbmClass.getMethod("sendBroadcast", android.content.Intent::class.java)
                 .invoke(lbm, intent)
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 发送 skinUpdated.theme 广播失败: ${e.message}")
+            Log.debug(TAG, "✗ 发送 skinUpdated.theme 广播失败: ${e.message}")
         }
     }
 
@@ -850,7 +850,7 @@ object ThemeManager {
             method.isAccessible = true
             method.invoke(null) as? String
         } catch (e: Exception) {
-            Log.runtime(TAG, "⚠️ 反射获取运行时 userId 失败: ${e.message}")
+            Log.debug(TAG, "⚠️ 反射获取运行时 userId 失败: ${e.message}")
             null
         }
     }
@@ -883,14 +883,14 @@ object ThemeManager {
                 ?.getPackageInfo(context.packageName, 0)
                 ?.versionName
         } catch (t: Throwable) {
-            Log.runtime(TAG, "⚠️ 读取支付宝版本号失败: ${t.message}")
+            Log.debug(TAG, "⚠️ 读取支付宝版本号失败: ${t.message}")
             null
         }?.takeIf { name ->
             name.isNotBlank() && name.split(".").all { it.toIntOrNull() != null }
         }
         if (version != null) {
             cachedWalletVersion = version
-            Log.runtime(TAG, "✓ 支付宝版本号: $version")
+            Log.debug(TAG, "✓ 支付宝版本号: $version")
         }
         return version
     }
@@ -917,7 +917,7 @@ object ThemeManager {
                 }
             }
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 定位单例异常: ${e.message}")
+            Log.debug(TAG, "✗ 定位单例异常: ${e.message}")
         }
         return null
     }
@@ -936,7 +936,7 @@ object ThemeManager {
             val parseMethod = fastjsonClass.getMethod("parseObject", String::class.java, Class::class.java)
             val modelClass = SC_CACHE_MODEL_CLASSES.firstNotNullOfOrNull { classLoader.loadClass(it) }
                 ?: run {
-                    Log.runtime(TAG, "✗ 无法加载 SCCacheInfoModel")
+                    Log.debug(TAG, "✗ 无法加载 SCCacheInfoModel")
                     return false
                 }
 
@@ -945,7 +945,7 @@ object ThemeManager {
                 try {
                     scene as String to parseMethod.invoke(null, JsonUtil.formatJson(value), modelClass)
                 } catch (e: Exception) {
-                    Log.runtime(TAG, "⚠️ 解析场景 $scene 失败: ${e.message}")
+                    Log.debug(TAG, "⚠️ 解析场景 $scene 失败: ${e.message}")
                     null
                 }
             }
@@ -953,7 +953,7 @@ object ThemeManager {
 
             val cacheMap = findCacheMap(managerClass, instance)
             if (cacheMap == null) {
-                Log.runtime(TAG, "✗ 未找到缓存 Map 字段")
+                Log.debug(TAG, "✗ 未找到缓存 Map 字段")
                 return false
             }
             sceneModels.forEach { (scene, model) -> cacheMap[scene] = model }
@@ -967,7 +967,7 @@ object ThemeManager {
                 }
             true
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 手动填充异常: ${e.message}")
+            Log.debug(TAG, "✗ 手动填充异常: ${e.message}")
             Log.printStackTrace(TAG, e)
             false
         }
@@ -982,7 +982,7 @@ object ThemeManager {
         try {
             val classLoader = AppContext.getClassLoader()
             if (classLoader == null) {
-                Log.runtime(TAG, "✗ 无法获取 ClassLoader")
+                Log.debug(TAG, "✗ 无法获取 ClassLoader")
                 return
             }
 
@@ -990,7 +990,7 @@ object ThemeManager {
             val notifySkinChangedMethod = antSkinRenderManagerClass.getDeclaredMethod("notifySkinChanged")
             notifySkinChangedMethod.invoke(null)
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 通知 UI 刷新失败: ${e.message}")
+            Log.debug(TAG, "✗ 通知 UI 刷新失败: ${e.message}")
             Log.printStackTrace(TAG, e)
         }
     }

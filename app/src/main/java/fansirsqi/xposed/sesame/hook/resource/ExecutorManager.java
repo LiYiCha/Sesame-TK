@@ -23,34 +23,34 @@ public class ExecutorManager {
      */
     public static boolean shutdownExecutor(ExecutorService executor, String name, int timeoutSeconds) {
         if (executor == null) {
-            Log.runtime(TAG, name + " 为 null，无需关闭");
+            Log.debug(TAG, name + " 为 null，无需关闭");
             return true;
         }
 
         if (executor.isShutdown()) {
-            Log.runtime(TAG, name + " 已经关闭");
+            Log.debug(TAG, name + " 已经关闭");
             return true;
         }
 
         try {
-            Log.runtime(TAG, "开始关闭 " + name);
+            Log.debug(TAG, "开始关闭 " + name);
 
             // 1. 停止接受新任务
             executor.shutdown();
 
             // 2. 等待现有任务完成
             if (executor.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)) {
-                Log.runtime(TAG, name + " 已优雅关闭");
+                Log.debug(TAG, name + " 已优雅关闭");
                 return true;
             }
 
             // 3. 超时后强制关闭
-            Log.runtime(TAG, name + " 等待超时，强制关闭");
+            Log.debug(TAG, name + " 等待超时，强制关闭");
             executor.shutdownNow();
 
             // 4. 再次等待
             if (executor.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)) {
-                Log.runtime(TAG, name + " 已强制关闭");
+                Log.debug(TAG, name + " 已强制关闭");
                 return true;
             }
 
@@ -80,34 +80,34 @@ public class ExecutorManager {
      */
     public static boolean shutdownScheduler(ScheduledExecutorService scheduler, String name, int timeoutSeconds) {
         if (scheduler == null) {
-            Log.runtime(TAG, name + " 为 null，无需关闭");
+            Log.debug(TAG, name + " 为 null，无需关闭");
             return true;
         }
 
         if (scheduler.isShutdown()) {
-            Log.runtime(TAG, name + " 已经关闭");
+            Log.debug(TAG, name + " 已经关闭");
             return true;
         }
 
         try {
-            Log.runtime(TAG, "开始关闭 " + name);
+            Log.debug(TAG, "开始关闭 " + name);
 
             // 1. 停止接受新任务
             scheduler.shutdown();
 
             // 2. 等待现有任务完成
             if (scheduler.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)) {
-                Log.runtime(TAG, name + " 已优雅关闭");
+                Log.debug(TAG, name + " 已优雅关闭");
                 return true;
             }
 
             // 3. 超时后强制关闭
-            Log.runtime(TAG, name + " 等待超时，强制关闭");
+            Log.debug(TAG, name + " 等待超时，强制关闭");
             scheduler.shutdownNow();
 
             // 4. 再次等待
             if (scheduler.awaitTermination(timeoutSeconds, TimeUnit.SECONDS)) {
-                Log.runtime(TAG, name + " 已强制关闭");
+                Log.debug(TAG, name + " 已强制关闭");
                 return true;
             }
 

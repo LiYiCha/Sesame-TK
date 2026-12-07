@@ -71,8 +71,8 @@ object SkinHook {
             return
         }
 
-        //Log.runtime(TAG, "📝 更新皮肤模块Hook状态:")
-        //Log.runtime(TAG, "  皮肤模块: ${if (enabled) "✅ 开启" else "⛔ 关闭"}")
+        //Log.debug(TAG, "📝 更新皮肤模块Hook状态:")
+        //Log.debug(TAG, "  皮肤模块: ${if (enabled) "✅ 开启" else "⛔ 关闭"}")
 
         // 先卸载所有现有Hook
         unhook()
@@ -95,11 +95,11 @@ object SkinHook {
 
                 hooked = true
             } catch (t: Throwable) {
-                Log.runtime(TAG, "✗ 皮肤模块Hook注册失败")
+                Log.debug(TAG, "✗ 皮肤模块Hook注册失败")
                 Log.printStackTrace(TAG, t)
             }
         } else {
-            //Log.runtime(TAG, "  ⚠️ 皮肤模块已关闭")
+            //Log.debug(TAG, "  ⚠️ 皮肤模块已关闭")
         }
     }
 
@@ -164,7 +164,7 @@ object SkinHook {
                                 // 防抖：只在距离上次日志超过5秒时才打印
                                 val currentTime = System.currentTimeMillis()
                                 if (currentTime - lastLogTime > 5000) {
-                                    Log.runtime(TAG, "✓ 会员等级已修改: $currentGrade")
+                                    Log.debug(TAG, "✓ 会员等级已修改: $currentGrade")
                                     lastLogTime = currentTime
                                 }
                             } catch (e: Exception) {
@@ -175,7 +175,7 @@ object SkinHook {
                 }
             )
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 会员等级转换Hook注册失败")
+            Log.debug(TAG, "✗ 会员等级转换Hook注册失败")
             Log.printStackTrace(TAG, e)
         }
     }
@@ -214,7 +214,7 @@ object SkinHook {
                                 // 防抖：只在距离上次日志超过5秒时才打印
                                 val currentTime = System.currentTimeMillis()
                                 if (currentTime - lastLogTime > 5000) {
-                                    Log.runtime(TAG, "✓ 登录数据会员等级已修改: $currentGrade")
+                                    Log.debug(TAG, "✓ 登录数据会员等级已修改: $currentGrade")
                                     lastLogTime = currentTime
                                 }
                             }
@@ -223,7 +223,7 @@ object SkinHook {
                 }
             )
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 登录结果Hook注册失败")
+            Log.debug(TAG, "✗ 登录结果Hook注册失败")
             Log.printStackTrace(TAG, e)
         }
     }
@@ -282,7 +282,7 @@ object SkinHook {
                                     // 防抖：只在距离上次日志超过3秒时才打印
                                     val currentTime = System.currentTimeMillis()
                                     if (currentTime - lastLoadTime > 3000) {
-                                        Log.runtime(TAG, "✓ 自定义皮肤已应用: $selectedSkin")
+                                        Log.debug(TAG, "✓ 自定义皮肤已应用: $selectedSkin")
                                         lastLoadTime = currentTime
                                     }
                                 } catch (e: Exception) {
@@ -294,9 +294,9 @@ object SkinHook {
                 }
             )
 
-            //Log.runtime(TAG, "✓ 皮肤资源加载Hook注册成功")
+            //Log.debug(TAG, "✓ 皮肤资源加载Hook注册成功")
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 皮肤资源加载Hook注册失败")
+            Log.debug(TAG, "✗ 皮肤资源加载Hook注册失败")
             Log.printStackTrace(TAG, e)
         }
     }
@@ -328,7 +328,7 @@ object SkinHook {
                 val alipaySkinsRoot = File("/data/data/com.eg.android.AlipayGphone/files/onsitepay_skin_dir")
 
                 if (!alipaySkinsRoot.exists()) {
-                    Log.runtime(TAG, "✗ 皮肤导出失败: 目录不存在")
+                    Log.debug(TAG, "✗ 皮肤导出失败: 目录不存在")
                 } else {
                     val exportTargetDir = File(externalSkinDir, "exported_skins")
                     if (exportTargetDir.exists()) {
@@ -350,7 +350,7 @@ object SkinHook {
                     }
 
                     if (exportCount > 0) {
-                        Log.runtime(TAG, "✓ 皮肤已导出: $exportCount 个目录")
+                        Log.debug(TAG, "✓ 皮肤已导出: $exportCount 个目录")
                     }
                 }
 
@@ -361,7 +361,7 @@ object SkinHook {
             if (deleteDir.exists()) {
                 if (skinDirInAlipay.exists()) {
                     skinDirInAlipay.deleteRecursively()
-                    Log.runtime(TAG, "✓ 皮肤缓存已删除")
+                    Log.debug(TAG, "✓ 皮肤缓存已删除")
                 }
                 deleteDir.deleteRecursively()
             }
@@ -380,17 +380,17 @@ object SkinHook {
                     copyDirectoryContents(externalSkinDir, skinDirInAlipay)
 
                     if (skinDirInAlipay.exists()) {
-                        Log.runtime(TAG, "✓ 皮肤缓存已更新")
+                        Log.debug(TAG, "✓ 皮肤缓存已更新")
                     } else {
-                        Log.runtime(TAG, "✗ 皮肤更新失败")
+                        Log.debug(TAG, "✗ 皮肤更新失败")
                     }
                 } else {
-                    Log.runtime(TAG, "✗ 皮肤更新失败: 源目录不存在")
+                    Log.debug(TAG, "✗ 皮肤更新失败: 源目录不存在")
                 }
                 updateDir.deleteRecursively()
             }
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ 皮肤操作异常: ${e.message}")
+            Log.debug(TAG, "✗ 皮肤操作异常: ${e.message}")
             Log.printStackTrace(TAG, e)
         } finally {
             // 操作完成后重置标志，允许下次操作
@@ -565,11 +565,11 @@ object SkinHook {
 
                                         if (needUpdate) {
                                             it.execSQL("UPDATE 'main'.'userinfo' SET 'memberGrade' = '$currentGrade'")
-                                            Log.runtime(TAG, "✓ 数据库会员等级已更新: $currentGrade")
+                                            Log.debug(TAG, "✓ 数据库会员等级已更新: $currentGrade")
                                         }
                                     }
                                 } catch (e: Exception) {
-                                    Log.runtime(TAG, "✗ 数据库更新失败: ${e.message}")
+                                    Log.debug(TAG, "✗ 数据库更新失败: ${e.message}")
                                     isDbUpdated.set(false)
                                 }
                             } else {
@@ -583,9 +583,9 @@ object SkinHook {
                 }
             )
 
-            //Log.runtime(TAG, "✓ Activity.onCreate Hook注册成功")
+            //Log.debug(TAG, "✓ Activity.onCreate Hook注册成功")
         } catch (e: Exception) {
-            Log.runtime(TAG, "✗ Activity.onCreate Hook注册失败")
+            Log.debug(TAG, "✗ Activity.onCreate Hook注册失败")
             Log.printStackTrace(TAG, e)
         }
     }

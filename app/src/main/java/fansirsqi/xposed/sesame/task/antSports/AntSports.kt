@@ -269,7 +269,7 @@ class AntSports : ModelTask() {
      * @brief 任务主入口
      */
     override fun runJava() {
-        Log.runtime(TAG, "执行开始-" + name)
+        Log.debug(TAG, "执行开始-" + name)
 
         try {
             val loader = fansirsqi.xposed.sesame.hook.context.AppContext.getClassLoader()
@@ -351,7 +351,7 @@ class AntSports : ModelTask() {
             Log.runtime(TAG, "runJava error:")
             Log.printStackTrace(TAG, t)
         } finally {
-            Log.runtime(TAG, "执行结束-" + name)
+            Log.debug(TAG, "执行结束-" + name)
         }
     }
 

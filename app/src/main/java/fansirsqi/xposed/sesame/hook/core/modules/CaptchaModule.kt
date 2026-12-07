@@ -18,7 +18,7 @@ class CaptchaModule : HookModule {
         try {
             CaptchaHook.setupHook(classLoader)
         } catch (t: Throwable) {
-            Log.runtime(TAG, "验证码Hook初始化失败")
+            Log.debug(TAG, "验证码Hook初始化失败")
             Log.printStackTrace(TAG, t)
         }
     }

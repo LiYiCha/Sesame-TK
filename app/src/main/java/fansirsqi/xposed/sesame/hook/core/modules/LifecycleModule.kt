@@ -46,7 +46,7 @@ class LifecycleModule : HookModule {
                     }
                 })
         } catch (t: Throwable) {
-            Log.runtime(TAG, "hook login err")
+            Log.debug(TAG, "hook login err")
         }
 
         // hook Service.onCreate
@@ -60,7 +60,7 @@ class LifecycleModule : HookModule {
                     }
                 })
         } catch (t: Throwable) {
-            Log.runtime(TAG, "hook service onCreate err")
+            Log.debug(TAG, "hook service onCreate err")
         }
 
         // hook Service.onDestroy
@@ -74,7 +74,7 @@ class LifecycleModule : HookModule {
                     }
                 })
         } catch (t: Throwable) {
-            Log.runtime(TAG, "hook service onDestroy err")
+            Log.debug(TAG, "hook service onDestroy err")
         }
     }
 
@@ -85,7 +85,7 @@ class LifecycleModule : HookModule {
             }
             val targetUid = ApplicationHook.getUserId()
             if (targetUid == null) {
-                Log.runtime("用户未登录")
+                Log.debug("用户未登录")
                 Toast.show("用户未登录")
                 return
             }
@@ -98,7 +98,7 @@ class LifecycleModule : HookModule {
             if (targetUid != currentUid) {
                 if (currentUid != null) {
                     LifecycleManager.initHandler(true)
-                    Log.runtime("用户已切换")
+                    Log.debug("用户已切换")
                     Toast.show("用户已切换")
                     return
                 }
@@ -115,7 +115,7 @@ class LifecycleModule : HookModule {
     }
 
     private fun handleServiceCreate(appService: Service) {
-        Log.runtime(TAG, "Service onCreate")
+        Log.debug(TAG, "Service onCreate")
         AppContext.setContext(appService.applicationContext)
         AppContext.setService(appService)
         AppContext.setMainHandler(Handler(Looper.getMainLooper()))
@@ -153,7 +153,7 @@ class LifecycleModule : HookModule {
     }
 
     private fun handleServiceDestroy(service: Service) {
-        Log.runtime("目标应用前台服务被销毁")
+        Log.debug("目标应用前台服务被销毁")
         Toast.show("目标应用前台服务被销毁")
         SesameReceiver.unregister(service)
         LifecycleManager.destroyHandler(true)

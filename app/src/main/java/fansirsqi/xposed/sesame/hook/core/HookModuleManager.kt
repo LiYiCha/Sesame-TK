@@ -19,7 +19,7 @@ object HookModuleManager {
             try {
                 it.onHandleLoadPackage(lpparam)
             } catch (t: Throwable) {
-                Log.runtime("Module handleLoadPackage error: ${it.javaClass.simpleName}")
+                Log.debug("Module handleLoadPackage error: ${it.javaClass.simpleName}")
                 Log.printStackTrace(t)
             }
         }
@@ -30,7 +30,7 @@ object HookModuleManager {
             try {
                 it.onPreAppAttach(context, classLoader)
             } catch (t: Throwable) {
-                Log.runtime("Module onPreAppAttach error: ${it.javaClass.simpleName}")
+                Log.debug("Module onPreAppAttach error: ${it.javaClass.simpleName}")
                 Log.printStackTrace(t)
             }
         }
@@ -41,7 +41,7 @@ object HookModuleManager {
             try {
                 it.onPostAppAttach(context, classLoader)
             } catch (t: Throwable) {
-                Log.runtime("Module onPostAppAttach error: ${it.javaClass.simpleName}")
+                Log.debug("Module onPostAppAttach error: ${it.javaClass.simpleName}")
                 Log.printStackTrace(t)
             }
         }

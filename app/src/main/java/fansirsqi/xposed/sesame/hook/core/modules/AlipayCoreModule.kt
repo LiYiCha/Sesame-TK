@@ -27,6 +27,6 @@ class AlipayCoreModule : HookModule {
     }
 
     override fun onPostAppAttach(context: Context, classLoader: ClassLoader) {
-        Log.runtime(TAG, "AlipayCoreModule: Application attached.")
+        Log.debug(TAG, "AlipayCoreModule: Application attached.")
     }
 }

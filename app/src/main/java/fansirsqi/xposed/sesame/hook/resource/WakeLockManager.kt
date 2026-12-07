@@ -34,7 +34,7 @@ object WakeLockManager {
             }.onFailure { error ->
                 Log.printStackTrace(TAG, "释放唤醒锁失败[source=$source]", error)
             }
-            Log.runtime(TAG, "🔑 唤醒锁已释放[source=$source held=${heldMs}ms]")
+            Log.debug(TAG, "🔑 唤醒锁已释放[source=$source held=${heldMs}ms]")
         }
     }
 
@@ -55,7 +55,7 @@ object WakeLockManager {
         }.getOrNull()
 
         if (wakeLock != null) {
-            Log.runtime(TAG, "🔒 唤醒锁已获取[source=$source timeout=${timeoutMs}ms]")
+            Log.debug(TAG, "🔒 唤醒锁已获取[source=$source timeout=${timeoutMs}ms]")
         }
         return WakeLockLease(wakeLock, source, acquiredAt)
     }

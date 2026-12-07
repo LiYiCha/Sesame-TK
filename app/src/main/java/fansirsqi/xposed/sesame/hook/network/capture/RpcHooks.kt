@@ -91,10 +91,10 @@ internal object RpcHooks {
             })
             if (!RpcTrafficCapture.trackOrRollback(installedUnhooks, rpcUnhook)) return@runCatching false
             rpcBridgeHookInstalled.set(true)
-            Log.runtime(TAG, "已安装 RpcBridgeExtension#rpc 抓包")
+            Log.debug(TAG, "已安装 RpcBridgeExtension#rpc 抓包")
             true
         }.onFailure {
-            Log.runtime(TAG, "安装 RpcBridgeExtension#rpc 抓包失败: ${it.message}")
+            Log.debug(TAG, "安装 RpcBridgeExtension#rpc 抓包失败: ${it.message}")
         }.getOrDefault(false)
     }
 
@@ -161,10 +161,10 @@ internal object RpcHooks {
             })
             if (!RpcTrafficCapture.trackOrRollback(installedUnhooks, mtopUnhook)) return@runCatching false
             mtopHookInstalled.set(true)
-            Log.runtime(TAG, "已安装 MtopBridgeExtention#sendMtop 抓包")
+            Log.debug(TAG, "已安装 MtopBridgeExtention#sendMtop 抓包")
             true
         }.onFailure {
-            Log.runtime(TAG, "安装 MtopBridgeExtention#sendMtop 抓包失败: ${it.message}")
+            Log.debug(TAG, "安装 MtopBridgeExtention#sendMtop 抓包失败: ${it.message}")
         }.getOrDefault(false)
     }
 
@@ -173,7 +173,7 @@ internal object RpcHooks {
             Class.forName(DEFAULT_BRIDGE_CALLBACK_CLASS, false, classLoader)
         )
     }.onFailure {
-        runCatching { Log.runtime(TAG, "安装 BridgeCallback 抓包失败: ${it.stackTraceToString()}") }
+        runCatching { Log.debug(TAG, "安装 BridgeCallback 抓包失败: ${it.stackTraceToString()}") }
     }.getOrDefault(false)
 
     fun installAriverResponseClass(callbackClass: Class<*>): Boolean = runCatching {
@@ -260,18 +260,18 @@ internal object RpcHooks {
                 })
                 if (RpcTrafficCapture.trackOrRollback(installedUnhooks, responseUnhook)) {
                     markMethodHooked(method)
-                    Log.runtime(TAG, "已安装 BridgeCallback 响应抓包: $method; loader=${callbackClass.classLoader}")
+                    Log.debug(TAG, "已安装 BridgeCallback 响应抓包: $method; loader=${callbackClass.classLoader}")
                 } else {
                     unmarkMethodHooking(method)
                 }
             }.onFailure {
                 unmarkMethodHooking(method)
-                runCatching { Log.runtime(TAG, "安装 BridgeCallback 响应抓包失败: $method ${it.stackTraceToString()}") }
+                runCatching { Log.debug(TAG, "安装 BridgeCallback 响应抓包失败: $method ${it.stackTraceToString()}") }
             }
         }
         methods.isNotEmpty() && methods.values.all { isMethodHooked(it) }
     }.onFailure {
-        runCatching { Log.runtime(TAG, "读取 BridgeCallback 接口失败: ${callbackClass.name} ${it.stackTraceToString()}") }
+        runCatching { Log.debug(TAG, "读取 BridgeCallback 接口失败: ${callbackClass.name} ${it.stackTraceToString()}") }
     }.getOrDefault(false)
 
     fun installH5Hook(classLoader: ClassLoader): Boolean {
@@ -323,10 +323,10 @@ internal object RpcHooks {
             })
             if (!RpcTrafficCapture.trackOrRollback(installedUnhooks, h5Unhook)) return@runCatching false
             h5HookInstalled.set(true)
-            Log.runtime(TAG, "已安装 H5RpcUtil#rpcCall 抓包")
+            Log.debug(TAG, "已安装 H5RpcUtil#rpcCall 抓包")
             true
         }.onFailure {
-            Log.runtime(TAG, "安装 H5RpcUtil#rpcCall 抓包失败: ${it.message}")
+            Log.debug(TAG, "安装 H5RpcUtil#rpcCall 抓包失败: ${it.message}")
         }.getOrDefault(false)
     }
 

@@ -1242,31 +1242,15 @@ public class AntFarmRpcCall {
      * @throws JSONException JSON异常
      */
     public static String xlightPlugin(String referToken, String spaceCode) throws JSONException {
-        JSONObject positionRequest = new JSONObject();
-        JSONObject referInfo = new JSONObject();
-        referInfo.put("referToken", referToken);
-        positionRequest.put("referInfo", referInfo);
-        positionRequest.put("spaceCode", spaceCode);
-
-        JSONObject sdkPageInfo = new JSONObject();
-        sdkPageInfo.put("adComponentType", "GUESS_PRICE");
-        sdkPageInfo.put("adComponentVersion", "4.28.66");
-        sdkPageInfo.put("networkType", "WIFI");
-        sdkPageInfo.put("pageFrom", "ch_url-https://render.alipay.com/p/yuyan/180020380000000182/prizeMachine.html");
-        sdkPageInfo.put("pageNo", 1);
-        sdkPageInfo.put("pageUrl", "https://render.alipay.com/p/yuyan/180020010001256918/antfarm-landing.html?caprMode=sync");
-        sdkPageInfo.put("session", "u_0c09f_b010f");
-        sdkPageInfo.put("unionAppId", "2060090000304921");
-        sdkPageInfo.put("xlightRuntimeSDKversion", "4.28.66");
-        sdkPageInfo.put("xlightSDKType", "h5");
-        sdkPageInfo.put("xlightSDKVersion", "4.28.66");
-
-        JSONObject args = new JSONObject();
-        args.put("positionRequest", positionRequest);
-        args.put("sdkPageInfo", sdkPageInfo);
-
-        String params = "[" + args + "]";
-        return RequestManager.requestString("com.alipay.adexchange.ad.facade.xlightPlugin", params);
+        return fansirsqi.xposed.sesame.task.antOrchard.XLightRpcCall.INSTANCE.xlightPlugin(
+                "https://render.alipay.com/p/yuyan/180020010001256918/antfarm-landing.html?caprMode=sync",
+                "ch_url-https://render.alipay.com/p/yuyan/180020380000000182/prizeMachine.html",
+                "u_0c09f_b010f",
+                spaceCode,
+                "GUESS_PRICE",
+                referToken,
+                null
+        );
     }
 
     /**
@@ -1281,19 +1265,8 @@ public class AntFarmRpcCall {
      */
     public static String finishAdTask(String playBizId, JSONObject playEventInfo,
                                       String iepTaskType, String iepTaskSceneCode) throws JSONException {
-        JSONObject extendInfo = new JSONObject();
-        extendInfo.put("iepTaskSceneCode", iepTaskSceneCode);
-        extendInfo.put("iepTaskType", iepTaskType);
-        extendInfo.put("playEndingStatus", "success");
-
-        JSONObject args = new JSONObject();
-        args.put("extendInfo", extendInfo);
-        args.put("playBizId", playBizId);
-        args.put("playEventInfo", playEventInfo);
-        args.put("source", "adx");
-
-        String params = "[" + args + "]";
-        return RequestManager.requestString("com.alipay.adtask.biz.mobilegw.service.interaction.finish", params);
+        return fansirsqi.xposed.sesame.task.antOrchard.XLightRpcCall.INSTANCE.finishTask(
+                playBizId, playEventInfo, iepTaskSceneCode, iepTaskType, "success");
     }
 
     /**

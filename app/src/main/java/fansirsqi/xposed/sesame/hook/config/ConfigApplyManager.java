@@ -143,19 +143,19 @@ public final class ConfigApplyManager {
     private static boolean applyConfigInternal(String userId, long version, String changedJson) {
         synchronized (LOCK) {
             if (version > 0 && version <= lastAppliedVersion) {
-                Log.runtime(TAG, "忽略重复的配置更新 version=" + version);
+                Log.debug(TAG, "忽略重复的配置更新 version=" + version);
                 return false;
             }
             if (!LifecycleManager.isInit()) {
                 // 不触发全量初始化：初始化会顺带启动全部任务，违背“保存后不自动运行”的约定。
                 // 配置已落盘，下一次正常初始化时会自然读取生效。
-                Log.runtime(TAG, "模块尚未初始化，配置将在下次初始化时生效");
+                Log.debug(TAG, "模块尚未初始化，配置将在下次初始化时生效");
                 return false;
             }
             String currentUid = UserMap.getCurrentUid();
             if (userId != null && !userId.equals(currentUid)) {
                 // 配置属于其他账号：保留磁盘配置，等该账号登录时再加载，避免误重载当前账号的全部任务
-                Log.runtime(TAG, "配置用户与当前用户不一致，配置将在对应账号登录时生效");
+                Log.debug(TAG, "配置用户与当前用户不一致，配置将在对应账号登录时生效");
                 return false;
             }
             Map<String, List<String>> changed = parseChanged(changedJson);
@@ -181,7 +181,7 @@ public final class ConfigApplyManager {
             if (baseModel == null || !baseModel.isEnable()) {
                 // 总开关关闭：与原来的保存逻辑保持一致，停掉执行器与全部任务并卸载配置，
                 // 由下一次初始化重新按配置决定是否恢复，避免定时调度把任务重新拉起
-                Log.runtime(TAG, "芝麻粒总开关已关闭，停止全部任务");
+                Log.debug(TAG, "芝麻粒总开关已关闭，停止全部任务");
                 Toast.show("芝麻粒已禁用，已停止全部任务");
                 try {
                     LifecycleManager.destroyHandler(true);
@@ -234,7 +234,7 @@ public final class ConfigApplyManager {
                 }
             }
 
-            Log.runtime(TAG, "配置更新完成: 新开启=" + newlyEnabled + ", 关闭=" + disabled);
+            Log.debug(TAG, "配置更新完成: 新开启=" + newlyEnabled + ", 关闭=" + disabled);
             return true;
         }
     }
@@ -246,29 +246,29 @@ public final class ConfigApplyManager {
      */
     private static List<String> runModels(String userId, List<String> modelCodes, boolean manual) {
         if (modelCodes == null || modelCodes.isEmpty()) {
-            Log.runtime(TAG, "未指定要运行的模块");
+            Log.debug(TAG, "未指定要运行的模块");
             Toast.show("未指定要运行的模块");
             return Collections.emptyList();
         }
         if (TaskScheduler.isStopped()) {
-            Log.runtime(TAG, "任务已被用户停止，跳过运行模块");
+            Log.debug(TAG, "任务已被用户停止，跳过运行模块");
             Toast.show("任务已停止，未运行模块");
             return Collections.emptyList();
         }
         if (!LifecycleManager.isInit()) {
             // 未初始化时不能只运行选中模块；回退全量初始化会误跑全部任务，这里直接跳过
-            Log.runtime(TAG, "模块尚未初始化，暂不运行选中模块");
+            Log.debug(TAG, "模块尚未初始化，暂不运行选中模块");
             Toast.show("模块尚未初始化，暂未运行");
             return Collections.emptyList();
         }
         String currentUid = UserMap.getCurrentUid();
         if (userId != null && !userId.equals(currentUid)) {
-            Log.runtime(TAG, "运行模块的用户与当前用户不一致，忽略");
+            Log.debug(TAG, "运行模块的用户与当前用户不一致，忽略");
             return Collections.emptyList();
         }
         Model baseModel = Model.getModel(BaseModel.class);
         if (baseModel == null || !baseModel.isEnable()) {
-            Log.runtime(TAG, "芝麻粒已禁用，跳过运行模块");
+            Log.debug(TAG, "芝麻粒已禁用，跳过运行模块");
             Toast.show("芝麻粒已禁用，未运行模块");
             return Collections.emptyList();
         }
@@ -315,7 +315,7 @@ public final class ConfigApplyManager {
             submitted++;
             submittedCodes.add(modelCode);
         }
-        Log.runtime(TAG, "运行模块完成，已提交 " + submitted + " 个，跳过运行中 " + skippedRunning
+        Log.debug(TAG, "运行模块完成，已提交 " + submitted + " 个，跳过运行中 " + skippedRunning
                 + " 个，未启用 " + skippedDisabled + " 个");
         if (submitted > 0) {
             Toast.show(skippedRunning > 0

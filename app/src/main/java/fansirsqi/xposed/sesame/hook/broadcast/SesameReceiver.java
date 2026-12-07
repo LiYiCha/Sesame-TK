@@ -64,7 +64,7 @@ public class SesameReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
-        Log.runtime("sesame 查看广播:" + action + " intent:" + intent);
+        Log.debug("sesame 查看广播:" + action + " intent:" + intent);
         if (action != null) {
             switch (action) {
                 case "com.eg.android.AlipayGphone.sesame.restart":
@@ -102,7 +102,7 @@ public class SesameReceiver extends BroadcastReceiver {
                         } catch (Throwable ignored) {}
                         context.sendBroadcast(reply);
                     } catch (Throwable th) {
-                        Log.runtime(TAG, "sesame sendBroadcast status err:");
+                        Log.debug(TAG, "sesame sendBroadcast status err:");
                         Log.printStackTrace(TAG, th);
                     }
                     break;
@@ -114,7 +114,7 @@ public class SesameReceiver extends BroadcastReceiver {
                         DebugRpc rpcInstance = new DebugRpc(context);
                         rpcInstance.start(method, data, type);
                     } catch (Throwable th) {
-                        Log.runtime(TAG, "sesame 测试RPC请求失败:");
+                        Log.debug(TAG, "sesame 测试RPC请求失败:");
                         Log.printStackTrace(TAG, th);
                     }
                     break;
@@ -143,7 +143,7 @@ public class SesameReceiver extends BroadcastReceiver {
                         } else {
                             AlarmScheduler.handleExactAlarmTrigger(taskId);
                             if (taskId.startsWith("WAKEUP_")) {
-                                Log.runtime(TAG, "⏰ 检测到内置兑换任务精确唤醒，以防内存丢失启动全局任务...");
+                                Log.debug(TAG, "⏰ 检测到内置兑换任务精确唤醒，以防内存丢失启动全局任务...");
                                 if (callback != null) {
                                     callback.onInitHandler(false, "wakeup_alarm");
                                 }
@@ -152,7 +152,7 @@ public class SesameReceiver extends BroadcastReceiver {
                     }
                     break;
                 default:
-                    Log.runtime(TAG, "未知广播: " + action);
+                    Log.debug(TAG, "未知广播: " + action);
                     break;
             }
         }
@@ -180,11 +180,11 @@ public class SesameReceiver extends BroadcastReceiver {
                 // 在Android 13以下版本，注册广播接收器
                 context.registerReceiver(receiver, intentFilter);
             }
-            Log.runtime("注册广播成功");
-            Log.runtime(TAG, "hook registerBroadcastReceiver successfully");
+            Log.debug("注册广播成功");
+            Log.debug(TAG, "hook registerBroadcastReceiver successfully");
         } catch (Throwable th) {
             Log.error("注册广播失败");
-            Log.runtime(TAG, "hook registerBroadcastReceiver err:");
+            Log.debug(TAG, "hook registerBroadcastReceiver err:");
             Log.printStackTrace(TAG, th);
         }
     }
@@ -200,9 +200,9 @@ public class SesameReceiver extends BroadcastReceiver {
         if (receiver != null && context != null) {
             try {
                 context.unregisterReceiver(receiver);
-                Log.runtime(TAG, "unregisterBroadcastReceiver successfully");
+                Log.debug(TAG, "unregisterBroadcastReceiver successfully");
             } catch (Throwable th) {
-                Log.runtime(TAG, "unregisterBroadcastReceiver err:");
+                Log.debug(TAG, "unregisterBroadcastReceiver err:");
                 Log.printStackTrace(TAG, th);
             }
         }

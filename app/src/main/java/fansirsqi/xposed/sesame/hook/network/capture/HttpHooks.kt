@@ -78,7 +78,7 @@ internal object HttpHooks {
             runCatching {
                 if (installMiniHttpClass(Class.forName(name, false, classLoader))) installed = true
             }.onFailure {
-                runCatching { Log.runtime(TAG, "HTTP 入口暂未安装: $name ${it.message}") }
+                runCatching { Log.debug(TAG, "HTTP 入口暂未安装: $name ${it.message}") }
             }
         }
         if (!installed) {
@@ -110,7 +110,7 @@ internal object HttpHooks {
                                 val result = param.result as? Class<*> ?: return
                                 if (result.name in targetNames) {
                                     runCatching { installMiniHttpClass(result) }
-                                        .onFailure { Log.runtime(TAG, "延迟安装 HTTP 抓包失败: ${it.message}") }
+                                        .onFailure { Log.debug(TAG, "延迟安装 HTTP 抓包失败: ${it.message}") }
                                 }
                             }
                         })
@@ -126,7 +126,7 @@ internal object HttpHooks {
                 }
             }
         }
-        if (installed) Log.runtime(TAG, "已安装 HTTP 类加载监听")
+        if (installed) Log.debug(TAG, "已安装 HTTP 类加载监听")
         return installed
     }
 
@@ -175,7 +175,7 @@ internal object HttpHooks {
         if (miniClassInstallations.putIfAbsent(targetClass, true) == true) return true
         // 全局开关仅日志参考一次，是否加密逐请求以命中为准
         runCatching {
-            Log.runtime(TAG, "内容加密总开关: ${targetClass.getMethod("isRpcContentEncryptOn").invoke(null)}")
+            Log.debug(TAG, "内容加密总开关: ${targetClass.getMethod("isRpcContentEncryptOn").invoke(null)}")
         }
         var anyInstalled = false
         runCatching {
@@ -197,11 +197,11 @@ internal object HttpHooks {
                                 enc = true
                             )
                         )
-                    }.onFailure { Log.runtime(TAG, "记录加密请求失败: ${it.message}") }
+                    }.onFailure { Log.debug(TAG, "记录加密请求失败: ${it.message}") }
                 }
             }).forEach { if (RpcTrafficCapture.trackOrRollback(contentCryptUnhooks, it)) tracked = true }
             if (tracked) anyInstalled = true
-        }.onFailure { Log.runtime(TAG, "hook getEncryptedEntity 失败: ${it.message}") }
+        }.onFailure { Log.debug(TAG, "hook getEncryptedEntity 失败: ${it.message}") }
         runCatching {
             var tracked = false
             XposedBridge.hookAllMethods(targetClass, "getDecryptedContent", object : XC_MethodHook() {
@@ -219,11 +219,11 @@ internal object HttpHooks {
                                 enc = true
                             )
                         )
-                    }.onFailure { Log.runtime(TAG, "记录解密响应失败: ${it.message}") }
+                    }.onFailure { Log.debug(TAG, "记录解密响应失败: ${it.message}") }
                 }
             }).forEach { if (RpcTrafficCapture.trackOrRollback(contentCryptUnhooks, it)) tracked = true }
             if (tracked) anyInstalled = true
-        }.onFailure { Log.runtime(TAG, "hook getDecryptedContent 失败: ${it.message}") }
+        }.onFailure { Log.debug(TAG, "hook getDecryptedContent 失败: ${it.message}") }
         if (!anyInstalled) miniClassFailures.add(targetClass)
         return anyInstalled
     }
@@ -235,7 +235,7 @@ internal object HttpHooks {
             runCatching {
                 installMiniHttpClass(Class.forName(CONTENT_CRYPT_CLASS, false, loader))
             }.onFailure {
-                runCatching { Log.runtime(TAG, "加解密补装暂未成功（类未加载，等待监听触发）: ${it.message}") }
+                runCatching { Log.debug(TAG, "加解密补装暂未成功（类未加载，等待监听触发）: ${it.message}") }
             }
         } else {
             contentCryptUnhooks.forEach { runCatching { it.unhook() } }
@@ -320,11 +320,11 @@ internal object HttpHooks {
                 return@runCatching false
             }
             methodHooks[method] = true
-            Log.runtime(TAG, "已安装小程序 HTTP ${if (isRequest) "请求" else "响应"}抓包: $method; loader=${targetClass.classLoader}")
+            Log.debug(TAG, "已安装小程序 HTTP ${if (isRequest) "请求" else "响应"}抓包: $method; loader=${targetClass.classLoader}")
             true
         }.onFailure {
             methodHooks.remove(method, false)
-            runCatching { Log.runtime(TAG, "安装小程序 HTTP 抓包失败: $method ${it.stackTraceToString()}") }
+            runCatching { Log.debug(TAG, "安装小程序 HTTP 抓包失败: $method ${it.stackTraceToString()}") }
         }.getOrDefault(false)
     }
 
@@ -422,19 +422,19 @@ internal object HttpHooks {
                     })
                     if (RpcTrafficCapture.trackOrRollback(installedUnhooks, unhook)) {
                         methodHooks[method] = true
-                        Log.runtime(TAG, "已安装 XRiver HTTP 抓包: $method; loader=$loader")
+                        Log.debug(TAG, "已安装 XRiver HTTP 抓包: $method; loader=$loader")
                     } else {
                         methodHooks.remove(method, false)
                     }
                 }.onFailure {
                     methodHooks.remove(method, false)
-                    runCatching { Log.runtime(TAG, "安装 XRiver HTTP 抓包失败: $method ${it.stackTraceToString()}") }
+                    runCatching { Log.debug(TAG, "安装 XRiver HTTP 抓包失败: $method ${it.stackTraceToString()}") }
                 }
             }
             methods.all { methodHooks[it] == true }
         } catch (error: Throwable) {
             miniClassInstallations.remove(targetClass, true)
-            runCatching { Log.runtime(TAG, "安装 XRiver HTTP 抓包失败: ${targetClass.name} ${error.stackTraceToString()}") }
+            runCatching { Log.debug(TAG, "安装 XRiver HTTP 抓包失败: ${targetClass.name} ${error.stackTraceToString()}") }
             false
         }
     }
@@ -526,19 +526,19 @@ internal object HttpHooks {
                     })
                     if (RpcTrafficCapture.trackOrRollback(installedUnhooks, unhook)) {
                         methodHooks[method] = true
-                        Log.runtime(TAG, "已安装公共 HTTP 请求抓包: $method; loader=${targetClass.classLoader}")
+                        Log.debug(TAG, "已安装公共 HTTP 请求抓包: $method; loader=${targetClass.classLoader}")
                     } else {
                         methodHooks.remove(method, false)
                     }
                 }.onFailure {
                     methodHooks.remove(method, false)
-                    runCatching { Log.runtime(TAG, "安装公共 HTTP 请求抓包失败: $method ${it.stackTraceToString()}") }
+                    runCatching { Log.debug(TAG, "安装公共 HTTP 请求抓包失败: $method ${it.stackTraceToString()}") }
                 }
             }
             methods.values.all { methodHooks[it] == true }
         } catch (error: Throwable) {
             miniClassInstallations.remove(targetClass, true)
-            runCatching { Log.runtime(TAG, "安装公共 HTTP 请求抓包失败: ${targetClass.name} ${error.stackTraceToString()}") }
+            runCatching { Log.debug(TAG, "安装公共 HTTP 请求抓包失败: ${targetClass.name} ${error.stackTraceToString()}") }
             false
         }
     }
@@ -642,13 +642,13 @@ internal object HttpHooks {
                 })
                 if (RpcTrafficCapture.trackOrRollback(installedUnhooks, unhook)) {
                     methodHooks[method] = true
-                    Log.runtime(TAG, "已安装 HTTP Future 观察: $method; loader=${futureClass.classLoader}")
+                    Log.debug(TAG, "已安装 HTTP Future 观察: $method; loader=${futureClass.classLoader}")
                 } else {
                     methodHooks.remove(method, false)
                 }
             }.onFailure {
                 methodHooks.remove(method, false)
-                runCatching { Log.runtime(TAG, "安装 HTTP Future 观察失败: $method ${it.stackTraceToString()}") }
+                runCatching { Log.debug(TAG, "安装 HTTP Future 观察失败: $method ${it.stackTraceToString()}") }
             }
         }
     }
@@ -789,13 +789,13 @@ internal object HttpHooks {
                 })
                 if (RpcTrafficCapture.trackOrRollback(installedUnhooks, unhook)) {
                     methodHooks[method] = true
-                    Log.runtime(TAG, "已安装 HTTP 实体/取流观察: $method; loader=${bodyClass.classLoader}")
+                    Log.debug(TAG, "已安装 HTTP 实体/取流观察: $method; loader=${bodyClass.classLoader}")
                 } else {
                     methodHooks.remove(method, false)
                 }
             }.onFailure {
                 methodHooks.remove(method, false)
-                runCatching { Log.runtime(TAG, "安装 HTTP 实体/取流观察失败: $method ${it.stackTraceToString()}") }
+                runCatching { Log.debug(TAG, "安装 HTTP 实体/取流观察失败: $method ${it.stackTraceToString()}") }
             }
         }
     }

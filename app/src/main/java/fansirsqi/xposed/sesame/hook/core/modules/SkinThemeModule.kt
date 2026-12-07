@@ -22,7 +22,7 @@ class SkinThemeModule : HookModule {
             SkinHook.setupHooks(classLoader)
             ThemeHookV2.setupHooks(classLoader)
         } catch (t: Throwable) {
-            Log.runtime(TAG, "SkinThemeModule setupHooks 异常: $t")
+            Log.debug(TAG, "SkinThemeModule setupHooks 异常: $t")
         }
     }
 }

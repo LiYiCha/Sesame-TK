@@ -820,7 +820,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
             val tc = TimeCounter(TAG)
             if (showBagList!!.value) showBag()
 
-            Log.runtime(TAG, "执行开始-蚂蚁$name")
+            Log.debug(TAG, "执行开始-蚂蚁$name")
             taskCount.set(0)
             selfId = UserMap.currentUid
 

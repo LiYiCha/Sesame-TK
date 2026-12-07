@@ -35,14 +35,14 @@ public class OldRpcBridge implements RpcBridge {
         loader = ApplicationHook.getClassLoader();
         try {
             h5PageClazz = loader.loadClass(General.H5PAGE_NAME);
-            Log.runtime(TAG, "RPC 类加载成功");
+            Log.debug(TAG, "RPC 类加载成功");
             loadRpcMethods(); // 加载 RPC 方法
         } catch (ClassNotFoundException e) {
-            Log.runtime(TAG, "加载 RPC 类时出错：");
+            Log.debug(TAG, "加载 RPC 类时出错：");
             Log.printStackTrace(TAG, e);
             throw new RuntimeException(e);
         } catch (Throwable t) {
-            Log.runtime(TAG, "加载 RPC 类时发生意外错误：");
+            Log.debug(TAG, "加载 RPC 类时发生意外错误：");
             Log.printStackTrace(TAG, t);
             throw t;
         }
@@ -58,7 +58,7 @@ public class OldRpcBridge implements RpcBridge {
                     boolean.class, loader.loadClass(General.JSON_OBJECT_NAME), String.class,
                     boolean.class, h5PageClazz, int.class, String.class, boolean.class, int.class, String.class);
             getResponseMethod = responseClass.getMethod("getResponse");
-            Log.runtime(TAG, "RPC 调用方法加载成功");
+            Log.debug(TAG, "RPC 调用方法加载成功");
         }
     }
     @Override
@@ -158,7 +158,7 @@ public class OldRpcBridge implements RpcBridge {
         if (resultObject.optString("memo", "").contains("系统繁忙")) {
             ApplicationHook.setOffline(true); // 设置为离线状态
             Notify.updateStatusText("系统繁忙，可能需要滑动验证");
-            Log.runtime(TAG,"系统繁忙，可能需要滑动验证");
+            Log.debug(TAG,"系统繁忙，可能需要滑动验证");
             return null; // 返回 null
         }
         if (!resultObject.optBoolean("success")) {
@@ -224,7 +224,7 @@ public class OldRpcBridge implements RpcBridge {
             ApplicationHook.setOffline(true);
             Notify.updateStatusText("登录超时");
             if (BaseModel.getTimeoutRestart().getValue()) {
-                Log.runtime(TAG,"尝试重新登录");
+                Log.debug(TAG,"尝试重新登录");
                 ApplicationHook.reLoginByBroadcast();
             }
         }
@@ -237,7 +237,7 @@ public class OldRpcBridge implements RpcBridge {
             long waitTime = System.currentTimeMillis() + BaseModel.getWaitWhenException().getValue();
             RuntimeInfo.getInstance().put(RuntimeInfo.RuntimeInfoKey.ForestPauseTime, waitTime);
             Notify.updateStatusText("异常");
-            Log.runtime(TAG,"触发异常, 等待至" + TimeUtil.getCommonDate(waitTime));
+            Log.debug(TAG,"触发异常, 等待至" + TimeUtil.getCommonDate(waitTime));
         }
     }
     /**

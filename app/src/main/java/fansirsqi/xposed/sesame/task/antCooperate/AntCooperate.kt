@@ -84,7 +84,7 @@ class AntCooperate : ModelTask() {
      */
     override suspend fun runSuspend() {
         try {
-            Log.runtime(TAG, "执行开始-$name")
+            Log.debug(TAG, "执行开始-$name")
 
             // 1. 真爱合种
             if (loveCooperateWater.value) {
@@ -195,7 +195,7 @@ class AntCooperate : ModelTask() {
             Log.printStackTrace(TAG, t)
         } finally {
             CooperateMap.getInstance(CooperateMap::class.java).save(UserMap.currentUid)
-            Log.runtime(TAG, "执行结束-$name")
+            Log.debug(TAG, "执行结束-$name")
         }
     }
 

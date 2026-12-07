@@ -83,7 +83,7 @@ public class AntDodo extends ModelTask {
     @Override
     protected void runJava() {
         try {
-            Log.runtime(TAG,"执行开始-" + getName());
+            Log.debug(TAG,"执行开始-" + getName());
             receiveTaskAward();
             propList();
             collect();
@@ -96,7 +96,7 @@ public class AntDodo extends ModelTask {
         } catch (Throwable t) {
             Log.printStackTrace(TAG,"start Dodo.run err:", t);
         }finally {
-            Log.runtime(TAG,"执行结束-" + getName());
+            Log.debug(TAG,"执行结束-" + getName());
         }
     }
     /*

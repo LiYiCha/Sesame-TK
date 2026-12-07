@@ -759,7 +759,7 @@ class AntFarm : ModelTask() {
         try {
             val tc = TimeCounter(TAG)
             val userId = UserMap.currentUid
-            Log.runtime(TAG, "执行开始-蚂蚁$name")
+            Log.debug(TAG, "执行开始-蚂蚁$name")
 
             if (enterFarm() == null) {
                 return
@@ -953,7 +953,7 @@ class AntFarm : ModelTask() {
         } catch (t: Throwable) {
             Log.printStackTrace(TAG, "AntFarm.start.run err:",t)
         } finally {
-            Log.runtime(TAG, "执行结束-蚂蚁$name")
+            Log.debug(TAG, "执行结束-蚂蚁$name")
         }
     }
 

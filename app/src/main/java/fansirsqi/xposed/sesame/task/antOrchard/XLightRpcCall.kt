@@ -19,30 +19,33 @@ object XLightRpcCall {
     private const val XLIGHT_SDK_VERSION = "4.30.57"
 
     /**
-     * 调用 xlightPlugin
-     * @param referToken referToken 字符串
-     * @param pageUrl 当前页面 url
-     * @param pageFrom 页面来源
+     * 调用 xlightPlugin（统一封装，支持自定义组件类型、referToken 与 extMap）
      */
+    @JvmOverloads
     fun xlightPlugin(
         pageUrl: String,
         pageFrom: String,
         session: String,
-        spaceCode: String
+        spaceCode: String,
+        adComponentType: String = AD_COMPONENT_TYPE,
+        referToken: String? = null,
+        extMap: JSONObject? = null
     ): String {
         return try {
+            val referInfo = JSONObject()
+            if (!referToken.isNullOrEmpty()) {
+                referInfo.put("referToken", referToken)
+            }
 
-            // positionRequest
             val positionRequest = JSONObject().apply {
-                put("extMap", JSONObject())
-                put("referInfo", JSONObject())     // 空对象，与你的示例一致
+                put("extMap", extMap ?: JSONObject())
+                put("referInfo", referInfo)
                 put("searchInfo", JSONObject())
                 put("spaceCode", spaceCode)
             }
 
-            // sdkPageInfo
             val sdkPageInfo = JSONObject().apply {
-                put("adComponentType", AD_COMPONENT_TYPE)
+                put("adComponentType", adComponentType)
                 put("adComponentVersion", AD_COMPONENT_VERSION)
                 put("enableFusion", ENABLE_FUSION)
                 put("networkType", NETWORK_TYPE)
@@ -57,7 +60,6 @@ object XLightRpcCall {
                 put("xlightSDKVersion", XLIGHT_SDK_VERSION)
             }
 
-            // 数组包装
             val args = JSONArray().apply {
                 put(JSONObject().apply {
                     put("positionRequest", positionRequest)
@@ -65,12 +67,10 @@ object XLightRpcCall {
                 })
             }
 
-            // RPC 调用
             RequestManager.requestString(
                 "com.alipay.adexchange.ad.facade.xlightPlugin",
                 args.toString()
             )
-
         } catch (e: Exception) {
             e.printStackTrace()
             ""
@@ -78,44 +78,94 @@ object XLightRpcCall {
     }
 
     /**
-     * 完成广告任务（新版，支持 extendInfo）
-     * @param playBizId 广告任务业务 ID
-     * @param playEventInfo 完整的 playEventInfo JSON
-     * @param iepTaskSceneCode extendInfo.iepTaskSceneCode
-     * @param iepTaskType extendInfo.iepTaskType
+     * 完成广告互动任务（带 playEventInfo）
      */
+    @JvmOverloads
     fun finishTask(
         playBizId: String,
         playEventInfo: JSONObject,
         iepTaskSceneCode: String,
-        iepTaskType: String
+        iepTaskType: String,
+        playEndingStatus: String? = null
     ): String {
         return try {
-
-            // extendInfo
             val extendInfo = JSONObject().apply {
                 put("iepTaskSceneCode", iepTaskSceneCode)
                 put("iepTaskType", iepTaskType)
+                if (!playEndingStatus.isNullOrEmpty()) {
+                    put("playEndingStatus", playEndingStatus)
+                }
             }
 
-            // 单条任务对象
             val args = JSONObject().apply {
                 put("extendInfo", extendInfo)
                 put("playBizId", playBizId)
                 put("playEventInfo", playEventInfo)
-                put("source", "adx")   // 固定
-            }
-
-            // 最外层数组
-            val argsArray = JSONArray().apply {
-                put(args)
+                put("source", "adx")
             }
 
             RequestManager.requestString(
                 "com.alipay.adtask.biz.mobilegw.service.interaction.finish",
-                argsArray.toString()
+                JSONArray().put(args).toString()
             )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            ""
+        }
+    }
 
+    /**
+     * 广告互动完成上报（无 playEventInfo）
+     */
+    @JvmOverloads
+    fun interactionFinish(playBizId: String, source: String? = "browseComponent"): String {
+        return try {
+            val args = JSONObject().apply {
+                put("playBizId", playBizId)
+                put("source", source?.ifEmpty { "browseComponent" } ?: "browseComponent")
+            }
+            RequestManager.requestString(
+                "com.alipay.adtask.biz.mobilegw.service.interaction.finish",
+                JSONArray().put(args).toString()
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            ""
+        }
+    }
+
+    /**
+     * 广告任务完成上报 (task.finish)
+     */
+    @JvmOverloads
+    fun adTaskFinish(bizId: String, includeExtendInfo: Boolean = true): String {
+        return try {
+            val args = JSONObject().apply {
+                put("bizId", bizId)
+                if (includeExtendInfo) {
+                    put("extendInfo", JSONObject())
+                }
+            }
+            RequestManager.requestString(
+                "com.alipay.adtask.biz.mobilegw.service.task.finish",
+                JSONArray().put(args).toString()
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            ""
+        }
+    }
+
+    /**
+     * 广告任务浏览层配置查询 (applayer.query)
+     */
+    fun adTaskApplayerQuery(spaceCode: String): String {
+        return try {
+            val args = JSONObject().put("spaceCode", spaceCode)
+            RequestManager.requestString(
+                "com.alipay.adtask.biz.mobilegw.service.applayer.query",
+                JSONArray().put(args).toString()
+            )
         } catch (e: Exception) {
             e.printStackTrace()
             ""

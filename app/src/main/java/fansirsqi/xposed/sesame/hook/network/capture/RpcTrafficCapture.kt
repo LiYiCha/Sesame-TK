@@ -143,7 +143,7 @@ object RpcTrafficCapture {
                 expirePendingRequests()
             }
             var installedAny = runCatching { HttpHooks.installMiniHttpHooks(classLoader) }
-                .onFailure { runCatching { Log.runtime(TAG, "安装 HTTP 抓包失败: ${it.message}") } }
+                .onFailure { runCatching { Log.debug(TAG, "安装 HTTP 抓包失败: ${it.message}") } }
                 .getOrDefault(false)
             val rpcInstalled = RpcHooks.installRpcBridgeHook(classLoader)
             val mtopInstalled = RpcHooks.installMtopHook(classLoader)
@@ -154,7 +154,7 @@ object RpcTrafficCapture {
             if (RpcHooks.installH5Hook(classLoader)) {
                 installedAny = true
             }
-            Log.runtime(TAG, if (installedAny) "抓包 Hook 安装完成" else "未找到可安装的抓包 Hook")
+            Log.debug(TAG, if (installedAny) "抓包 Hook 安装完成" else "未找到可安装的抓包 Hook")
             return installedAny
         }
     }
@@ -170,7 +170,7 @@ object RpcTrafficCapture {
             RpcHooks.uninstallAll()
             HttpHooks.uninstallAll()
             PendingRegistry.clearAll()
-            Log.runtime(TAG, "抓包 Hook 已卸载")
+            Log.debug(TAG, "抓包 Hook 已卸载")
         }
     }
 
@@ -441,11 +441,11 @@ object RpcTrafficCapture {
                     connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                     val code = connection.responseCode
                     if (code !in 200..299) {
-                        Log.runtime(TAG, "转发抓包数据失败: HTTP $code")
+                        Log.debug(TAG, "转发抓包数据失败: HTTP $code")
                     }
                     connection.disconnect()
                 }.onFailure {
-                    Log.runtime(TAG, "转发抓包数据失败: ${it.message}")
+                    Log.debug(TAG, "转发抓包数据失败: ${it.message}")
                 }
             }
         }

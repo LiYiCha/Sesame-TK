@@ -48,9 +48,9 @@ class MiscHookModule : HookModule {
             XposedHelpers.findAndHookMethod(fgBgClass, classLoader, "isInBackground", fgBgHook)
             XposedHelpers.findAndHookMethod(fgBgClass, classLoader, "isInBackground", Boolean::class.javaPrimitiveType, fgBgHook)
             XposedHelpers.findAndHookMethod(fgBgClass, classLoader, "isInBackgroundV2", fgBgHook)
-            Log.runtime(TAG, "hook FgBgMonitorImpl successfully with UI safety check")
+            Log.debug(TAG, "hook FgBgMonitorImpl successfully with UI safety check")
         } catch (t: Throwable) {
-            Log.runtime(TAG, "hook FgBgMonitorImpl err: ${t.message}")
+            Log.debug(TAG, "hook FgBgMonitorImpl err: ${t.message}")
         }
 
         // hook MiscUtils (在 main dex 中，可立即 hook，增加 UI 调用栈保护)
@@ -62,9 +62,9 @@ class MiscHookModule : HookModule {
                         param.result = true
                     }
                 })
-            Log.runtime(TAG, "hook MiscUtils successfully with UI safety check")
+            Log.debug(TAG, "hook MiscUtils successfully with UI safety check")
         } catch (t: Throwable) {
-            Log.runtime(TAG, "hook MiscUtils err")
+            Log.debug(TAG, "hook MiscUtils err")
         }
 
 
@@ -83,7 +83,7 @@ class MiscHookModule : HookModule {
             if (!bundleHooksRegistered.compareAndSet(false, true)) {
                 return
             }
-            Log.runtime(TAG, "开始执行延迟的动态 bundle 及 Activity Hook 注册...")
+            Log.debug(TAG, "开始执行延迟的动态 bundle 及 Activity Hook 注册...")
 
 
             // 2. Hook CDPBService
@@ -96,10 +96,10 @@ class MiscHookModule : HookModule {
                         is3PTSpacesMethod,
                         XC_MethodReplacement.returnConstant(false)
                     )
-                    Log.runtime(TAG, "✅ 延迟 Hook CDPBService 成功")
+                    Log.debug(TAG, "✅ 延迟 Hook CDPBService 成功")
                 }
             } catch (t: Throwable) {
-                Log.runtime(TAG, "❌ 延迟 Hook CDPBService 失败: ${t.message}")
+                Log.debug(TAG, "❌ 延迟 Hook CDPBService 失败: ${t.message}")
             }
 
         }
@@ -125,9 +125,9 @@ class MiscHookModule : HookModule {
                 override fun onActivityStopped(activity: android.app.Activity) {}
                 override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
             })
-            Log.runtime(TAG, "✅ 成功使用 ActivityLifecycleCallbacks 监听 AlipayLogin 生命周期")
+            Log.debug(TAG, "✅ 成功使用 ActivityLifecycleCallbacks 监听 AlipayLogin 生命周期")
         } catch (t: Throwable) {
-            Log.runtime(TAG, "❌ 监听 AlipayLogin 生命周期失败: ${t.message}")
+            Log.debug(TAG, "❌ 监听 AlipayLogin 生命周期失败: ${t.message}")
         }
     }
 }

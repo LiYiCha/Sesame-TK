@@ -137,46 +137,21 @@ public class AntMemberRpcCall {
      * @param includeExtendInfo 是否附带空 extInfo 字段
      */
     public static String taskFinish(String bizId, boolean includeExtendInfo) {
-        try {
-            JSONObject args = new JSONObject();
-            args.put("bizId", bizId);
-            if (includeExtendInfo) {
-                args.put("extendInfo", new JSONObject());
-            }
-            return RequestManager.requestString("com.alipay.adtask.biz.mobilegw.service.task.finish",
-                    new JSONArray().put(args).toString());
-        } catch (Exception e) {
-            return "";
-        }
+        return fansirsqi.xposed.sesame.task.antOrchard.XLightRpcCall.INSTANCE.adTaskFinish(bizId, includeExtendInfo);
     }
 
     /**
      * 广告任务浏览层配置查询
      */
     public static String adTaskApplayerQuery(String spaceCode) {
-        try {
-            JSONObject args = new JSONObject();
-            args.put("spaceCode", spaceCode);
-            return RequestManager.requestString("com.alipay.adtask.biz.mobilegw.service.applayer.query",
-                    new JSONArray().put(args).toString());
-        } catch (Exception e) {
-            return "";
-        }
+        return fansirsqi.xposed.sesame.task.antOrchard.XLightRpcCall.INSTANCE.adTaskApplayerQuery(spaceCode);
     }
 
     /**
      * 广告任务互动完成上报
      */
     public static String adTaskInteractionFinish(String playBizId, String source) {
-        try {
-            JSONObject args = new JSONObject();
-            args.put("playBizId", playBizId);
-            args.put("source", source != null && !source.isEmpty() ? source : "browseComponent");
-            return RequestManager.requestString("com.alipay.adtask.biz.mobilegw.service.interaction.finish",
-                    new JSONArray().put(args).toString());
-        } catch (Exception e) {
-            return "";
-        }
+        return fansirsqi.xposed.sesame.task.antOrchard.XLightRpcCall.INSTANCE.interactionFinish(playBizId, source);
     }
 
     public static String taskReceive(String taskCode) {

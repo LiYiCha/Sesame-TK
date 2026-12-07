@@ -220,7 +220,7 @@ public class ApplicationHook implements IXposedHookLoadPackage {
                 if (originParam != null) {
                     XpFrameworkDetector.detectTraditional(classLoader, null);
                     if (General.PACKAGE_NAME.equals(packageName)) {
-                        Log.runtime(TAG, XpFrameworkDetector.getLogDescription() + " | 宿主: " + packageName);
+                        Log.debug(TAG, XpFrameworkDetector.getLogDescription() + " | 宿主: " + packageName);
                     }
                 }
             } catch (Throwable ignored) {}
@@ -229,7 +229,7 @@ public class ApplicationHook implements IXposedHookLoadPackage {
             try {
                 MtopSender.installCaptureHook(classLoader);
             } catch (Throwable t) {
-                Log.runtime(TAG, "MtopSender installCaptureHook 异常: " + t.getMessage());
+                Log.debug(TAG, "MtopSender installCaptureHook 异常: " + t.getMessage());
                 Log.printStackTrace(TAG, t);
             }
 
@@ -241,7 +241,7 @@ public class ApplicationHook implements IXposedHookLoadPackage {
                 }
                 performAlipayHook(lpparam, packageName, processName, classLoader);
             } catch (Throwable t) {
-                Log.runtime(TAG, "dispatchHandleLoadPackage / performAlipayHook 失败: " + t.getMessage());
+                Log.debug(TAG, "dispatchHandleLoadPackage / performAlipayHook 失败: " + t.getMessage());
                 Log.printStackTrace(TAG, t);
             }
 
@@ -300,7 +300,7 @@ public class ApplicationHook implements IXposedHookLoadPackage {
             return param;
         }
 
-        Log.runtime(TAG, "警告: 无法合成 LoadPackageParam 实例");
+        Log.debug(TAG, "警告: 无法合成 LoadPackageParam 实例");
         return null;
     }
 
@@ -338,7 +338,7 @@ public class ApplicationHook implements IXposedHookLoadPackage {
                                     AlipayVersion version = new AlipayVersion(context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName);
                                     AppContext.setAlipayVersion(version);
                                 } catch (Exception e) {
-                                    Log.runtime(TAG, "获取版本失败: " + e.getMessage());
+                                    Log.debug(TAG, "获取版本失败: " + e.getMessage());
                                 }
                             });
 
@@ -358,20 +358,20 @@ public class ApplicationHook implements IXposedHookLoadPackage {
 
                                     try {
                                         LifecycleManager.initCaptureSwitches();
-                                        Log.runtime(TAG, "Subprocess initCaptureSwitches success");
+                                        Log.debug(TAG, "Subprocess initCaptureSwitches success");
                                     } catch (Throwable t) {
-                                        Log.runtime(TAG, "Subprocess initCaptureSwitches err: " + t.getMessage());
+                                        Log.debug(TAG, "Subprocess initCaptureSwitches err: " + t.getMessage());
                                     }
                                 });
                             }
                         }
                     });
         } catch (Throwable t) {
-            Log.runtime(TAG, "hook attach err");
+            Log.debug(TAG, "hook attach err");
             Log.printStackTrace(TAG, t);
         }
 
         AppContext.setHooked(true);
-        Log.runtime(TAG, "load success: " + pkg);
+        Log.debug(TAG, "load success: " + pkg);
     }
 }
