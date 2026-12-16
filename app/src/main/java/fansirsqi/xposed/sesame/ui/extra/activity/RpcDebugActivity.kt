@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.annotation.Nullable
 import androidx.appcompat.app.AppCompatActivity
@@ -14,6 +16,9 @@ import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import fansirsqi.xposed.sesame.ui.logviewer.LogViewerComposeActivity
 import fansirsqi.xposed.sesame.data.ViewAppInfo
 import fansirsqi.xposed.sesame.ui.extra.Callbacks
@@ -36,11 +41,16 @@ class RpcDebugActivity : AppCompatActivity() {
     companion object {
         private const val ACTION_RPC_TEST = "com.eg.android.AlipayGphone.sesame.rpctest"
         private const val ACTION_RPC_RESPONSE = "com.eg.android.AlipayGphone.sesame.rpcresponse"
+        const val EXTRA_FILL_TITLE = "extra_fill_title"
+        const val EXTRA_FILL_METHOD = "extra_fill_method"
+        const val EXTRA_FILL_DATA = "extra_fill_data"
     }
 
     private val requests = mutableListOf<RequestItem>()
     private lateinit var broadcastReceiver: BroadcastReceiver
     private lateinit var vm: RpcDebugViewModel
+    private val timeoutHandler = Handler(Looper.getMainLooper())
+    private val sendingTimeouts = java.util.concurrent.ConcurrentHashMap<Int, Runnable>()
 
     override fun onCreate(@Nullable savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +64,9 @@ class RpcDebugActivity : AppCompatActivity() {
 
         // 初始化数据（从存储加载）
         requests.addAll(RequestStorage.loadRequests(this))
+        if (vm.items.value.isEmpty()) {
+            vm.load(requests)
+        }
 
         // 使用 ComposeView 作为根视图
         val composeView = ComposeView(this)
@@ -62,10 +75,17 @@ class RpcDebugActivity : AppCompatActivity() {
         // 绑定全屏 Compose 界面
         RpcDebugScreenBinder.bindFullScreen(composeView, requests, object : Callbacks {
             override fun onSend(id: Int) {
-                // id == -1 表示从输入框发送
-                val item = if (id == -1) RequestItem("即时请求", vm.method.value, vm.data.value)
-                else findById(id)
-                if (item != null) sendRequest(item.method, item.data)
+                // 主页面（id == -1）不受限制；请求库（id != -1）按卡片各自的并发开关控制，互不阻塞
+                if (id == -1) {
+                    sendRequest(-1, vm.method.value, vm.data.value, trackSending = false)
+                    return
+                }
+                val item = findById(id) ?: return
+                if (!item.allowConcurrent && vm.isItemSending(id)) {
+                    ToastUtil.makeText(this@RpcDebugActivity, "该请求正在发送中，请稍候…", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                sendRequest(id, item.method, item.data, trackSending = !item.allowConcurrent)
             }
             override fun onEdit(id: Int) { /* 使用 Compose 弹窗编辑 */ }
             override fun onDelete(id: Int) {
@@ -77,6 +97,28 @@ class RpcDebugActivity : AppCompatActivity() {
 
         // 注册广播接收器，将结果写入 ViewModel
         registerRpcReceiver()
+        applyFillIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyFillIntent(intent)
+    }
+
+    private fun applyFillIntent(intent: Intent?) {
+        val fillMethod = intent?.getStringExtra(EXTRA_FILL_METHOD)?.trim() ?: return
+        if (fillMethod.isEmpty()) return
+        val fillTitle = intent.getStringExtra(EXTRA_FILL_TITLE).orEmpty().ifBlank { "抓包导入" }
+        val fillData = intent.getStringExtra(EXTRA_FILL_DATA).orEmpty()
+        val item = RequestItem(title = fillTitle, method = fillMethod, data = fillData)
+        vm.fillFromItem(item)
+        val added = vm.addIfAbsent(item)
+        ToastUtil.makeText(
+            this,
+            if (added) "已添加并填入：$fillMethod" else "已填入（请求库已存在）",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun findById(id: Int): RequestItem? {
@@ -93,6 +135,11 @@ class RpcDebugActivity : AppCompatActivity() {
                 when (action) {
                     ACTION_RPC_RESPONSE -> {
                         val result = intent.getStringExtra("result")
+                        val requestId = intent.getIntExtra("requestId", -1)
+                        if (requestId != -1) {
+                            sendingTimeouts.remove(requestId)?.let { timeoutHandler.removeCallbacks(it) }
+                            vm.clearSending(requestId)
+                        }
                         vm.updateResult(result ?: "收到广播但无数据")
                     }
                 }
@@ -105,7 +152,7 @@ class RpcDebugActivity : AppCompatActivity() {
         }
     }
 
-    private fun sendRequest(method: String, data: String) {
+    private fun sendRequest(requestId: Int, method: String, data: String, trackSending: Boolean = false) {
         try {
             val trimmed = data.trim()
             if (trimmed.isNotEmpty()) {
@@ -129,13 +176,28 @@ class RpcDebugActivity : AppCompatActivity() {
                 }
             }
 
+            if (trackSending && requestId != -1) {
+                vm.markSending(requestId)
+                sendingTimeouts.remove(requestId)?.let { timeoutHandler.removeCallbacks(it) }
+                val r = Runnable {
+                    sendingTimeouts.remove(requestId)
+                    if (::vm.isInitialized) vm.clearSending(requestId)
+                }
+                sendingTimeouts[requestId] = r
+                timeoutHandler.postDelayed(r, 15_000L)
+            }
             val intent = Intent(ACTION_RPC_TEST)
             intent.putExtra("method", method)
             intent.putExtra("data", data)
             intent.putExtra("type", "Rpc")
+            intent.putExtra("requestId", requestId)
             sendBroadcast(intent)
             ToastUtil.makeText(this, "发送--请求发送成功", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
+            if (requestId != -1) {
+                sendingTimeouts.remove(requestId)?.let { timeoutHandler.removeCallbacks(it) }
+                vm.clearSending(requestId)
+            }
             vm.updateResult("发送请求错误")
             Log.other("发送请求错误:" + e)
         }
@@ -177,11 +239,18 @@ class RpcDebugActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        // 保存所有请求，包括固定请求的修改
-        RequestStorage.saveRequests(this, vm.items.value)
+        // 异步落盘，避免主线程 I/O 引起 ANR
+        val snapshot = vm.items.value
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { RequestStorage.saveRequests(appCtx, snapshot) }
+                .onFailure { Log.printStackTrace(it) }
+        }
     }
 
     override fun onDestroy() {
+        timeoutHandler.removeCallbacksAndMessages(null)
+        sendingTimeouts.clear()
         super.onDestroy()
         if (::broadcastReceiver.isInitialized) {
             try { unregisterReceiver(broadcastReceiver) } catch (ignored: IllegalArgumentException) { }

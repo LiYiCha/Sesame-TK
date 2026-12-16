@@ -91,14 +91,14 @@
                                         </div>
                                     </div>
                                     <!-- 输入框组件 -->
-                                    <div class="flex-space-between pdTB10" v-if="['MULTIPLY_INTEGER','LIST','INTEGER'].includes(item.type)">
+                                    <div class="flex-space-between pdTB10" v-if="['MULTIPLY_INTEGER','INTEGER'].includes(item.type)">
                                         <div class="title">{{item.name}}</div>
                                         <div class="w120">
                                             <van-field v-model="item.configValue" placeholder="请输入..." />
                                         </div>
                                     </div>
-                                    <!-- 字符串与长文本组件：支持弹窗查看完整内容与方便修改 -->
-                                    <div class="flex-space-between pdTB10" v-if="['STRING','TEXT'].includes(item.type)">
+                                    <!-- 字符串、列表与长文本组件：点击弹窗完整查看与编辑 -->
+                                    <div class="flex-space-between pdTB10" v-if="['STRING','TEXT','LIST'].includes(item.type)">
                                         <div class="title" @click="openTextDialog(item, tabs_item.modelCode)">{{item.name}}</div>
                                         <div class="flex-center" @click="openTextDialog(item, tabs_item.modelCode)">
                                             <div class="link" style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px;">
@@ -193,13 +193,13 @@
                                             <van-switch v-model="item.configValue" size="20px" active-value="true" inactive-value="false" />
                                         </div>
                                     </div>
-                                    <div class="flex-space-between pdTB10" v-if="['MULTIPLY_INTEGER','LIST','INTEGER'].includes(item.type)">
+                                    <div class="flex-space-between pdTB10" v-if="['MULTIPLY_INTEGER','INTEGER'].includes(item.type)">
                                         <div class="title">{{item.name}}</div>
                                         <div class="w120">
                                             <van-field v-model="item.configValue" placeholder="请输入..." />
                                         </div>
                                     </div>
-                                    <div class="flex-space-between pdTB10" v-if="['STRING','TEXT'].includes(item.type)">
+                                    <div class="flex-space-between pdTB10" v-if="['STRING','TEXT','LIST'].includes(item.type)">
                                         <div class="title" @click="openTextDialog(item, tabs_item.modelCode)">{{item.name}}</div>
                                         <div class="flex-center" @click="openTextDialog(item, tabs_item.modelCode)">
                                             <div class="link" style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px;">
@@ -402,6 +402,56 @@
                             placeholder="请输入时间，例如 0700 或 -1"
                             class="custom-single-field"
                         />
+                    </div>
+
+                    <!-- AI 模型列表专属弹窗 -->
+                    <div v-else-if="text_dialog.targetItem && text_dialog.targetItem.code === 'aiModelList'" class="ai-model-list-wrap">
+                        <div v-if="aiEditingIndex === -1">
+                            <div class="ai-model-card" v-for="(m, mi) in aiModelItems" :key="mi">
+                                <div class="ai-model-title">{{ mi + 1 }}. {{ m.name || m.model || '未命名' }} ({{ m.model || '未选模型' }})</div>
+                                <div class="ai-model-sub">{{ m.baseUrl || '默认地址' }} · {{ m.apiKey ? '已填 Key' : '未填 Key' }}</div>
+                                <div class="ai-model-actions">
+                                    <button type="button" class="ua-btn-action" @click="startEditAiModel(mi)">编辑</button>
+                                    <button type="button" class="ua-btn-action" @click="fetchModelsForAiItem(mi)" :disabled="aiFetching">
+                                        {{ aiFetching && aiFetchTargetIndex === mi ? '获取中...' : '获取' }}
+                                    </button>
+                                    <button type="button" class="ua-btn-action ua-btn-danger" @click="removeAiModel(mi)">删除</button>
+                                </div>
+                            </div>
+                            <div v-if="aiModelItems.length === 0" class="ua-history-empty">暂无模型配置，点击下方「新增」添加</div>
+                            <button type="button" class="ua-btn-action" style="width:100%; margin-top:4px;" @click="startAddAiModel">新增</button>
+                            <div v-if="aiFetchedModels.length > 0" class="ai-model-picker">
+                                <div style="padding:6px 10px; font-size:12px; font-weight:600; opacity:0.75;">点击选择模型</div>
+                                <div class="ai-model-picker-item" v-for="modelName in aiFetchedModels" :key="modelName" @click="pickFetchedAiModel(modelName)">
+                                    {{ modelName }}
+                                </div>
+                            </div>
+                        </div>
+                        <div v-else>
+                            <div style="font-size:12px; opacity:0.75; margin-bottom:4px;">名称</div>
+                            <van-field v-model="aiEditDraft.name" placeholder="例如 DeepSeek" class="custom-single-field" style="margin-bottom:8px;" />
+                            <div style="font-size:12px; opacity:0.75; margin-bottom:4px;">BaseUrl</div>
+                            <van-field v-model="aiEditDraft.baseUrl" placeholder="https://api.deepseek.com/v1" class="custom-single-field" style="margin-bottom:8px;" />
+                            <div style="font-size:12px; opacity:0.75; margin-bottom:4px;">API Key</div>
+                            <van-field v-model="aiEditDraft.apiKey" placeholder="sk-..." class="custom-single-field" style="margin-bottom:8px;" />
+                            <div style="font-size:12px; opacity:0.75; margin-bottom:4px;">模型</div>
+                            <div style="display:flex; gap:6px; align-items:center;">
+                                <van-field v-model="aiEditDraft.model" placeholder="deepseek-chat" class="custom-single-field" style="flex:1;" />
+                                <button type="button" class="ua-btn-action" @click="fetchModelsForAiItem(-2)" :disabled="aiFetching">
+                                    {{ aiFetching && aiFetchTargetIndex === -2 ? '获取中...' : '获取' }}
+                                </button>
+                            </div>
+                            <div v-if="aiFetchedModels.length > 0" class="ai-model-picker">
+                                <div style="padding:6px 10px; font-size:12px; font-weight:600; opacity:0.75;">点击选择模型</div>
+                                <div class="ai-model-picker-item" v-for="modelName in aiFetchedModels" :key="modelName" @click="pickFetchedAiModel(modelName)">
+                                    {{ modelName }}
+                                </div>
+                            </div>
+                            <div class="ai-model-actions" style="margin-top:10px;">
+                                <button type="button" class="ua-btn-action" @click="cancelEditAiModel">返回</button>
+                                <button type="button" class="ua-btn-action" @click="confirmEditAiModel">确定</button>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- 普通长文本/字符串展示 -->
@@ -694,11 +744,122 @@
                     uaHistoryVisible.value = false;
                     updateParsedUa(item.configValue || "");
                     ensureModelOptions();
+                  } else if (item.code === "aiModelList") {
+                    loadAiModelItems(item.configValue || "[]");
                   }
+                }
+
+                const aiModelItems = ref([]);
+                const aiEditingIndex = ref(-1);
+                const aiEditDraft = ref({ name: "", baseUrl: "", apiKey: "", model: "" });
+                const aiFetching = ref(false);
+                const aiFetchTargetIndex = ref(-1);
+                const aiFetchedModels = ref([]);
+
+                function loadAiModelItems(raw) {
+                  aiEditingIndex.value = -1;
+                  aiFetchedModels.value = [];
+                  aiFetching.value = false;
+                  try {
+                    const parsed = JSON.parse((raw || "[]").trim() || "[]");
+                    aiModelItems.value = Array.isArray(parsed) ? parsed : (parsed && typeof parsed === "object" ? [parsed] : []);
+                  } catch (e) {
+                    aiModelItems.value = [];
+                  }
+                }
+
+                function startAddAiModel() {
+                  aiEditDraft.value = { name: "", baseUrl: "https://api.deepseek.com/v1", apiKey: "", model: "" };
+                  aiFetchedModels.value = [];
+                  aiEditingIndex.value = aiModelItems.value.length;
+                }
+
+                function startEditAiModel(idx) {
+                  const src = aiModelItems.value[idx] || {};
+                  aiEditDraft.value = {
+                    name: src.name || "",
+                    baseUrl: src.baseUrl || "",
+                    apiKey: src.apiKey || "",
+                    model: src.model || "",
+                  };
+                  aiFetchedModels.value = [];
+                  aiEditingIndex.value = idx;
+                }
+
+                function cancelEditAiModel() {
+                  aiEditingIndex.value = -1;
+                  aiFetchedModels.value = [];
+                }
+
+                function confirmEditAiModel() {
+                  const d = aiEditDraft.value;
+                  const entry = {
+                    name: (d.name || "").trim(),
+                    baseUrl: (d.baseUrl || "").trim() || "https://api.deepseek.com/v1",
+                    apiKey: (d.apiKey || "").trim(),
+                    model: (d.model || "").trim(),
+                  };
+                  if (aiEditingIndex.value >= aiModelItems.value.length) {
+                    aiModelItems.value.push(entry);
+                  } else if (aiEditingIndex.value >= 0) {
+                    aiModelItems.value[aiEditingIndex.value] = entry;
+                  }
+                  aiEditingIndex.value = -1;
+                  aiFetchedModels.value = [];
+                }
+
+                function removeAiModel(idx) {
+                  aiModelItems.value.splice(idx, 1);
+                  aiFetchedModels.value = [];
+                }
+
+                function fetchModelsForAiItem(targetIdx) {
+                  if (!window.HOOK || !window.HOOK.fetchAiModels) {
+                    vant.showToast("当前版本不支持获取模型列表");
+                    return;
+                  }
+                  const src = targetIdx === -2 ? aiEditDraft.value : (aiModelItems.value[targetIdx] || {});
+                  aiFetchTargetIndex.value = targetIdx;
+                  aiFetching.value = true;
+                  aiFetchedModels.value = [];
+                  window.onAiModelsFetched = function (res) {
+                    aiFetching.value = false;
+                    if (!res || !res.success) {
+                      vant.showToast("获取失败: " + ((res && res.error) || "未知错误"));
+                      return;
+                    }
+                    aiFetchedModels.value = Array.isArray(res.models) ? res.models : [];
+                    if (aiFetchedModels.value.length === 0) {
+                      vant.showToast("未获取到可用模型");
+                    }
+                  };
+                  window.HOOK.fetchAiModels(src.baseUrl || "", src.apiKey || "");
+                }
+
+                function pickFetchedAiModel(modelName) {
+                  if (aiFetchTargetIndex.value === -2) {
+                    aiEditDraft.value.model = modelName;
+                    if (!(aiEditDraft.value.name || "").trim()) {
+                      aiEditDraft.value.name = modelName;
+                    }
+                  } else if (aiFetchTargetIndex.value >= 0 && aiModelItems.value[aiFetchTargetIndex.value]) {
+                    aiModelItems.value[aiFetchTargetIndex.value].model = modelName;
+                    if (!(aiModelItems.value[aiFetchTargetIndex.value].name || "").trim()) {
+                      aiModelItems.value[aiFetchTargetIndex.value].name = modelName;
+                    }
+                  }
+                  aiFetchedModels.value = [];
+                  vant.showToast("已选择: " + modelName);
                 }
 
                 function handleSaveText() {
                   if (text_dialog.value.targetItem && !text_dialog.value.readonly) {
+                    if (text_dialog.value.targetItem.code === "aiModelList") {
+                      if (aiEditingIndex.value !== -1) {
+                        confirmEditAiModel();
+                      }
+                      text_dialog.value.value = JSON.stringify(aiModelItems.value);
+                    }
                     // 防频改冷却校验（10分钟）
                     if (text_dialog.value.targetItem.code === "elemeCustomUa") {
                       const oldVal = (text_dialog.value.targetItem.configValue || "").trim();
@@ -1108,7 +1269,20 @@
                   handleRunField,
                   getRowDisplayValue,
                   openTextDialog,
-                  handleSaveText
+                  handleSaveText,
+                  aiModelItems,
+                  aiEditingIndex,
+                  aiEditDraft,
+                  aiFetching,
+                  aiFetchTargetIndex,
+                  aiFetchedModels,
+                  startAddAiModel,
+                  startEditAiModel,
+                  cancelEditAiModel,
+                  confirmEditAiModel,
+                  removeAiModel,
+                  fetchModelsForAiItem,
+                  pickFetchedAiModel
                 };
               },
             })

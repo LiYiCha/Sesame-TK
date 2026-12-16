@@ -247,20 +247,10 @@ class GameCenterGold : BaseCommTask() {
     /**
      * 10. 查询金币兑换/提现页面
      */
-    private fun queryGoldExgPrizePage(): String {
-        val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.queryGoldExgPrizePage"
-        val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"p2eVersion\":\"$P2E_VERSION\"}]"
-        return RequestManager.requestString(method, params)
-    }
+    private fun queryGoldExgPrizePage(): String = GameCenterGoldRpc.queryGoldExgPrizePage()
 
-    /**
-     * 11. 兑换提现现金红包 RPC (必须包含 withdrawalTierType 参数)
-     */
-    private fun doGoldExchangePrize(prizeConfigId: String, outBizNo: String, sendSign: String, sendSignNew: String, withdrawalTierType: String): String {
-        val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.doGoldExchangePrize"
-        val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"outBizNo\":\"$outBizNo\",\"p2eVersion\":\"$P2E_VERSION\",\"prizeConfigId\":\"$prizeConfigId\",\"sendSign\":\"$sendSign\",\"sendSignNew\":\"$sendSignNew\",\"withdrawalTierType\":\"$withdrawalTierType\"}]"
-        return RequestManager.requestString(method, params)
-    }
+    private fun doGoldExchangePrize(prizeConfigId: String, outBizNo: String, sendSign: String, sendSignNew: String, withdrawalTierType: String): String =
+        GameCenterGoldRpc.doGoldExchangePrize(prizeConfigId, outBizNo, sendSign, sendSignNew, withdrawalTierType)
 
     /**
      * 合并首页与任务列表两个数据源中的任务容器与曝光列表
@@ -695,25 +685,28 @@ class GameCenterGold : BaseCommTask() {
             val hasExchangeable = cashModule?.optBoolean("hasExchangeablePrize", false) ?: false
             val prizesArray = cashModule?.optJSONArray("prizes")
 
-            if (!hasExchangeable || prizesArray == null || prizesArray.length() == 0) {
-                Log.runtime(TAG, "当前金币($currentGold，约${rmbAmount}元)无可兑换金额(金额不全或金币不足)，自动关闭【游戏金币|兑换现金】开关并退出")
-                OtherTask2.disableGameCenterGoldCashExchange("当前无可兑换金额(金额不全或金币不足)")
-                return
-            }
-
-            // 筛选当前处于 CAN_EXG 状态的奖品
+            // 筛选当前处于 CAN_EXG 状态的奖品，同时识别是否有“已抢光”的限量档位
             val canExgPrizes = mutableListOf<JSONObject>()
-            for (i in 0 until prizesArray.length()) {
-                val prize = prizesArray.getJSONObject(i)
-                val prizeStatus = prize.optString("prizeStatus")
-                if (prizeStatus == "CAN_EXG") {
-                    canExgPrizes.add(prize)
+            var hasStockOut = false
+            if (prizesArray != null) {
+                for (i in 0 until prizesArray.length()) {
+                    val prize = prizesArray.getJSONObject(i)
+                    val prizeStatus = prize.optString("prizeStatus")
+                    if (prizeStatus == "CAN_EXG") {
+                        canExgPrizes.add(prize)
+                    } else if (prizeStatus == "STOCK_NOT_ENOUGH") {
+                        hasStockOut = true
+                    }
                 }
             }
 
-            if (canExgPrizes.isEmpty()) {
-                Log.runtime(TAG, "当前金币($currentGold)无可兑换现金奖品(金额不全)，自动关闭【游戏金币|兑换现金】开关并退出")
-                OtherTask2.disableGameCenterGoldCashExchange("当前无可兑换现金奖品(金额不全)")
+            if (!hasExchangeable || canExgPrizes.isEmpty()) {
+                if (hasStockOut) {
+                    Log.other("$displayName: 今日现金红包已抢光(0点刷新库存)，保留开关等待下次或配合秒杀模块0点开抢")
+                } else {
+                    Log.runtime(TAG, "当前金币($currentGold，约${rmbAmount}元)无可兑换金额(金额不全或金币不足)，自动关闭【游戏金币|兑换现金】开关并退出")
+                    OtherTask2.disableGameCenterGoldCashExchange("当前无可兑换金额(金额不全或金币不足)")
+                }
                 return
             }
 

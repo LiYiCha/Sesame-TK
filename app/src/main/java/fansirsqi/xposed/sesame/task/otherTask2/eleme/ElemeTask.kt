@@ -34,6 +34,8 @@ class ElemeTask : ModelTask() {
 
     companion object {
         private const val TAG = "饿了么"
+        private const val FLAG_COOLDOWN = "Eleme_Execution_Cooldown"
+        private const val COOLDOWN_MS = 2 * 60 * 60 * 1000L
 
         @JvmField
         val elemeLuckyStar = BooleanModelField(
@@ -210,6 +212,7 @@ class ElemeTask : ModelTask() {
                     Log.printStackTrace(t)
                 }
             } finally {
+                Status.setTemporaryStatusWithExpiry(FLAG_COOLDOWN, COOLDOWN_MS)
                 isTaskRunning.set(false)
                 executionLock.unlock()
             }
@@ -238,6 +241,9 @@ class ElemeTask : ModelTask() {
         }
         if (TaskCommon.IS_MODULE_SLEEP_TIME) {
             Log.runtime("💤 模块休眠时间【" + BaseModel.modelSleepTime.value + "】停止执行" + name + "任务！")
+            return false
+        }
+        if (Status.hasTemporaryStatusValid(FLAG_COOLDOWN)) {
             return false
         }
         // 「开始执行时间」此前只作为展示字段，框架从不读取，导致把它当作生效开关会误判。

@@ -68,7 +68,12 @@ abstract class BaseFlashSaleTask : ModelTask() {
         try {
             if (!shouldExecuteTask()) return
 
-            val targetTime = calculateTargetTime(System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            val targetTime = calculateTargetTime(now)
+            if (maxWaitWindowMs > 0 && targetTime - now > maxWaitWindowMs) {
+                Log.other("${name}ℹ️ 距开抢整点(${getTargetHour()}点)超过${maxWaitWindowMs / 60_000L}分钟，暂不构建参数及挂起等待")
+                return
+            }
 
             // 预构建兑换项和参数
             val items = prepareExchangeItems()
@@ -215,7 +220,7 @@ abstract class BaseFlashSaleTask : ModelTask() {
             }
             if (attempt < MAX_RETRY) {
                 try {
-                    Thread.sleep(RandomUtil.nextInt(1000, 2000).toLong())
+                    Thread.sleep(RandomUtil.nextInt(150, 300).toLong())
                 } catch (e: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return false
@@ -227,6 +232,9 @@ abstract class BaseFlashSaleTask : ModelTask() {
     }
 
     protected abstract val exchangeMode: ExchangeMode?
+
+    protected open val maxWaitWindowMs: Long
+        get() = 60 * 60 * 1000L
 
     protected open fun getTargetHour(): Long {
         return 10

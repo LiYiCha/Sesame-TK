@@ -44,6 +44,10 @@ public class StringDialog {
             fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.showActiveProfileDialog(c);
             return;
         }
+        if (modelField != null && "aiModelList".equals(modelField.getCode())) {
+            fansirsqi.xposed.sesame.task.AnswerAI.AnswerAiModelDialog.show(c, modelField);
+            return;
+        }
         AlertDialog editDialog = getEditDialog(c);
         if (msg != null) {
             editDialog.setMessage(msg);
@@ -59,8 +63,12 @@ public class StringDialog {
      */
     private static AlertDialog getEditDialog(Context c) {
         EditText edt = new EditText(c);
+        edt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        edt.setSingleLine(false);
+        edt.setHorizontallyScrolling(false);
         edt.setMinLines(5);
         edt.setMaxLines(15);
+        edt.setVerticalScrollBarEnabled(true);
         edt.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         edt.setScrollContainer(true);
         edt.setPadding(40, 30, 40, 30);
@@ -150,10 +158,15 @@ public class StringDialog {
      */
     private static AlertDialog getReadDialog(Context c) {
         EditText edt = new EditText(c);
-        edt.setInputType(InputType.TYPE_NULL);
+        edt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        edt.setKeyListener(null);
+        edt.setTextIsSelectable(true);
+        edt.setSingleLine(false);
+        edt.setHorizontallyScrolling(false);
         edt.setTextColor(Color.GRAY);
         edt.setMinLines(5);
         edt.setMaxLines(15);
+        edt.setVerticalScrollBarEnabled(true);
         edt.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
         edt.setScrollContainer(true);
         edt.setPadding(40, 30, 40, 30);

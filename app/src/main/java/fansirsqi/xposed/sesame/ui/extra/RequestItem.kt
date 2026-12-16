@@ -18,9 +18,10 @@ data class RequestItem @JsonCreator constructor(
     @JsonProperty("description") var description: String = "",
     @JsonProperty("method") var method: String = "",
     @JsonProperty("data") var data: String = "",
-    @JsonProperty("expanded") var expanded: Boolean = false
+    @JsonProperty("expanded") var expanded: Boolean = false,
+    @JsonProperty("allowConcurrent") var allowConcurrent: Boolean = false
 ) {
-    constructor(title: String, method: String, data: String) : this(0, title, "", method, data, false)
+    constructor(title: String, method: String, data: String) : this(0, title, "", method, data, false, false)
 
     // Compose 扩展函数
     fun toMap(): Map<String, Any> = mapOf(
@@ -29,7 +30,8 @@ data class RequestItem @JsonCreator constructor(
         "description" to description,
         "method" to method,
         "data" to data,
-        "expanded" to expanded
+        "expanded" to expanded,
+        "allowConcurrent" to allowConcurrent
     )
 
     companion object {
@@ -39,7 +41,8 @@ data class RequestItem @JsonCreator constructor(
             description = (map["description"] as? String) ?: "",
             method = map["method"] as String,
             data = map["data"] as String,
-            expanded = map["expanded"] as Boolean
+            expanded = map["expanded"] as Boolean,
+            allowConcurrent = (map["allowConcurrent"] as? Boolean) ?: false
         )
     }
 }

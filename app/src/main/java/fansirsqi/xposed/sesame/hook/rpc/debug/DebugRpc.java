@@ -2,9 +2,12 @@ package fansirsqi.xposed.sesame.hook.rpc.debug;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 
 import fansirsqi.xposed.sesame.hook.RequestManager;
 import fansirsqi.xposed.sesame.task.reserve.ReserveRpcCall;
+import fansirsqi.xposed.sesame.util.GlobalThreadPools;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.ResUtil;
 import fansirsqi.xposed.sesame.util.ThreadUtil;
@@ -31,47 +34,50 @@ public class DebugRpc {
         }
     }
 
+    private static final int MAX_IPC_RESULT_CHARS = 120_000;
+
+    private String safeIpcResult(String raw) {
+        if (raw == null) return "";
+        if (raw.length() <= MAX_IPC_RESULT_CHARS) return raw;
+        return raw.substring(0, MAX_IPC_RESULT_CHARS)
+                + "\n\n[已截断：原始响应共 " + raw.length() + " 字符，超过 IPC 安全传输阈值，完整内容请查看调试日志]";
+    }
+
     public void sendResult(String result) {
+        sendResult(result, -1);
+    }
+
+    public void sendResult(String result, int requestId) {
+        if (context == null) {
+            Log.error(TAG, "sendResult skipped: context is null");
+            return;
+        }
         Intent intent = new Intent("com.eg.android.AlipayGphone.sesame.rpcresponse");
         intent.setPackage("fansirsqi.xposed.sesame");
-        intent.putExtra("result", result);
+        intent.putExtra("result", safeIpcResult(result));
+        intent.putExtra("requestId", requestId);
         context.sendBroadcast(intent);
-        if (context != null) {
-            ToastUtil.makeText("Rpc--自定义响应广播成功",1).show();
-        }
+        new Handler(Looper.getMainLooper()).post(() -> {
+            try {
+                ToastUtil.makeText("Rpc--自定义响应广播成功", 1).show();
+            } catch (Throwable ignored) { }
+        });
     }
     //----------------------------------------------------------
     public String getName() {
         return "Rpc测试";
     }
     public void start(String broadcastFun, String broadcastData, String testType) {
-        new Thread() {
-            String broadcastFun;
-            String broadcastData;
-            String testType;
-            public Thread setData(String fun, String data, String type) {
-                broadcastFun = fun;
-                broadcastData = data;
-                testType = type;
-                return this;
-            }
-            @Override
-            public void run() {
-                switch (testType) {
+        start(broadcastFun, broadcastData, testType, -1);
+    }
+    public void start(String broadcastFun, String broadcastData, String testType, int requestId) {
+        GlobalThreadPools.INSTANCE.execute(() -> {
+            try {
+                switch (testType != null ? testType : "") {
                     case "Rpc":
                         String s = ReserveRpcCall.queryPost(broadcastFun, broadcastData);
                         Log.debugForce("收到测试消息:\n方法:" + broadcastFun + "\n数据:" + broadcastData + "\n结果:" + s);
-
-                        // 发送一次广播
-                        if (context != null) {
-                            Intent intent = new Intent("com.eg.android.AlipayGphone.sesame.rpcresponse");
-                            intent.setPackage("fansirsqi.xposed.sesame");
-                            intent.putExtra("result", s);
-                            context.sendBroadcast(intent);
-                            ToastUtil.makeText("Rpc--自定义响应广播成功", 1).show();
-                        } else {
-                            Log.error(TAG,"[Rpc]Context is null, cannot send broadcast");
-                        }
+                        sendResult(s, requestId);
                         break;
 
                     case "getNewTreeItems": // 获取新树上苗🌱信息
@@ -93,9 +99,11 @@ public class DebugRpc {
                         Log.debug("未知的测试类型: " + testType);
                         break;
                 }
+            } catch (Throwable t) {
+                Log.printStackTrace(TAG, t);
+                sendResult("请求执行异常: " + t.getMessage());
             }
-
-        }.setData(broadcastFun, broadcastData, testType).start();
+        });
     }
 
     private String test(String fun, String data) {

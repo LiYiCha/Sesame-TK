@@ -11,11 +11,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,10 +61,21 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
     val data by vm.data.collectAsState()
     val result by vm.result.collectAsState()
     val zoomed by vm.zoomed.collectAsState()
+    val defaultConcurrent by vm.defaultConcurrent.collectAsState()
+    val previousResult by vm.previousResult.collectAsState()
+    val prettyJson by vm.prettyJson.collectAsState()
+    val formattedResult by vm.formattedResult.collectAsState()
+    val diffLines by vm.diffLines.collectAsState()
+    val scheduleTasks by vm.scheduleTasks.collectAsState()
     val editingItem by vm.editingItem.collectAsState()
 
     val scroll = rememberScrollState()
     var showDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showScheduleDashboard by remember { mutableStateOf(false) }
+    var editingScheduleTask by remember { mutableStateOf<fansirsqi.xposed.sesame.hook.rpc.debug.RpcScheduleManager.RpcScheduleTask?>(null) }
+    var scheduleTargetItem by remember { mutableStateOf<RequestItem?>(null) }
+    var showDiffDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var importResult by remember { mutableStateOf("") }
@@ -71,14 +84,14 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    // 抽屉内发送后立即收起，响应的结果与日志直接展示在主页面
-    val drawerCallbacks = remember(callbacks, scope) {
-        object : Callbacks {
-            override fun onSend(id: Int) {
-                callbacks.onSend(id)
-                scope.launch { drawerState.close() }
-            }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        vm.refreshSchedules()
+    }
 
+    // 抽屉内发送时不自动关闭抽屉，避免连续测试多个请求时反复打开
+    val drawerCallbacks = remember(callbacks) {
+        object : Callbacks {
+            override fun onSend(id: Int) = callbacks.onSend(id)
             override fun onEdit(id: Int) = callbacks.onEdit(id)
             override fun onDelete(id: Int) = callbacks.onDelete(id)
             override fun onDuplicate(id: Int) = callbacks.onDuplicate(id)
@@ -96,7 +109,18 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 12.dp)
                 ) {
-                    RequestListScreen(vm, drawerCallbacks)
+                    RequestListScreen(
+                        vm = vm,
+                        callbacks = drawerCallbacks,
+                        onFillToConfig = { item ->
+                            vm.fillFromItem(item)
+                            scope.launch { drawerState.close() }
+                        },
+                        onScheduleItem = { item ->
+                            vm.refreshSchedules()
+                            scheduleTargetItem = item
+                        }
+                    )
                 }
             }
         }
@@ -123,8 +147,20 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
-                TextButton(onClick = { scope.launch { drawerState.open() } }) {
-                    Text("请求库")
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val activeCount = scheduleTasks.count { it.enabled && it.triggerTimeMillis > System.currentTimeMillis() }
+                    TextButton(onClick = {
+                        vm.refreshSchedules()
+                        showScheduleDashboard = true
+                    }) {
+                        Text(if (activeCount > 0) "定时 ($activeCount)" else "定时")
+                    }
+                    TextButton(onClick = { showSettingsDialog = true }) {
+                        Text("设置")
+                    }
+                    TextButton(onClick = { scope.launch { drawerState.open() } }) {
+                        Text("请求库")
+                    }
                 }
             }
 
@@ -182,10 +218,16 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                         onClick = { callbacks.onSend(-1) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
-                    ) { Text("测试") }
+                    ) {
+                        Text("测试")
+                    }
                     Button(
                         onClick = {
-                            val newItem = RequestItem(title = title.ifBlank { "未命名" }, method = method, data = data)
+                            val newItem = RequestItem(
+                                title = title.ifBlank { "未命名" },
+                                method = method,
+                                data = data
+                            ).apply { allowConcurrent = defaultConcurrent }
                             vm.add(newItem)
                         },
                         modifier = Modifier.weight(1f),
@@ -223,6 +265,8 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
         }
 
         // ========== 执行结果卡片 ==========
+        val contextForResult = LocalContext.current
+        val displayResult = if (prettyJson) formattedResult else result
         ElevatedCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
@@ -234,7 +278,35 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("执行结果", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { showDialog = true }) { Text("查看全部") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            onClick = { vm.togglePrettyJson() },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) { Text(if (prettyJson) "原文" else "格式化", fontSize = 12.sp) }
+                        TextButton(
+                            onClick = {
+                                if (displayResult.isNotBlank()) {
+                                    val cm = contextForResult.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("rpc_result", displayResult))
+                                    ToastUtil.showToast(contextForResult, "已复制结果")
+                                }
+                            },
+                            enabled = displayResult.isNotBlank(),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) { Text("复制", fontSize = 12.sp) }
+                        TextButton(
+                            onClick = {
+                                vm.computeDiffAsync()
+                                showDiffDialog = true
+                            },
+                            enabled = previousResult.isNotBlank() && result.isNotBlank(),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) { Text("对比", fontSize = 12.sp) }
+                        TextButton(
+                            onClick = { showDialog = true },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        ) { Text("全部", fontSize = 12.sp) }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(
@@ -244,12 +316,112 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = result.ifBlank { "等待结果…" },
+                        text = displayResult.ifBlank { "等待结果…" },
                         style = if (zoomed) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyMedium,
-                        color = if (result.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                        color = if (displayResult.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
+        }
+        if (showSettingsDialog) {
+            AlertDialog(
+                onDismissRequest = { showSettingsDialog = false },
+                title = { Text("请求设置", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("新请求默认并发", style = MaterialTheme.typography.bodyLarge)
+                            Switch(
+                                checked = defaultConcurrent,
+                                onCheckedChange = { vm.setDefaultConcurrent(it) }
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { vm.setAllConcurrent(true) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("全部并发") }
+                            OutlinedButton(
+                                onClick = { vm.setAllConcurrent(false) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("全部串行") }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showSettingsDialog = false }) { Text("关闭") }
+                }
+            )
+        }
+        if (showScheduleDashboard) {
+            RpcScheduleDashboardDialog(
+                tasks = scheduleTasks,
+                canCreateCurrent = method.isNotBlank(),
+                onCreateCurrent = {
+                    editingScheduleTask = null
+                    scheduleTargetItem = RequestItem(title = title.ifBlank { method }, method = method, data = data)
+                },
+                onEditTask = { task ->
+                    editingScheduleTask = task
+                    scheduleTargetItem = RequestItem(title = task.title, method = task.method, data = task.data)
+                },
+                onToggleEnabled = { taskId, enabled ->
+                    vm.toggleScheduleEnabled(contextForResult, taskId, enabled)
+                },
+                onDeleteTask = { taskId ->
+                    vm.deleteSchedule(contextForResult, taskId)
+                },
+                onClearInactive = {
+                    vm.clearInactiveSchedules(contextForResult)
+                },
+                onDismiss = { showScheduleDashboard = false }
+            )
+        }
+        val targetForSchedule = scheduleTargetItem
+        if (targetForSchedule != null) {
+            RpcScheduleDialog(
+                context = contextForResult,
+                currentTitle = targetForSchedule.title,
+                currentMethod = targetForSchedule.method,
+                currentData = targetForSchedule.data,
+                editingTask = editingScheduleTask,
+                tasks = scheduleTasks,
+                onAddSchedule = { triggerMs, repeat, interval, keyword ->
+                    vm.addSchedule(
+                        contextForResult,
+                        targetForSchedule.title,
+                        targetForSchedule.method,
+                        targetForSchedule.data,
+                        triggerMs,
+                        repeat,
+                        interval,
+                        keyword
+                    )
+                },
+                onUpdateSchedule = { taskId, triggerMs, repeat, interval, keyword ->
+                    vm.updateSchedule(contextForResult, taskId, triggerMs, repeat, interval, keyword)
+                },
+                onDeleteSchedule = { taskId ->
+                    vm.deleteSchedule(contextForResult, taskId)
+                },
+                onDismiss = {
+                    scheduleTargetItem = null
+                    editingScheduleTask = null
+                }
+            )
+        }
+        if (showDiffDialog) {
+            RpcDiffDialog(
+                diffLines = diffLines,
+                onDismiss = { showDiffDialog = false }
+            )
         }
         if (showDialog) {
             AlertDialog(
@@ -262,7 +434,7 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
                         modifier = Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState())
                     ) {
                         SelectionContainer {
-                            Text(result.ifBlank { "暂无内容" }, style = MaterialTheme.typography.bodyMedium)
+                            Text(displayResult.ifBlank { "暂无内容" }, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }

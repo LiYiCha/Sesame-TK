@@ -1,136 +1,33 @@
 package fansirsqi.xposed.sesame.task.exchange
 
-import org.json.JSONArray
-import org.json.JSONObject
-import fansirsqi.xposed.sesame.entity.MemberBenefit
-import fansirsqi.xposed.sesame.hook.RequestManager
 import fansirsqi.xposed.sesame.model.ModelGroup
 import fansirsqi.xposed.sesame.model.modelFieldExt.BooleanModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.IntegerModelField
-import fansirsqi.xposed.sesame.model.modelFieldExt.SelectModelField
-import fansirsqi.xposed.sesame.util.DataStore
+import fansirsqi.xposed.sesame.task.otherTask2.GameCenterGoldRpc
 import fansirsqi.xposed.sesame.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 
 class GameCenterGoldEX : BaseFlashSaleTask() {
 
     companion object {
         private const val TAG = "游戏金币EX🎮"
-        private const val CACHE_KEY_GAMECENTER_GOLD_ITEMS = "gamecenter_gold_exchange_items_cache"
+        private const val TARGET_PRIZE_AMOUNT = 10.0
 
-        private const val QUERY_METHOD = "com.alipay.gamecenteruprod.biz.rpc.p2e.queryGoldExgPrizePage"
-        private const val EXCHANGE_METHOD = "com.alipay.gamecenteruprod.biz.rpc.p2e.doGoldMallPrizeExchange"
-        private const val QUERY_PARAMS = "[{\"__git\":\"9e159d58cce04c13a\"}]"
-        private const val ACTIVITY_ID = "CY26_JULY_WALK_GRID"
-
-        /**
-         * 供 UI 主线程调用，只读 DataStore 缓存，不做任何网络请求。
-         */
-        @JvmStatic
-        fun getExchangeItemListForUI(): List<MemberBenefit> {
-            try {
-                val cacheContent = DataStore.get(CACHE_KEY_GAMECENTER_GOLD_ITEMS, String::class.java)
-                if (!cacheContent.isNullOrEmpty()) {
-                    val cacheData = JSONObject(cacheContent)
-                    val itemsArray = cacheData.optJSONArray("items")
-                    if (itemsArray != null && itemsArray.length() > 0) {
-                        val benefits = mutableListOf<MemberBenefit>()
-                        for (i in 0 until itemsArray.length()) {
-                            val item = itemsArray.getJSONObject(i)
-                            val id = item.optString("id")
-                            val name = item.optString("name")
-                            if (id.isNotEmpty()) {
-                                benefits.add(MemberBenefit(id, name))
-                            }
-                        }
-                        return benefits
-                    }
-                }
-            } catch (e: Exception) {
-                Log.error(TAG, "从 DataStore 读取游戏金币缓存异常: ${e.message}")
-            }
-            return listOf(MemberBenefit("", "暂无数据 (请确保已开启开关并自动加载列表)"))
-        }
-
-        /**
-         * 从 API 刷新游戏中心金币兑换商品列表并写入缓存（只能在后台线程调用）
-         */
-        @JvmStatic
-        fun refreshItemsFromAPI(): List<MemberBenefit> {
-            return try {
-                val response = RequestManager.requestString(QUERY_METHOD, QUERY_PARAMS)
-                if (response.isEmpty()) {
-                    Log.error(TAG, "⚠️ 获取游戏金币商品列表返回为空")
-                    return emptyList()
-                }
-                val json = JSONObject(response)
-                if (!json.optBoolean("success", false)) {
-                    Log.error(TAG, "⚠️ 获取游戏金币商品列表失败: $json")
-                    return emptyList()
-                }
-                val dataObj = json.optJSONObject("data") ?: return emptyList()
-                val mallModule = dataObj.optJSONObject("mallModule") ?: return emptyList()
-                val prizesArray = mallModule.optJSONArray("prizes") ?: return emptyList()
-
-                val benefits = mutableListOf<MemberBenefit>()
-                val itemsList = JSONArray()
-
-                for (i in 0 until prizesArray.length()) {
-                    val prize = prizesArray.getJSONObject(i)
-                    val prizeId = prize.optString("prizeId")
-                    val name = prize.optString("name")
-                    val consumeGoldAmount = prize.optInt("consumeGoldAmount", 0)
-                    val sendSign = prize.optString("sendSign")
-                    val outBizNo = prize.optString("outBizNo")
-                    val prizeType = prize.optString("prizeType")
-                    val stockText = prize.optString("stockText", "")
-
-                    if (prizeId.isEmpty()) continue
-
-                    val isLafite = "LAFITE_PRIZE" == prizeType
-                    val suffix = if (isLafite) " [需0.01元支付下单]" else ""
-                    val stockDesc = if (stockText.isNotEmpty()) " ($stockText)" else ""
-                    val displayName = "$name [${consumeGoldAmount}金币]$stockDesc$suffix"
-
-                    benefits.add(MemberBenefit(prizeId, displayName))
-                    itemsList.put(JSONObject().apply {
-                        put("id", prizeId)
-                        put("name", displayName)
-                        put("prizeName", name)
-                        put("consumeGoldAmount", consumeGoldAmount)
-                        put("sendSign", sendSign)
-                        put("outBizNo", outBizNo)
-                        put("prizeType", prizeType)
-                        put("stockText", stockText)
-                    })
-                }
-
-                if (benefits.isNotEmpty()) {
-                    val cacheData = JSONObject().apply {
-                        put("items", itemsList)
-                        put("timestamp", System.currentTimeMillis())
-                    }
-                    DataStore.put(CACHE_KEY_GAMECENTER_GOLD_ITEMS, cacheData.toString())
-                }
-                benefits
-            } catch (e: Exception) {
-                Log.error(TAG, "获取游戏金币商品列表异常: ${e.message}")
-                emptyList()
-            }
-        }
+        private fun extractCashPrizes(dataObj: JSONObject): JSONArray? =
+            GameCenterGoldRpc.extractCashPrizes(dataObj)
     }
 
-    // 由外部注入的配置字段
     var enableGameCenterGold: BooleanModelField? = null
-    var gameCenterGoldList: SelectModelField? = null
     var targetHourField: IntegerModelField? = null
 
     override fun getName(): String = "游戏金币EX🎮"
     override fun getGroup(): ModelGroup = ModelGroup.EXCHANGE
     override fun getIcon(): String = "AntSports.png"
 
-    /** 目标开抢整点：读取 UI 设置的整点（0-23点，默认20点） */
+    /** 目标开抢整点：默认 0 点（0点刷新限量现金红包库存） */
     override fun getTargetHour(): Long {
-        val hour = targetHourField?.value ?: 20
+        val hour = targetHourField?.value ?: 0
         return hour.toLong()
     }
 
@@ -141,95 +38,89 @@ class GameCenterGoldEX : BaseFlashSaleTask() {
         get() = "GameCenterGoldEX"
 
     override fun buildExchangeItems(): List<ExchangeItem> {
-        try {
-            // 1. 获取选中的商品ID
-            val selectedIds = gameCenterGoldList?.value?.filter { it.isNotEmpty() }
-            if (selectedIds.isNullOrEmpty()) {
-                Log.other("$TAG ❌ 未选择任何秒杀/兑换商品，任务终止")
-                return emptyList()
-            }
-
-            // 2. 从 API 重新拉取最新商品与加签 sendSign
-            val response = RequestManager.requestString(QUERY_METHOD, QUERY_PARAMS)
+        return try {
+            val response = GameCenterGoldRpc.queryGoldExgPrizePage()
             if (response.isEmpty()) {
-                Log.error(TAG, "拉取游戏金币商品列表失败，任务终止")
+                Log.error(TAG, "拉取游戏金币红包列表失败，任务终止")
                 return emptyList()
             }
             val json = JSONObject(response)
             if (!json.optBoolean("success", false)) {
-                Log.error(TAG, "拉取游戏金币商品列表返回错误: ${json.optString("errorMsg")}")
+                Log.error(TAG, "拉取游戏金币红包列表返回错误: ${json.optString("errorMsg")}")
                 return emptyList()
             }
             val dataObj = json.optJSONObject("data") ?: return emptyList()
-            val mallModule = dataObj.optJSONObject("mallModule") ?: return emptyList()
-            val prizesArray = mallModule.optJSONArray("prizes") ?: JSONArray()
+            val currentGold = dataObj.optJSONObject("assetModuleVO")
+                ?.optString("goldAmount")?.toLongOrNull() ?: 0L
+            val prizesArray = extractCashPrizes(dataObj) ?: return emptyList()
 
-            val apiItemsMap = mutableMapOf<String, JSONObject>()
-            for (i in 0 until prizesArray.length()) {
-                val prize = prizesArray.getJSONObject(i)
-                val prizeId = prize.optString("prizeId")
-                if (prizeId.isNotEmpty()) {
-                    apiItemsMap[prizeId] = prize
-                }
-            }
-
-            // 3. 构建秒杀条目
             val resultList = mutableListOf<ExchangeItem>()
-            for (prizeId in selectedIds) {
-                val prizeObj = apiItemsMap[prizeId] ?: continue
-                val prizeName = prizeObj.optString("name")
-                val consumeGoldAmount = prizeObj.optInt("consumeGoldAmount", 0)
+            for (i in 0 until prizesArray.length()) {
+                val prizeObj = prizesArray.getJSONObject(i)
+                val prizeConfigId = prizeObj.optString("prizeConfigId")
+                if (prizeConfigId.isEmpty()) continue
+                val amountStr = prizeObj.optString("prizeAmount")
+                val amountNum = amountStr.toDoubleOrNull()
+                if (amountNum != TARGET_PRIZE_AMOUNT) continue
 
-                val item = ExchangeItem(prizeId, 0.0, consumeGoldAmount, prizeName)
-                resultList.add(item)
+                val unit = prizeObj.optString("prizeUnit", "元")
+                val consumeGold = prizeObj.optJSONObject("confirmPopup")?.optString("consumeGold")
+                    ?.toIntOrNull() ?: prizeObj.optInt("consumeGold", 0)
+                val title = "${amountStr}${unit}现金红包"
+                if (consumeGold > 0 && currentGold < consumeGold) {
+                    Log.other("$TAG ℹ️ [$title] 当前金币 $currentGold 不足 ${consumeGold}，跳过构建")
+                    continue
+                }
+                resultList.add(ExchangeItem(prizeConfigId, 0.0, consumeGold, title))
             }
-            return resultList
+            if (resultList.isEmpty()) {
+                Log.other("$TAG ℹ️ 未匹配到可构建的 10 元现金红包")
+            }
+            resultList
         } catch (e: Exception) {
             Log.error(TAG, "构建秒杀条目失败: ${e.message}")
-            return emptyList()
+            emptyList()
         }
     }
 
     override fun tryExchange(item: ExchangeItem): Boolean {
+        return buildLiveParams(item, logBuild = true)
+    }
+
+    private fun buildLiveParams(item: ExchangeItem, logBuild: Boolean = false): Boolean {
         return try {
-            val response = RequestManager.requestString(QUERY_METHOD, QUERY_PARAMS)
+            val response = GameCenterGoldRpc.queryGoldExgPrizePage()
             if (response.isEmpty()) {
-                Log.error(TAG, "获取商品最新加签失败，prizeId: ${item.code}")
+                Log.error(TAG, "获取红包最新加签失败，prizeConfigId: ${item.code}")
                 return false
             }
             val json = JSONObject(response)
             val dataObj = json.optJSONObject("data") ?: return false
-            val mallModule = dataObj.optJSONObject("mallModule") ?: return false
-            val prizesArray = mallModule.optJSONArray("prizes") ?: return false
+            val prizesArray = extractCashPrizes(dataObj) ?: return false
 
             var prizeObj: JSONObject? = null
             for (i in 0 until prizesArray.length()) {
                 val prize = prizesArray.getJSONObject(i)
-                if (prize.optString("prizeId") == item.code) {
+                if (prize.optString("prizeConfigId") == item.code) {
                     prizeObj = prize
                     break
                 }
             }
             if (prizeObj == null) {
-                Log.error(TAG, "未在最新商品列表中查找到 prizeId: ${item.code}")
+                Log.error(TAG, "未在最新红包列表中查找到 prizeConfigId: ${item.code}")
                 return false
             }
 
-            val sendSign = prizeObj.optString("sendSign")
-            val outBizNo = prizeObj.optString("outBizNo")
-            val prizeType = prizeObj.optString("prizeType")
-
-            val requestParamObj = JSONObject().apply {
-                put("__git", "9e159d58cce04c13a")
-                put("activityId", ACTIVITY_ID)
-                put("prizeId", item.code)
-                put("sendSign", sendSign)
-                put("outBizNo", outBizNo)
-                put("prizeType", prizeType) // 附带类型供后续判定
+            item.exchangeParams = GameCenterGoldRpc.buildExchangeParams(
+                prizeConfigId = item.code,
+                outBizNo = prizeObj.optString("outBizNo"),
+                sendSign = prizeObj.optString("sendSign"),
+                sendSignNew = prizeObj.optString("sendSignNew"),
+                withdrawalTierType = prizeObj.optString("withdrawalTierType")
+            )
+            if (logBuild) {
+                Log.other("$TAG ✅ 已准备 [${item.name}] 秒杀参数 (状态: ${prizeObj.optString("prizeStatusText")})")
             }
-            val paramsArray = JSONArray().put(requestParamObj)
-            item.exchangeParams = paramsArray
-            Log.other("$TAG ✅ 成功构建 [${item.name}] 最新秒杀参数")
             true
         } catch (e: Exception) {
             Log.error(TAG, "构建秒杀参数异常 [${item.name}]: ${e.message}")
@@ -239,20 +130,20 @@ class GameCenterGoldEX : BaseFlashSaleTask() {
 
     override fun sendExchangeRequest(params: JSONArray, item: ExchangeItem): Boolean {
         return try {
-            val responseStr = RequestManager.requestString(EXCHANGE_METHOD, params.toString())
+            // 0点开抢瞬间先现拉一次最新 outBizNo / sendSignNew（抢光状态下预构建时可能无 outBizNo）
+            buildLiveParams(item, logBuild = false)
+            val liveParams = item.exchangeParams ?: params
+            val responseStr = GameCenterGoldRpc.doGoldExchangePrize(liveParams)
             if (responseStr.isEmpty()) {
                 Log.other("$TAG ❌ 兑换 [${item.name}] 返回为空")
                 return false
             }
             val resJson = JSONObject(responseStr)
             if (resJson.optBoolean("success", false)) {
-                val reqObj = params.optJSONObject(0)
-                val prizeType = reqObj?.optString("prizeType", "") ?: ""
-                if ("LAFITE_PRIZE" == prizeType) {
-                    Log.other("$TAG 🎉 成功秒杀到实物下单资格 [${item.name}]！")
-                } else {
-                    Log.other("$TAG 🎉 成功秒杀/兑换到奖品 [${item.name}]！")
-                }
+                val arrivalTips = resJson.optJSONObject("data")
+                    ?.optString("arrivalTips", "现金已发放至【支付宝-余额】")
+                    ?: "现金已发放至【支付宝-余额】"
+                Log.other("$TAG 🎉 现金提现成功 [${item.name}] $arrivalTips")
                 true
             } else {
                 val errorMsg = resJson.optString("errorMsg", "未知错误")

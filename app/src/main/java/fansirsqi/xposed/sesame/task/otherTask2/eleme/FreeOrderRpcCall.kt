@@ -1,6 +1,5 @@
 package fansirsqi.xposed.sesame.task.otherTask2.eleme
 
-import fansirsqi.xposed.sesame.hook.internal.LocationHelper
 import org.json.JSONObject
 
 /**
@@ -13,18 +12,11 @@ object FreeOrderRpcCall {
     const val API_TBET_SEND = "mtop.alsc.upp.tbet.send"
     const val ASAC_TBET_SEND = "alscIEHa9RGen8cRSFu1rN"
 
-    private fun getCoordinates(): Pair<Double, Double> {
-        val loc = LocationHelper.getLocation()
-        val lat = loc?.optString("latitude")?.toDoubleOrNull() ?: 31.2304
-        val lng = loc?.optString("longitude")?.toDoubleOrNull() ?: 121.4737
-        return Pair(lat, lng)
-    }
-
     /**
      * 领取 3 张 5 元爆红包（免单与外卖专享权益）
      */
     fun sendBet(cookie: String): JSONObject? {
-        val (lat, lng) = getCoordinates()
+        val (lat, lng) = LuckyStarRpcCall.getCoordinates()
         val uid = runCatching { fansirsqi.xposed.sesame.util.maps.UserMap.currentUid }.getOrNull().orEmpty()
         val extObj = JSONObject().apply {
             put("subSubChannel", "miniapp.alipay.et")

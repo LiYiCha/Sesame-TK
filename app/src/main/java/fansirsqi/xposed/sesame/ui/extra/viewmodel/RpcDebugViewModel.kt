@@ -1,10 +1,19 @@
 package fansirsqi.xposed.sesame.ui.extra.viewmodel
 
+import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import fansirsqi.xposed.sesame.hook.rpc.debug.RpcScheduleManager
 import fansirsqi.xposed.sesame.ui.extra.RequestItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 /**
  * RPC 调试 ViewModel
@@ -32,6 +41,83 @@ class RpcDebugViewModel : ViewModel() {
 
     private val _zoomed = MutableStateFlow(false)
     val zoomed: StateFlow<Boolean> = _zoomed.asStateFlow()
+
+    private val _sendingIds = MutableStateFlow<Set<Int>>(emptySet())
+    val sendingIds: StateFlow<Set<Int>> = _sendingIds.asStateFlow()
+
+    private val _defaultConcurrent = MutableStateFlow(false)
+    val defaultConcurrent: StateFlow<Boolean> = _defaultConcurrent.asStateFlow()
+
+    private val _previousResult = MutableStateFlow("")
+    val previousResult: StateFlow<String> = _previousResult.asStateFlow()
+
+    private val _prettyJson = MutableStateFlow(false)
+    val prettyJson: StateFlow<Boolean> = _prettyJson.asStateFlow()
+
+    private val _formattedResult = MutableStateFlow("")
+    val formattedResult: StateFlow<String> = _formattedResult.asStateFlow()
+
+    enum class DiffType { SAME, ADDED, REMOVED }
+    data class DiffLine(val prefix: String, val text: String, val type: DiffType)
+
+    private val _diffLines = MutableStateFlow<List<DiffLine>>(emptyList())
+    val diffLines: StateFlow<List<DiffLine>> = _diffLines.asStateFlow()
+
+    private val _scheduleTasks = MutableStateFlow<List<RpcScheduleManager.RpcScheduleTask>>(emptyList())
+    val scheduleTasks: StateFlow<List<RpcScheduleManager.RpcScheduleTask>> = _scheduleTasks.asStateFlow()
+
+    fun markSending(id: Int) {
+        if (id < 0) return
+        _sendingIds.value = _sendingIds.value + id
+    }
+
+    fun clearSending(id: Int) {
+        if (id < 0) return
+        _sendingIds.value = _sendingIds.value - id
+    }
+
+    fun isItemSending(id: Int): Boolean = _sendingIds.value.contains(id)
+
+    fun setDefaultConcurrent(allow: Boolean) {
+        _defaultConcurrent.value = allow
+    }
+
+    fun toggleItemConcurrent(id: Int) {
+        _items.value = _items.value.map { item ->
+            if (item.id == id) {
+                val next = !item.allowConcurrent
+                if (next) clearSending(id)
+                item.copy(allowConcurrent = next)
+            } else item
+        }
+    }
+
+    fun setItemsConcurrent(ids: Set<Int>, allow: Boolean) {
+        if (ids.isEmpty()) return
+        _items.value = _items.value.map { item ->
+            if (ids.contains(item.id)) {
+                if (allow) clearSending(item.id)
+                item.copy(allowConcurrent = allow)
+            } else item
+        }
+    }
+
+    fun setAllConcurrent(allow: Boolean) {
+        if (allow) _sendingIds.value = emptySet()
+        _items.value = _items.value.map { it.copy(allowConcurrent = allow) }
+    }
+
+    fun deleteItems(ids: Set<Int>) {
+        if (ids.isEmpty()) return
+        _items.value = _items.value.filterNot { ids.contains(it.id) }
+        _sendingIds.value = _sendingIds.value - ids
+    }
+
+    fun fillFromItem(item: RequestItem) {
+        _title.value = item.title
+        _method.value = item.method
+        _data.value = item.data
+    }
 
     /**
      * 生成下一个唯一 id
@@ -83,6 +169,13 @@ class RpcDebugViewModel : ViewModel() {
         validateUniqueIds()
     }
 
+    fun addIfAbsent(item: RequestItem): Boolean {
+        val exists = _items.value.any { it.method == item.method && it.data == item.data }
+        if (exists) return false
+        add(item)
+        return true
+    }
+
     fun update(item: RequestItem) {
         _items.value = _items.value.map { if (it.id == item.id) item else it }
     }
@@ -125,7 +218,195 @@ class RpcDebugViewModel : ViewModel() {
     }
 
     // 结果与输入更新
-    fun updateResult(text: String) { _result.value = text }
+    fun updateResult(text: String) {
+        val current = _result.value
+        if (current.isNotBlank() && current != text) {
+            _previousResult.value = current
+        }
+        _result.value = text
+        if (_prettyJson.value) {
+            formatResultAsync(text)
+        } else {
+            _formattedResult.value = text
+        }
+    }
+
+    fun togglePrettyJson() {
+        val next = !_prettyJson.value
+        _prettyJson.value = next
+        if (next) {
+            formatResultAsync(_result.value)
+        } else {
+            _formattedResult.value = _result.value
+        }
+    }
+
+    private fun formatResultAsync(raw: String) {
+        viewModelScope.launch(Dispatchers.Default) {
+            _formattedResult.value = formatJsonSafe(raw)
+        }
+    }
+
+    private fun formatJsonSafe(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > 100_000) return raw
+        return try {
+            when {
+                trimmed.startsWith("{") -> JSONObject(trimmed).toString(2)
+                trimmed.startsWith("[") -> JSONArray(trimmed).toString(2)
+                else -> raw
+            }
+        } catch (_: Exception) {
+            raw
+        }
+    }
+
+    fun computeDiffAsync() {
+        val oldRaw = _previousResult.value
+        val newRaw = _result.value
+        viewModelScope.launch(Dispatchers.Default) {
+            val oldLines = formatJsonSafe(oldRaw).lines().take(400)
+            val newLines = formatJsonSafe(newRaw).lines().take(400)
+            _diffLines.value = computeLineDiff(oldLines, newLines)
+        }
+    }
+
+    private fun computeLineDiff(oldLines: List<String>, newLines: List<String>): List<DiffLine> {
+        val m = oldLines.size
+        val n = newLines.size
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in m - 1 downTo 0) {
+            for (j in n - 1 downTo 0) {
+                dp[i][j] = if (oldLines[i] == newLines[j]) {
+                    dp[i + 1][j + 1] + 1
+                } else {
+                    maxOf(dp[i + 1][j], dp[i][j + 1])
+                }
+            }
+        }
+        val out = mutableListOf<DiffLine>()
+        var i = 0
+        var j = 0
+        while (i < m && j < n) {
+            if (oldLines[i] == newLines[j]) {
+                out.add(DiffLine("  ", oldLines[i], DiffType.SAME))
+                i++
+                j++
+            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+                out.add(DiffLine("- ", oldLines[i], DiffType.REMOVED))
+                i++
+            } else {
+                out.add(DiffLine("+ ", newLines[j], DiffType.ADDED))
+                j++
+            }
+        }
+        while (i < m) {
+            out.add(DiffLine("- ", oldLines[i], DiffType.REMOVED))
+            i++
+        }
+        while (j < n) {
+            out.add(DiffLine("+ ", newLines[j], DiffType.ADDED))
+            j++
+        }
+        return out
+    }
+
+    fun refreshSchedules() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _scheduleTasks.value = RpcScheduleManager.loadTasks()
+        }
+    }
+
+    fun addSchedule(
+        context: Context,
+        title: String,
+        method: String,
+        data: String,
+        triggerTimeMillis: Long,
+        repeatCount: Int,
+        intervalMs: Long,
+        stopKeyword: String
+    ) {
+        val task = RpcScheduleManager.RpcScheduleTask(
+            id = UUID.randomUUID().toString().take(8),
+            title = title.ifBlank { method },
+            method = method.trim(),
+            data = data,
+            triggerTimeMillis = triggerTimeMillis,
+            repeatCount = repeatCount.coerceIn(1, 100),
+            intervalMs = intervalMs.coerceIn(0L, 10_000L),
+            stopKeyword = stopKeyword.trim(),
+            enabled = true
+        )
+        val appCtx = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = RpcScheduleManager.loadTasks() + task
+            RpcScheduleManager.saveTasks(updated)
+            _scheduleTasks.value = updated
+            appCtx.sendBroadcast(Intent(RpcScheduleManager.ACTION_SYNC))
+        }
+    }
+
+    fun deleteSchedule(context: Context, taskId: String) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = RpcScheduleManager.loadTasks().filterNot { it.id == taskId }
+            RpcScheduleManager.saveTasks(updated)
+            _scheduleTasks.value = updated
+            appCtx.sendBroadcast(Intent(RpcScheduleManager.ACTION_SYNC))
+        }
+    }
+
+    fun toggleScheduleEnabled(context: Context, taskId: String, enabled: Boolean) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = RpcScheduleManager.loadTasks().map {
+                if (it.id == taskId) it.copy(enabled = enabled) else it
+            }
+            RpcScheduleManager.saveTasks(updated)
+            _scheduleTasks.value = updated
+            appCtx.sendBroadcast(Intent(RpcScheduleManager.ACTION_SYNC))
+        }
+    }
+
+    fun updateSchedule(
+        context: Context,
+        taskId: String,
+        triggerTimeMillis: Long,
+        repeatCount: Int,
+        intervalMs: Long,
+        stopKeyword: String
+    ) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = RpcScheduleManager.loadTasks().map {
+                if (it.id == taskId) {
+                    it.copy(
+                        triggerTimeMillis = triggerTimeMillis,
+                        repeatCount = repeatCount.coerceIn(1, 100),
+                        intervalMs = intervalMs.coerceIn(0L, 10_000L),
+                        stopKeyword = stopKeyword.trim(),
+                        enabled = true,
+                        lastStatus = ""
+                    )
+                } else it
+            }
+            RpcScheduleManager.saveTasks(updated)
+            _scheduleTasks.value = updated
+            appCtx.sendBroadcast(Intent(RpcScheduleManager.ACTION_SYNC))
+        }
+    }
+
+    fun clearInactiveSchedules(context: Context) {
+        val appCtx = context.applicationContext
+        val now = System.currentTimeMillis()
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = RpcScheduleManager.loadTasks().filter { it.enabled && it.triggerTimeMillis > now }
+            RpcScheduleManager.saveTasks(updated)
+            _scheduleTasks.value = updated
+            appCtx.sendBroadcast(Intent(RpcScheduleManager.ACTION_SYNC))
+        }
+    }
     fun updateTitle(text: String) { _title.value = text }
     fun updateMethod(text: String) {
         _method.value = text

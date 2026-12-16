@@ -365,8 +365,13 @@ internal object HttpHooks {
                                         val url = reqJson?.get("url")?.toString()
                                         val headersMap = reqJson?.get("headers") as? Map<*, *>
                                         val cookie = headersMap?.get("cookie")?.toString() ?: headersMap?.get("Cookie")?.toString()
-                                        if (!cookie.isNullOrEmpty() && (url?.contains("ele.me") == true || url?.contains("2021005151656223") == true)) {
-                                            fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.saveCapturedCookie(cookie)
+                                        if (url?.contains("ele.me") == true || url?.contains("2021005151656223") == true) {
+                                            if (headersMap != null) {
+                                                fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.saveCapturedHeaders(headersMap)
+                                            }
+                                            if (!cookie.isNullOrEmpty()) {
+                                                fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.saveCapturedCookie(cookie)
+                                            }
                                         }
                                         if (fansirsqi.xposed.sesame.util.CaptureFilter.isNoiseUrl(url)) {
                                             hookSlot.get()!!.addLast(null)

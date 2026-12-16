@@ -127,15 +127,19 @@ public class MemberNew extends BaseCommTask {
                 initSuccess = true;
                 // 2. 处理签到
                 if (handleSignInSafe() && !hasError1009) {
-                    // 3. 处理任务列表
+                    // 3. 优先处理首页宝箱与视频浮球（避免后续任务列表触发 1009 后影响浮球领取）
+                    handBox();
+                    // 4. 处理任务列表
                     handleTaskListsSafe();
-                    // 4. 游戏中心 60 秒召回任务
+                    // 5. 游戏中心 60 秒召回任务
                     handleGame60sSafe();
+                } else {
+                    handBox();
                 }
+            } else {
+                // 会员任务限流冷却时，仍可独立尝试首页宝箱/视频浮球
+                handBox();
             }
-            
-            // 宝箱任务独立运行，不受会员任务限流影响
-            handBox();
             
             if (initSuccess && !hasError1009) {
                 // 4. 处理累积奖励
@@ -1327,23 +1331,36 @@ public class MemberNew extends BaseCommTask {
                 return;
             }
             
+            JSONObject root = json.optJSONObject("data") != null ? json.optJSONObject("data") : json;
             String bizNo = json.optString("bizNo");
-            JSONObject currentTaskInfo = json.optJSONObject("currentTaskInfo");
-            JSONObject currentVideoTaskInfo = json.optJSONObject("currentVideoTaskInfo");
+            if (bizNo.isEmpty()) bizNo = root.optString("bizNo");
+            if (bizNo.isEmpty()) bizNo = root.optString("templateId");
+            JSONObject currentTaskInfo = root.optJSONObject("currentTaskInfo");
+            if (currentTaskInfo == null) currentTaskInfo = json.optJSONObject("currentTaskInfo");
+            if (currentTaskInfo == null) currentTaskInfo = root.optJSONObject("nextTaskInfo");
+            JSONObject currentVideoTaskInfo = root.optJSONObject("currentVideoTaskInfo");
+            if (currentVideoTaskInfo == null) currentVideoTaskInfo = json.optJSONObject("currentVideoTaskInfo");
+            if (currentVideoTaskInfo == null) currentVideoTaskInfo = root.optJSONObject("videoTaskInfo");
+            if (currentVideoTaskInfo == null) currentVideoTaskInfo = json.optJSONObject("videoTaskInfo");
+            if (currentVideoTaskInfo == null) currentVideoTaskInfo = root.optJSONObject("nextVideoTaskInfo");
+            if (bizNo.isEmpty() && currentTaskInfo != null) {
+                bizNo = currentTaskInfo.optString("bizNo");
+            }
             if (bizNo.isEmpty() && currentVideoTaskInfo != null) {
                 bizNo = currentVideoTaskInfo.optString("bizNo");
             }
 
             if (currentTaskInfo == null && currentVideoTaskInfo == null && bizNo.isEmpty()) {
-                Log.runtime(TAG, "宝箱/视频浮球任务信息为空");
+                Log.runtime(TAG, "宝箱/视频浮球任务信息为空: " + queryResponse);
                 return;
             }
 
             // 2. 处理开宝箱或视频浮球触发
             if (currentTaskInfo != null) {
                 String taskStatus = currentTaskInfo.optString("taskStatus");
-                if ("PROCESSING".equals(taskStatus)) {
-                    String taskBizNo = currentTaskInfo.optString("bizNo");
+                if (!"SUCCESS".equalsIgnoreCase(taskStatus) && !"FINISHED".equalsIgnoreCase(taskStatus)
+                        && !"RECEIVED".equalsIgnoreCase(taskStatus)) {
+                    String taskBizNo = currentTaskInfo.optString("bizNo", bizNo);
                     int awardNum = currentTaskInfo.optInt("awardNum");
 
                     JSONObject triggerResult = new JSONObject(AntMemberRpcCall.triggerSignFloatingBall(taskBizNo));
@@ -1365,29 +1382,34 @@ public class MemberNew extends BaseCommTask {
                     TimeUtil.sleep(RandomUtil.nextInt(2000, 4000));
                 }
             }
-            if (currentVideoTaskInfo != null && "PROCESSING".equals(currentVideoTaskInfo.optString("taskStatus"))) {
-                String videoBizNo = currentVideoTaskInfo.optString("bizNo", bizNo);
-                java.util.Set<String> visitedVideoBizNos = new java.util.HashSet<>();
-                for (int round = 1; round <= 20; round++) {
-                    if (videoBizNo.isEmpty() || !visitedVideoBizNos.add(videoBizNo)) break;
-                    TimeUtil.sleep(RandomUtil.nextInt(16000, 22000));
-                    String trigStr = fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall
-                            .triggerSignFloatingBallByType(videoBizNo, "AD_VIDEO_TASK");
-                    if (trigStr == null || trigStr.isEmpty()) break;
-                    JSONObject trigJo = new JSONObject(trigStr);
-                    if (checkBoxError1009(trigJo) || !trigJo.optBoolean("success")) break;
-                    JSONObject curVid = trigJo.optJSONObject("currentVideoTaskInfo");
-                    int awardNum = curVid != null ? curVid.optInt("awardNum", 8) : 8;
-                    Log.other(this.displayName + "视频浮球✅[第" + round + "轮]#" + awardNum + "积分");
-                    hasCompletedTask = true;
-                    hasEmptyTask = false;
-                    JSONObject nextVid = trigJo.optJSONObject("nextVideoTaskInfo");
-                    String nextBizNo = nextVid != null ? nextVid.optString("bizNo") : "";
-                    String nextStatus = nextVid != null ? nextVid.optString("taskStatus") : "";
-                    if (!nextBizNo.isEmpty() && !"SUCCESS".equals(nextStatus)) {
-                        videoBizNo = nextBizNo;
-                    } else {
-                        break;
+            if (currentVideoTaskInfo != null || "AD_VIDEO_TASK".equalsIgnoreCase(json.optString("taskType"))
+                    || "video".equalsIgnoreCase(root.optString("playType"))) {
+                String videoStatus = currentVideoTaskInfo != null ? currentVideoTaskInfo.optString("taskStatus") : "PROCESSING";
+                if (!"SUCCESS".equalsIgnoreCase(videoStatus) && !"FINISHED".equalsIgnoreCase(videoStatus)
+                        && !"RECEIVED".equalsIgnoreCase(videoStatus)) {
+                    String videoBizNo = currentVideoTaskInfo != null ? currentVideoTaskInfo.optString("bizNo", bizNo) : bizNo;
+                    java.util.Set<String> visitedVideoBizNos = new java.util.HashSet<>();
+                    for (int round = 1; round <= 20; round++) {
+                        if (videoBizNo.isEmpty() || !visitedVideoBizNos.add(videoBizNo)) break;
+                        TimeUtil.sleep(RandomUtil.nextInt(16000, 22000));
+                        String trigStr = fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall
+                                .triggerSignFloatingBallByType(videoBizNo, "AD_VIDEO_TASK");
+                        if (trigStr == null || trigStr.isEmpty()) break;
+                        JSONObject trigJo = new JSONObject(trigStr);
+                        if (checkBoxError1009(trigJo) || !trigJo.optBoolean("success")) break;
+                        JSONObject curVid = trigJo.optJSONObject("currentVideoTaskInfo");
+                        int awardNum = curVid != null ? curVid.optInt("awardNum", 8) : 8;
+                        Log.other(this.displayName + "视频浮球✅[第" + round + "轮]#" + awardNum + "积分");
+                        hasCompletedTask = true;
+                        hasEmptyTask = false;
+                        JSONObject nextVid = trigJo.optJSONObject("nextVideoTaskInfo");
+                        String nextBizNo = nextVid != null ? nextVid.optString("bizNo") : "";
+                        String nextStatus = nextVid != null ? nextVid.optString("taskStatus") : "";
+                        if (!nextBizNo.isEmpty() && !"SUCCESS".equals(nextStatus)) {
+                            videoBizNo = nextBizNo;
+                        } else {
+                            break;
+                        }
                     }
                 }
             }

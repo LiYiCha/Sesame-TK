@@ -614,6 +614,39 @@ public class WebSettingsActivity extends BaseActivity {
         }
 
         @JavascriptInterface
+        public void fetchAiModels(String baseUrl, String apiKey) {
+            fansirsqi.xposed.sesame.util.GlobalThreadPools.INSTANCE.execute(() -> {
+                String safeUrl = baseUrl == null ? "" : baseUrl.trim();
+                if (safeUrl.isEmpty()) {
+                    safeUrl = fansirsqi.xposed.sesame.task.AnswerAI.OpenAIService.DEFAULT_BASE_URL;
+                }
+                while (safeUrl.endsWith("/")) {
+                    safeUrl = safeUrl.substring(0, safeUrl.length() - 1);
+                }
+                String safeKey = apiKey == null ? "" : apiKey.trim();
+                fansirsqi.xposed.sesame.task.AnswerAI.OpenAIService.ModelsResult res =
+                        fansirsqi.xposed.sesame.task.AnswerAI.OpenAIService.Companion.fetchModels(safeUrl, safeKey, 30);
+                org.json.JSONObject out = new org.json.JSONObject();
+                try {
+                    out.put("success", res.isSuccess());
+                    out.put("error", res.getError() != null ? res.getError() : "");
+                    org.json.JSONArray arr = new org.json.JSONArray();
+                    if (res.getModels() != null) {
+                        for (String m : res.getModels()) {
+                            arr.put(m);
+                        }
+                    }
+                    out.put("models", arr);
+                } catch (Throwable ignored) { }
+                final String payload = out.toString();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || webView == null) return;
+                    webView.evaluateJavascript("if(window.onAiModelsFetched){window.onAiModelsFetched(" + payload + ");}", null);
+                });
+            });
+        }
+
+        @JavascriptInterface
         public boolean isDark() {
             return fansirsqi.xposed.sesame.ui.theme.app.HolidayTheme.INSTANCE.shouldUseDarkTheme();
         }

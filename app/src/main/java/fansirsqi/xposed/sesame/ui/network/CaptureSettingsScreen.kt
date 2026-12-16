@@ -336,7 +336,7 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("模拟请求（请求与响应记入调试日志）")
+                    Text("模拟请求")
                 }
             }
             item {

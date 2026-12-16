@@ -2105,6 +2105,7 @@ public class AntMemberRpcCall {
     public static String querySignFloatingBall() {
         try {
             JSONObject args = new JSONObject();
+            args.put("extMap", new JSONObject());
             args.put("sourcePassMap", buildMemberSourcePassMap());
             return RequestManager.requestString(
                     "com.alipay.amic.biz.rpc.signin.h5.querySignFloatingBall",

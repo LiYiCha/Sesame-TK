@@ -79,7 +79,7 @@ object LuckyStarRpcCall {
     private const val BIZ_SCENE = "interact_center"
     private const val SP_PAGE_ID = "26051124184460076"
 
-    private fun getCoordinates(): Pair<String, String> {
+    fun getCoordinates(): Pair<String, String> {
         val loc = LocationHelper.getLocation()
         val lat = loc?.optString("latitude")?.takeIf { it.isNotEmpty() } ?: "25.274027"
         val lng = loc?.optString("longitude")?.takeIf { it.isNotEmpty() } ?: "110.299078"

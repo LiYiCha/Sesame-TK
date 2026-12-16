@@ -211,14 +211,12 @@ class ExtendHandle {
                     val items: List<MapperEntity> = when (fieldCode) {
                         "neverLandList" -> NeverLandEX.refreshItemsFromAPI()
                         "packageExchangeList" -> PackageExchangeEX.refreshItemsFromAPI()
-                        "gameCenterGoldList" -> GameCenterGoldEX.refreshItemsFromAPI()
                         "goldenBeanMallList" -> GoldenBeanMallEX.refreshItemsFromAPI()
                         "elemeMallList", "elemeExchangeItems" -> ElemeMallEX.refreshItemsFromAPI()
                         "myBankWelfareExchangeList" -> MyBankWelfareService.refreshExchangeOptionsForSettings()
                         else -> buildList {
                             addAll(NeverLandEX.refreshItemsFromAPI())
                             addAll(PackageExchangeEX.refreshItemsFromAPI())
-                            addAll(GameCenterGoldEX.refreshItemsFromAPI())
                             addAll(GoldenBeanMallEX.refreshItemsFromAPI())
                         }
                     }

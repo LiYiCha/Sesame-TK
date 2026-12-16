@@ -2466,19 +2466,27 @@ class AntMember : ModelTask() {
                 return@run
             }
             val data = jo.optJSONObject("data")
+            val currentTaskInfo = data?.optJSONObject("currentTaskInfo") ?: jo.optJSONObject("currentTaskInfo")
+            val currentVideoTaskInfo = data?.optJSONObject("currentVideoTaskInfo")
+                ?: jo.optJSONObject("currentVideoTaskInfo")
+                ?: data?.optJSONObject("videoTaskInfo")
+                ?: jo.optJSONObject("videoTaskInfo")
             val bizNo = sequenceOf(
                 jo.optString("bizNo"),
                 data?.optString("bizNo"),
-                data?.optString("templateId")
+                data?.optString("templateId"),
+                currentTaskInfo?.optString("bizNo"),
+                currentVideoTaskInfo?.optString("bizNo")
             ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
             if (bizNo.isEmpty()) return@run
             delay(500)
             val playType = data?.optString("playType", "").orEmpty()
-            if (playType.equals("video", ignoreCase = true) ||
-                jo.optString("taskType").equals("AD_VIDEO_TASK", ignoreCase = true)
-            ) {
+            val hasVideoBall = playType.equals("video", ignoreCase = true) ||
+                jo.optString("taskType").equals("AD_VIDEO_TASK", ignoreCase = true) ||
+                currentVideoTaskInfo != null
+            if (hasVideoBall) {
                 // 视频类浮球：按 AD_VIDEO_TASK 链式触发并领取，直到服务端不再下发新轮次
-                var currentBizNo = bizNo
+                var currentBizNo = currentVideoTaskInfo?.optString("bizNo")?.ifEmpty { bizNo } ?: bizNo
                 val visitedBizNos = HashSet<String>()
                 var completedAny = false
                 for (round in 1..20) {
@@ -2530,11 +2538,11 @@ class AntMember : ModelTask() {
                         break
                     }
                 }
-                if (!completedAny) {
+                if (!completedAny && currentTaskInfo == null) {
                     setFlagToday(StatusFlags.FLAG_ANTMEMBER_MEMBER_FLOATING_BALL_FAILED_TODAY)
                     Log.error(TAG, "会员视频浮球任务未完成，今日停止重试")
                 }
-                return@run
+                if (currentTaskInfo == null) return@run
             }
 
             // 宝箱/多阶段定时浮窗：先触发，再循环处理关联广告任务直到 allTaskCompleted 或无新任务
@@ -2582,7 +2590,7 @@ class AntMember : ModelTask() {
                             val rewardAmt = finishJo.optJSONObject("extendInfo")
                                 ?.optJSONObject("rewardInfo")?.optString("rewardAmount")
                                 ?.ifEmpty { awardNum.toString() } ?: awardNum.toString()
-                            Log.other("会员宝箱🎁[第${chestRound}轮开宝箱完成]#${rewardAmt}积分")
+                            Log.other("会员积分💎开宝箱[第${chestRound}轮完成]#${rewardAmt}积分")
                         } else {
                             Log.error(TAG, "会员宝箱任务完成上报失败(round=$chestRound): $finishRaw")
                             break

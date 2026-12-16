@@ -718,6 +718,69 @@ fun LogLineRow(
                     .padding(start = 8.dp, top = 2.dp, bottom = 4.dp)
             )
         }
+
+        val captureEntry = remember(line) { parseCaptureLineForDebug(line) }
+        if (captureEntry != null) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var lastClickMs by remember { mutableLongStateOf(0L) }
+            Text(
+                text = "↗ 添加请求",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clickable {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastClickMs < 500L) return@clickable
+                        lastClickMs = now
+                        launchRpcDebugWithFill(ctx, captureEntry.first, captureEntry.second, captureEntry.third)
+                    }
+                    .padding(start = 8.dp, top = 2.dp, bottom = 4.dp)
+            )
+        }
+    }
+}
+
+private fun launchRpcDebugWithFill(
+    context: android.content.Context,
+    title: String,
+    method: String,
+    data: String
+) {
+    runCatching {
+        val intent = android.content.Intent(context, fansirsqi.xposed.sesame.ui.extra.activity.RpcDebugActivity::class.java).apply {
+            flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(fansirsqi.xposed.sesame.ui.extra.activity.RpcDebugActivity.EXTRA_FILL_TITLE, title)
+            putExtra(fansirsqi.xposed.sesame.ui.extra.activity.RpcDebugActivity.EXTRA_FILL_METHOD, method)
+            putExtra(fansirsqi.xposed.sesame.ui.extra.activity.RpcDebugActivity.EXTRA_FILL_DATA, data)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        fansirsqi.xposed.sesame.util.ToastUtil.showToast(context, "打开模拟请求失败: ${it.message}")
+    }
+}
+
+private fun parseCaptureLineForDebug(line: String): Triple<String, String, String>? {
+    if (!line.contains("\"schema\":\"rpc-capture\"") || !line.contains("\"phase\":\"REQUEST\"")) {
+        return null
+    }
+    val jsonStart = line.indexOf('{')
+    if (jsonStart < 0) return null
+    return try {
+        val jo = org.json.JSONObject(line.substring(jsonStart))
+        if (jo.optString("schema") != "rpc-capture" || jo.optString("phase") != "REQUEST") return null
+        val method = jo.optString("method").trim()
+        if (method.isEmpty()) return null
+        val payload = jo.opt("payload")
+        val dataStr = when (payload) {
+            null, org.json.JSONObject.NULL -> ""
+            is org.json.JSONArray, is org.json.JSONObject -> payload.toString()
+            else -> payload.toString()
+        }
+        val shortName = method.substringAfterLast('.').ifBlank { method }
+        Triple("抓包:$shortName", method, dataStr)
+    } catch (_: Exception) {
+        null
     }
 }
 
@@ -1234,8 +1297,9 @@ fun LineDetailDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val captureEntry = remember(line) { parseCaptureLineForDebug(line) }
                 if (block != null) {
-                    // 第一行：主要核心操作（突出复制全文与复制完整请求，两等分）
+                    // 第一行：复制全文与一键填入模拟请求
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1251,60 +1315,27 @@ fun LineDetailDialog(
                         ) {
                             Text("复制全文", maxLines = 1, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         }
-                        if (!block.method.isNullOrEmpty() && !block.params.isNullOrEmpty()) {
+                        if (!block.method.isNullOrEmpty()) {
                             OutlinedButton(
                                 onClick = {
-                                    copyToClipboard(context, "Method: ${block.method}\nParams: ${block.params}")
+                                    val shortName = block.method.substringAfterLast('.').ifBlank { block.method }
+                                    launchRpcDebugWithFill(
+                                        context,
+                                        "抓包:$shortName",
+                                        block.method,
+                                        block.params.orEmpty()
+                                    )
                                     onDismiss()
                                 },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                             ) {
-                                Text("复制请求", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                                Text("添加请求", maxLines = 1, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
-                    // 第二行：细粒度字段单独复制（文字简洁明确，平铺展示，绝不截断）
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (!block.method.isNullOrEmpty()) {
-                            OutlinedButton(
-                                onClick = {
-                                    copyToClipboard(context, block.method)
-                                    onDismiss()
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                            ) { Text("复制 Method", maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                        }
-                        if (!block.params.isNullOrEmpty()) {
-                            OutlinedButton(
-                                onClick = {
-                                    copyToClipboard(context, block.params)
-                                    onDismiss()
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                            ) { Text("复制 Params", maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                        }
-                        if (!block.data.isNullOrEmpty()) {
-                            OutlinedButton(
-                                onClick = {
-                                    copyToClipboard(context, block.data)
-                                    onDismiss()
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
-                            ) { Text("复制 Data", maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-                        }
-                    }
-                    // 第三行：搜索操作
+                    // 第二行：搜索操作
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1334,6 +1365,17 @@ fun LineDetailDialog(
                         }
                     }
                 } else {
+                    if (captureEntry != null) {
+                        OutlinedButton(
+                            onClick = {
+                                launchRpcDebugWithFill(context, captureEntry.first, captureEntry.second, captureEntry.third)
+                                onDismiss()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) { Text("添加请求", maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)

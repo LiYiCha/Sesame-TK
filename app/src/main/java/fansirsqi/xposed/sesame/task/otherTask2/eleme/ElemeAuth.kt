@@ -23,6 +23,10 @@ object ElemeAuth {
     private const val KEY_EXPIRES = "Eleme_Cookie_Expires"
     private const val KEY_USER_ID = "Eleme_UserId"
     private const val KEY_APP_TOKEN = "Eleme_App_Token"
+    private const val KEY_UMT = "Eleme_Umt"
+    private const val KEY_UTDID = "Eleme_Utdid"
+    private const val KEY_ELE_UA = "Eleme_EleUa"
+    private const val KEY_HTTP_UA = "Eleme_HttpUa"
 
     /** 默认小程序 User-Agent */
     /**
@@ -48,6 +52,14 @@ object ElemeAuth {
     private var memoryExpiresAt: Long = 0L
     @Volatile
     private var memoryAppToken: String = ""
+    @Volatile
+    private var memoryUmt: String = ""
+    @Volatile
+    private var memoryUtdid: String = ""
+    @Volatile
+    private var memoryEleUa: String = ""
+    @Volatile
+    private var memoryHttpUa: String = ""
 
     fun getUidKey(prefix: String): String {
         val uid = UserMap.currentUid
@@ -83,6 +95,63 @@ object ElemeAuth {
             return disk
         }
         return ""
+    }
+
+    /**
+     * 外部网络捕获注入真实设备与风控请求头（x-umt / x-utdid / x-ele-ua / User-Agent）
+     */
+    @Synchronized
+    fun saveCapturedHeaders(headersMap: Map<*, *>) {
+        if (!isAnyElemeSwitchEnabled() || headersMap.isEmpty()) return
+        fun findHeader(name: String): String {
+            for ((k, v) in headersMap) {
+                if (k?.toString().equals(name, ignoreCase = true)) {
+                    return v?.toString()?.trim().orEmpty()
+                }
+            }
+            return ""
+        }
+
+        val changed = mutableListOf<String>()
+        findHeader("x-umt").takeIf { it.isNotEmpty() && it != getUmt() }?.let {
+            memoryUmt = it
+            DataStore.put(getUidKey(KEY_UMT), it)
+            changed.add("x-umt")
+        }
+        findHeader("x-utdid").takeIf { it.isNotEmpty() && it != getUtdid() }?.let {
+            memoryUtdid = it
+            DataStore.put(getUidKey(KEY_UTDID), it)
+            changed.add("x-utdid")
+        }
+        findHeader("x-ele-ua").takeIf { it.isNotEmpty() && it != getEleUa() }?.let {
+            memoryEleUa = it
+            DataStore.put(getUidKey(KEY_ELE_UA), it)
+            changed.add("x-ele-ua")
+        }
+        findHeader("user-agent").takeIf { it.isNotEmpty() && it != getCapturedHttpUa() }?.let {
+            memoryHttpUa = it
+            DataStore.put(getUidKey(KEY_HTTP_UA), it)
+            changed.add("User-Agent")
+        }
+        if (changed.isNotEmpty()) {
+            Log.other("饿了么", "[授权] 已自动同步真机请求参数: ${changed.joinToString(", ")}")
+        }
+    }
+
+    fun getUmt(): String = memoryUmt.ifEmpty {
+        DataStore.get(getUidKey(KEY_UMT), String::class.java).orEmpty().also { memoryUmt = it }
+    }
+
+    fun getUtdid(): String = memoryUtdid.ifEmpty {
+        DataStore.get(getUidKey(KEY_UTDID), String::class.java).orEmpty().also { memoryUtdid = it }
+    }
+
+    fun getEleUa(): String = memoryEleUa.ifEmpty {
+        DataStore.get(getUidKey(KEY_ELE_UA), String::class.java).orEmpty().also { memoryEleUa = it }
+    }
+
+    fun getCapturedHttpUa(): String = memoryHttpUa.ifEmpty {
+        DataStore.get(getUidKey(KEY_HTTP_UA), String::class.java).orEmpty().also { memoryHttpUa = it }
     }
 
     /**

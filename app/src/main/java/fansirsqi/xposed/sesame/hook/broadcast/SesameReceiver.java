@@ -16,9 +16,11 @@ import fansirsqi.xposed.sesame.hook.ExtendHandle;
 import fansirsqi.xposed.sesame.hook.config.ConfigApplyManager;
 import fansirsqi.xposed.sesame.hook.lifecycle.LifecycleManager;
 import fansirsqi.xposed.sesame.hook.rpc.debug.DebugRpc;
+import fansirsqi.xposed.sesame.hook.rpc.debug.RpcScheduleManager;
 import fansirsqi.xposed.sesame.hook.scheduler.AlarmScheduler;
 import fansirsqi.xposed.sesame.task.otherTask2.SeckillScheduler;
 import fansirsqi.xposed.sesame.util.Files;
+import fansirsqi.xposed.sesame.util.GlobalThreadPools;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.StringUtil;
 import fansirsqi.xposed.sesame.util.XpFrameworkDetector;
@@ -111,8 +113,9 @@ public class SesameReceiver extends BroadcastReceiver {
                         String method = intent.getStringExtra("method");
                         String data = intent.getStringExtra("data");
                         String type = intent.getStringExtra("type");
+                        int requestId = intent.getIntExtra("requestId", -1);
                         DebugRpc rpcInstance = new DebugRpc(context);
-                        rpcInstance.start(method, data, type);
+                        rpcInstance.start(method, data, type, requestId);
                     } catch (Throwable th) {
                         Log.debug(TAG, "sesame 测试RPC请求失败:");
                         Log.printStackTrace(TAG, th);
@@ -140,6 +143,8 @@ public class SesameReceiver extends BroadcastReceiver {
                     if (taskId != null) {
                         if (taskId.startsWith("seckill_")) {
                             SeckillScheduler.executeSeckillById(context, taskId);
+                        } else if (taskId.startsWith(RpcScheduleManager.ALARM_PREFIX)) {
+                            RpcScheduleManager.executeTaskById(context, taskId);
                         } else {
                             AlarmScheduler.handleExactAlarmTrigger(taskId);
                             if (taskId.startsWith("WAKEUP_")) {
@@ -150,6 +155,9 @@ public class SesameReceiver extends BroadcastReceiver {
                             }
                         }
                     }
+                    break;
+                case RpcScheduleManager.ACTION_SYNC:
+                    GlobalThreadPools.INSTANCE.execute(() -> RpcScheduleManager.syncTasks(context));
                     break;
                 default:
                     Log.debug(TAG, "未知广播: " + action);
@@ -182,6 +190,7 @@ public class SesameReceiver extends BroadcastReceiver {
             }
             Log.debug("注册广播成功");
             Log.debug(TAG, "hook registerBroadcastReceiver successfully");
+            GlobalThreadPools.INSTANCE.execute(() -> RpcScheduleManager.syncTasks(context));
         } catch (Throwable th) {
             Log.error("注册广播失败");
             Log.debug(TAG, "hook registerBroadcastReceiver err:");
@@ -226,6 +235,7 @@ public class SesameReceiver extends BroadcastReceiver {
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.exactAlarm"); // 精确唤醒任务
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.memberOperation"); // 统一会员/秒杀操作
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.themeOperation"); // 主题操作（导出/删除/更新，IPC广播）
+        intentFilter.addAction(RpcScheduleManager.ACTION_SYNC); // 同步定时RPC任务
         return intentFilter;
     }
 }

@@ -36,16 +36,10 @@ class FlashSaleModule : BaseFlashSaleTask() {
         PackageExchangeEX::getExchangeItemListForUI
     )
     private val enableGameCenterGold = BooleanModelField("enableGameCenterGold", "游戏中心金币秒杀", false)
-    private val gameCenterGoldList = SelectModelField(
-        "gameCenterGoldList",
-        "游戏中心金币 | 商品列表",
-        linkedSetOf(),
-        GameCenterGoldEX::getExchangeItemListForUI
-    )
     private val gameCenterGoldTargetHour = IntegerModelField(
         "gameCenterGoldTargetHour",
         "游戏中心金币 | 秒杀开抢整点(0-23点)",
-        20, 0, 23
+        0, 0, 23
     )
     private val enableGoldenBeanMall = BooleanModelField("goldenBeanMallExchange", "金豆商城秒杀", false)
     private val goldenBeanMallList = SelectModelField(
@@ -66,7 +60,6 @@ class FlashSaleModule : BaseFlashSaleTask() {
     init {
         neverLandList.dependOn("enableNeverLand", true)
         packageExchangeList.dependOn("enablePackageExchange", true)
-        gameCenterGoldList.dependOn("enableGameCenterGold", true)
         gameCenterGoldTargetHour.dependOn("enableGameCenterGold", true)
         goldenBeanMallList.dependOn("enableGoldenBeanMall", true)
         goldenBeanMallTargetHour.dependOn("enableGoldenBeanMall", true)
@@ -107,13 +100,11 @@ class FlashSaleModule : BaseFlashSaleTask() {
 
         private const val NEVERLAND_LIST = "neverland_list"
         private const val BAOGUO_LIST = "baoguo_list"
-        private const val GAMECENTER_GOLD_LIST = "gamecenter_gold_list"
         private const val GOLDENBEAN_MALL_LIST = "goldenbean_mall_list"
 
         // 防止重复提交预加载任务
         private val isNeverLandPreloading = AtomicBoolean(false)
         private val isBaoguoPreloading = AtomicBoolean(false)
-        private val isGameCenterGoldPreloading = AtomicBoolean(false)
         private val isGoldenBeanMallPreloading = AtomicBoolean(false)
     }
 
@@ -140,7 +131,6 @@ class FlashSaleModule : BaseFlashSaleTask() {
 
         // 游戏中心金币秒杀
         gameCenterGoldEX.enableGameCenterGold = enableGameCenterGold
-        gameCenterGoldEX.gameCenterGoldList = gameCenterGoldList
         gameCenterGoldEX.targetHourField = gameCenterGoldTargetHour
 
         // 金豆商城秒杀
@@ -166,9 +156,6 @@ class FlashSaleModule : BaseFlashSaleTask() {
         }
         schedulePreloadOnce("包裹兑换列表", enablePackageExchange, BAOGUO_LIST, isBaoguoPreloading) {
             PackageExchangeEX.refreshItemsFromAPI()
-        }
-        schedulePreloadOnce("游戏中心金币列表", enableGameCenterGold, GAMECENTER_GOLD_LIST, isGameCenterGoldPreloading) {
-            GameCenterGoldEX.refreshItemsFromAPI()
         }
         schedulePreloadOnce("金豆商城列表", enableGoldenBeanMall, GOLDENBEAN_MALL_LIST, isGoldenBeanMallPreloading) {
             GoldenBeanMallEX.refreshItemsFromAPI()
@@ -221,7 +208,6 @@ class FlashSaleModule : BaseFlashSaleTask() {
         fields.addField(enablePackageExchange)
         fields.addField(packageExchangeList)
         fields.addField(enableGameCenterGold)
-        fields.addField(gameCenterGoldList)
         fields.addField(gameCenterGoldTargetHour)
         fields.addField(enableGoldenBeanMall)
         fields.addField(goldenBeanMallList)
@@ -238,7 +224,6 @@ class FlashSaleModule : BaseFlashSaleTask() {
         // 同步最新配置到子实例，并按需触发预加载
         neverLandEX.neverLandList = neverLandList
         packageExchangeEX.packageExchangeList = packageExchangeList
-        gameCenterGoldEX.gameCenterGoldList = gameCenterGoldList
         gameCenterGoldEX.targetHourField = gameCenterGoldTargetHour
         goldenBeanMallEX.goldenBeanMallList = goldenBeanMallList
         goldenBeanMallEX.targetHourField = goldenBeanMallTargetHour
