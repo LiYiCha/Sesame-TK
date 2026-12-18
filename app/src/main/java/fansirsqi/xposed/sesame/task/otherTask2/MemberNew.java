@@ -247,18 +247,20 @@ public class MemberNew extends BaseCommTask {
     private boolean handleSignInSafe() {
         if (hasError1009) return false;
         try {
-            if (!Status.hasFlagToday(CompletedKeyEnum.MemberSignIn.name())
-                    || !Status.hasFlagToday("MemberNew_SignAddRewardChecked")) {
-                JSONObject response = new JSONObject(AntMemberRpcCall.queryMemberSigninCalendar());
+            boolean signDoneToday = Status.hasFlagToday(CompletedKeyEnum.MemberSignIn.name());
+            boolean rewardChecked = Status.hasFlagToday("MemberNew_SignAddRewardChecked");
+            if (!signDoneToday || !rewardChecked) {
+                JSONObject response = new JSONObject(AntMemberRpcCall.queryMemberSigninCalendar(!signDoneToday));
                 if (SUCCESS.equalsIgnoreCase(response.optString("resultCode"))) {
-                    if (!Status.hasFlagToday(CompletedKeyEnum.MemberSignIn.name())) {
+                    if (!signDoneToday) {
                         Log.other(this.displayName + "签到获得✅[" + response.optString("signinPoint") +
                                 "积分]#已签到" + response.optString("signinSumDay") + "天");
                         Status.setFlagToday(CompletedKeyEnum.MemberSignIn.name());
                     }
-                    claimContinuousSignAddRewards(response);
-                    Status.setFlagToday("MemberNew_SignAddRewardChecked");
-                } else if (!Status.hasFlagToday(CompletedKeyEnum.MemberSignIn.name())) {
+                    if (claimContinuousSignAddRewards(response)) {
+                        Status.setFlagToday("MemberNew_SignAddRewardChecked");
+                    }
+                } else if (!signDoneToday) {
                     Log.error(TAG, "签到失败: " + response.optString("resultDesc"));
                     checkResponseError1009(response);
                     TimeUtil.sleep(this.executeIntervalInt);
@@ -274,18 +276,19 @@ public class MemberNew extends BaseCommTask {
     }
 
     /**
-     * 动态解析并领取连续签到限时加赠阶段奖励
+     * 解析并领取连续签到限时加赠阶段奖励；返回 true 表示无可领项或全部领取成功
      */
-    private void claimContinuousSignAddRewards(JSONObject calendarJo) {
+    private boolean claimContinuousSignAddRewards(JSONObject calendarJo) {
         try {
             JSONObject addInfo = calendarJo.optJSONObject("conditionSignAddRewardsInfo");
             JSONObject taskVo = addInfo != null ? addInfo.optJSONObject("userTaskProcessVO") : null;
-            if (taskVo == null) return;
+            if (taskVo == null) return true;
             String taskProcessId = taskVo.optString("taskProcessId");
             int currentCount = taskVo.optInt("currentCount", 0);
             JSONArray stages = taskVo.optJSONArray("stageProcessList");
-            if (taskProcessId.isEmpty() || stages == null) return;
+            if (taskProcessId.isEmpty() || stages == null) return true;
 
+            boolean allHandled = true;
             for (int i = 0; i < stages.length(); i++) {
                 JSONObject stage = stages.optJSONObject(i);
                 if (stage == null) continue;
@@ -310,11 +313,14 @@ public class MemberNew extends BaseCommTask {
                 if (awardJo != null && awardJo.optBoolean("success")) {
                     Log.other(this.displayName + "连续" + targetCount + "天加赠领取✅#" + awardTips);
                 } else {
+                    allHandled = false;
                     Log.error(TAG, "连续签到加赠领取失败[stage=" + targetCount + "]: " + resp);
                 }
             }
+            return allHandled;
         } catch (Exception e) {
             Log.error(TAG, "连续签到加赠处理异常: " + e.getMessage());
+            return false;
         }
     }
     
@@ -352,82 +358,144 @@ public class MemberNew extends BaseCommTask {
     }
 
     /**
-     * 游戏中心 60 秒召回任务（久不访问用户才下发，无任务属正常）
-     * queryHomePage 取 sceneExtInfo → 真实游玩 60 秒分两报时长 → 完成浏览 → 领奖
+     * 游戏中心试玩浏览任务：按任务要求时长分段上报并领奖
      */
     private void handleGame60sSafe() {
         if (hasError1009 || Status.hasFlagToday(GAME60S_FLAG)) return;
-        // 每天仅尝试一次，成败均置旗标
-        Status.setFlagToday(GAME60S_FLAG);
         try {
             String res = AntMemberRpcCall.externalGameHomePage();
             JSONObject response;
             try {
                 response = new JSONObject(res);
             } catch (Exception e) {
-                Log.error(TAG, "60秒游戏任务首页响应解析失败");
+                Log.error(TAG, "游戏试玩任务首页响应解析失败");
                 return;
             }
             if (!response.optBoolean("success")) {
-                Log.error(TAG, "60秒游戏任务首页查询失败 code=" + response.optString("code")
+                Log.error(TAG, "游戏试玩任务首页查询失败 code=" + response.optString("code")
                         + " desc=" + response.optString("desc"));
                 return;
             }
             JSONObject browseTask = response.optJSONObject("data") == null
                     ? null : response.optJSONObject("data").optJSONObject("browseTaskVO");
             if (browseTask == null) {
-                Log.other(TAG, "60秒游戏任务未下发，跳过");
-                return;
-            }
-            String appId = browseTask.optString("appId");
-            String sceneExtInfo = browseTask.optString("sceneExtInfo");
-            if (appId.isEmpty() || sceneExtInfo.isEmpty()) {
-                Log.error(TAG, "60秒游戏任务字段缺失 appId=" + (appId.isEmpty() ? "空" : "有")
-                        + " sceneExtInfo=" + (sceneExtInfo.isEmpty() ? "空" : "有"));
+                Status.setFlagToday(GAME60S_FLAG);
+                Log.runtime(TAG, "游戏试玩任务未下发，跳过");
                 return;
             }
 
-            TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
-            Log.other(TAG, "开始执行60秒游戏任务#" + browseTask.optString("taskTitle"));
-            // 真实游玩 60 秒，分两报（30 + 31）
-            TimeUtil.sleep(30000);
-            GameCenterPlayRpcCall.INSTANCE.submit(new GameCenterPlayRpcCall.Contract(appId, 30, AntMemberRpcCall.GAME60S_SOURCE));
-            TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
-            TimeUtil.sleep(30000);
-            GameCenterPlayRpcCall.INSTANCE.submit(new GameCenterPlayRpcCall.Contract(appId, 31, AntMemberRpcCall.GAME60S_SOURCE));
-
-            TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
-            String completeRes = AntMemberRpcCall.externalCompleteBrowseTask(sceneExtInfo);
-            JSONObject completeResponse;
-            try {
-                completeResponse = new JSONObject(completeRes);
-            } catch (Exception e) {
-                Log.error(TAG, "60秒游戏任务完成响应解析失败");
-                return;
-            }
-            if (!completeResponse.optBoolean("success")) {
-                Log.error(TAG, "60秒游戏任务完成失败 code=" + completeResponse.optString("code")
-                        + " desc=" + completeResponse.optString("desc"));
+            String taskStatus = browseTask.optString("taskStatus").toUpperCase(Locale.ROOT);
+            if ("RECEIVED".equals(taskStatus)) {
+                Status.setFlagToday(GAME60S_FLAG);
                 return;
             }
 
+            String title = browseTask.optString("taskTitle");
+            JSONObject floatingBall = browseTask.optJSONObject("floatingBallVO");
+            int playSeconds = floatingBall != null ? floatingBall.optInt("timeSeconds", 0) : 0;
+            if (playSeconds <= 0) {
+                Integer parsed = GameCenterPlayRpcCall.INSTANCE.parseDurationSeconds(title);
+                playSeconds = (parsed != null && parsed > 0) ? parsed : 60;
+            }
+            if (title.isEmpty()) {
+                title = "试玩游戏" + playSeconds + "秒";
+            }
+
+            boolean alreadyFinished = "FINISHED".equals(taskStatus)
+                    || "DONE".equals(taskStatus)
+                    || "COMPLETED".equals(taskStatus);
+
+            if (!alreadyFinished) {
+                String appId = browseTask.optString("appId");
+                String sceneExtInfo = browseTask.optString("sceneExtInfo");
+                if (appId.isEmpty() || sceneExtInfo.isEmpty()) {
+                    Log.error(TAG, "游戏试玩任务字段缺失 appId=" + (appId.isEmpty() ? "空" : "有")
+                            + " sceneExtInfo=" + (sceneExtInfo.isEmpty() ? "空" : "有"));
+                    return;
+                }
+
+                String gameSource = "";
+                String gameJumpUrl = browseTask.optString("gameJumpUrl");
+                if (!gameJumpUrl.isEmpty()) {
+                    try {
+                        android.net.Uri uri = android.net.Uri.parse(gameJumpUrl);
+                        if (uri != null && uri.isHierarchical()) {
+                            String chInfo = uri.getQueryParameter("chInfo");
+                            if (chInfo != null && !chInfo.isEmpty()) {
+                                gameSource = chInfo;
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (gameSource.isEmpty()) {
+                    gameSource = AntMemberRpcCall.GAME60S_SOURCE;
+                }
+
+                TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
+                if (Thread.currentThread().isInterrupted()) return;
+                Log.other(TAG, "开始执行游戏试玩任务(" + playSeconds + "秒)#" + title);
+
+                int reported = 0;
+                while (reported < playSeconds) {
+                    if (Thread.currentThread().isInterrupted()) return;
+                    int chunk = Math.min(30, playSeconds - reported);
+                    TimeUtil.sleep(chunk * 1000L + RandomUtil.nextInt(300, 800));
+                    if (Thread.currentThread().isInterrupted()) return;
+                    boolean isLastChunk = (reported + chunk >= playSeconds);
+                    int reportSec = isLastChunk ? chunk + 1 : chunk;
+                    GameCenterPlayRpcCall.DurationAck ack = GameCenterPlayRpcCall.INSTANCE.submitForAck(
+                            new GameCenterPlayRpcCall.Contract(appId, reportSec, gameSource));
+                    if (!ack.getAccepted()) {
+                        Log.error(TAG, "游戏试玩时长上报失败(" + (reported + chunk) + "/" + playSeconds + "s): " + ack.getRaw());
+                        Log.other(TAG, "游戏试玩任务中断❌#" + title + "（时长上报失败）");
+                        return;
+                    }
+                    reported += chunk;
+                    if (!isLastChunk) {
+                        TimeUtil.sleep(RandomUtil.nextInt(800, 1500));
+                    }
+                }
+
+                TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
+                if (Thread.currentThread().isInterrupted()) return;
+                String completeRes = AntMemberRpcCall.externalCompleteBrowseTask(sceneExtInfo);
+                JSONObject completeResponse;
+                try {
+                    completeResponse = new JSONObject(completeRes);
+                } catch (Exception e) {
+                    Log.error(TAG, "游戏试玩完成响应解析失败");
+                    Log.other(TAG, "游戏试玩任务未完成⚠️#" + title);
+                    return;
+                }
+                if (!completeResponse.optBoolean("success")) {
+                    Log.error(TAG, "游戏试玩任务完成失败 code=" + completeResponse.optString("code")
+                            + " desc=" + completeResponse.optString("desc"));
+                    Log.other(TAG, "游戏试玩任务未完成⚠️#" + title + "#" + completeResponse.optString("desc"));
+                    return;
+                }
+            }
+
             TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
+            if (Thread.currentThread().isInterrupted()) return;
             String prizeRes = AntMemberRpcCall.externalBatchReceiveTaskPrize();
             JSONObject prizeResponse;
             try {
                 prizeResponse = new JSONObject(prizeRes);
             } catch (Exception e) {
-                Log.error(TAG, "60秒游戏任务领奖响应解析失败");
+                Log.error(TAG, "游戏试玩领奖响应解析失败");
                 return;
             }
             if (!prizeResponse.optBoolean("success")) {
-                Log.error(TAG, "60秒游戏任务领奖失败 code=" + prizeResponse.optString("code")
+                Log.error(TAG, "游戏试玩任务领奖失败 code=" + prizeResponse.optString("code")
                         + " desc=" + prizeResponse.optString("desc"));
+                Log.other(TAG, "游戏试玩任务领奖失败⚠️#" + title + "#" + prizeResponse.optString("desc"));
                 return;
             }
-            Log.other(TAG, "60秒游戏任务完成✅#" + browseTask.optString("taskTitle"));
+            Status.setFlagToday(GAME60S_FLAG);
+            Log.other(TAG, "游戏试玩任务完成✅(" + playSeconds + "秒)#" + title);
         } catch (Exception e) {
-            Log.error(TAG, "60秒游戏任务异常: " + e.getMessage());
+            Log.error(TAG, "游戏试玩任务异常: " + e.getMessage());
         }
     }
 

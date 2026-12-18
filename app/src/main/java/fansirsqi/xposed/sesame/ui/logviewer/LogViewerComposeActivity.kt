@@ -341,13 +341,6 @@ fun LogViewerScreen(
                         onDismissRequest = { showMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("复制全部日志") },
-                            onClick = {
-                                showMenu = false
-                                viewModel.copyAllLogsToClipboard(context)
-                            }
-                        )
-                        DropdownMenuItem(
                             text = { Text("导出文件") },
                             onClick = {
                                 showMenu = false

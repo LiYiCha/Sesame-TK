@@ -980,4 +980,86 @@ public class AntForestRpcCall {
                         "}]");
     }
 
+    /** 查询森林绿植状态 */
+    public static String memberForestSignin() {
+        return memberForestSignin("plant_black_v2");
+    }
+
+    /** 查询森林绿植状态 */
+    public static String memberForestSignin(String version) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("chInfo", "forestWater");
+            args.put("scene", "promote");
+            args.put("extInfo", new JSONObject().put("version", version != null && !version.isEmpty() ? version : "plant_black_v2"));
+            return RequestManager.requestString(
+                    "com.alipay.amic.commonmodule.rpc.MemberForestSigninFacade.memberForestSignin",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 森林绿植浇水 */
+    public static String plantAward(String awardSpeed) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("awardType", "WATER");
+            args.put("awardSpeed", awardSpeed);
+            args.put("source", "forestWater");
+            return RequestManager.requestString(
+                    "com.alipay.ugshopping.biz.service.rpc.plant.PlantFacade.plantAward",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 查询绿植任务列表 */
+    public static String queryPlantTaskList() {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("bizType", "forestMemberCorp");
+            args.put("chInfo", "forestWater");
+            return RequestManager.requestString(
+                    "com.alipay.ugshopping.biz.service.rpc.plant.PlantFacade.queryPlantTaskList",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 绿植浏览商品列表 */
+    public static String queryPlantFeeds(int page) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("bizType", "forestMemberCorp");
+            args.put("blackItemIds", new JSONArray());
+            args.put("chInfo", "forestWater");
+            args.put("pageNum", page);
+            args.put("pageSize", 20);
+            args.put("sessionId", "forestWater");
+            args.put("version", "forest_oasis_v2");
+            return RequestManager.requestString(
+                    "com.alipay.ugshopping.biz.service.rpc.plant.PlantFacade.queryPlantFeedsItemList",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 领取绿植任务奖励 */
+    public static String receivePlantTaskAward(String taskCode) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("awardType", taskCode);
+            args.put("source", "forestWater");
+            return RequestManager.requestString(
+                    "com.alipay.ugshopping.biz.service.rpc.plant.PlantFacade.plantAward",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
 }

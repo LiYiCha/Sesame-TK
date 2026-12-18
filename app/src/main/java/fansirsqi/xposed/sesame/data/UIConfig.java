@@ -32,16 +32,20 @@ public class UIConfig {
     private UIConfig() {
     }
 
-    public static Boolean save() {
-        Log.runtime(TAG,"保存UI配置");
-        return Files.write2File(JsonUtil.formatJson(INSTANCE), new File(Files.CONFIG_DIR, "app_config.json"));
+    public static synchronized Boolean save() {
+        Log.runtime(TAG, "保存UI配置");
+        String json = JsonUtil.formatJson(INSTANCE);
+        if (json == null || json.trim().isEmpty()) {
+            return false;
+        }
+        return Files.write2FileAtomic(json, new File(Files.CONFIG_DIR, "app_config.json"));
     }
 
     public static synchronized UIConfig load() {
-        File targetFile = Files.getTargetFileofDir(Files.CONFIG_DIR, "app_config.json");
+        File targetFile = new File(Files.CONFIG_DIR, "app_config.json");
+        File bakFile = new File(Files.CONFIG_DIR, "app_config.json.bak");
         try {
             if (targetFile.exists()) {
-                // 安全读取：IO 失败不能当成空配置而重置
                 String json = Files.readFromFileSafe(targetFile);
                 if (json == null) {
                     Log.error(TAG, "读取失败，已保留原 app_config.json 不做重置");
@@ -50,22 +54,45 @@ public class UIConfig {
                     String formatted = JsonUtil.formatJson(INSTANCE);
                     if (formatted != null && !formatted.equals(json)) {
                         Log.runtime(TAG, "格式化" + TAG + "配置");
-                        Files.write2File(formatted, targetFile);
+                        Files.write2FileAtomic(formatted, targetFile);
                     }
-                } else {
-                    Log.error(TAG, "app_config.json 内容为空，已保留原文件不做重置");
+                } else if (!restoreFromBackup(bakFile, targetFile)) {
+                    resetToDefault();
+                    writeDefaultAtomically(targetFile);
+                    Log.runtime(TAG, "检测到空白 app_config.json，已初始化默认配置");
                 }
-            } else {
+            } else if (!restoreFromBackup(bakFile, targetFile)) {
                 resetToDefault();
-                Files.write2File(JsonUtil.formatJson(INSTANCE), targetFile);
+                writeDefaultAtomically(targetFile);
             }
         } catch (Exception e) {
             Log.printStackTrace(TAG, e);
-            // 解析失败保留原文件，避免瞬时异常清空 UI 配置
             Log.error(TAG, "加载失败，已保留原 app_config.json 不做重置");
         }
         INSTANCE.setInit(true);
         return INSTANCE;
+    }
+
+    private static boolean restoreFromBackup(File bakFile, File targetFile) {
+        try {
+            if (!bakFile.exists()) return false;
+            String bakJson = Files.readFromFileSafe(bakFile);
+            if (bakJson == null || bakJson.trim().isEmpty()) return false;
+            JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue(bakJson);
+            String formatted = JsonUtil.formatJson(INSTANCE);
+            String toWrite = (formatted != null && !formatted.trim().isEmpty()) ? formatted : bakJson;
+            return Files.write2FileAtomic(toWrite, targetFile);
+        } catch (Exception e) {
+            Log.printStackTrace(TAG, "从备份恢复 app_config.json 失败", e);
+            return false;
+        }
+    }
+
+    private static void writeDefaultAtomically(File targetFile) {
+        String defaultJson = JsonUtil.formatJson(INSTANCE);
+        if (defaultJson != null && !defaultJson.trim().isEmpty()) {
+            Files.write2FileAtomic(defaultJson, targetFile);
+        }
     }
 
     private static synchronized void resetToDefault() {

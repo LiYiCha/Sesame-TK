@@ -13,7 +13,8 @@ object BurstRedTask {
     private const val FLAG_TODAY = "Eleme_BurstRed_Done"
     private val lock = ReentrantLock()
 
-    fun handle() {
+    @JvmOverloads
+    fun handle(preValidatedCookie: String? = null) {
         if (Status.hasFlagToday(FLAG_TODAY)) {
             return
         }
@@ -23,19 +24,9 @@ object BurstRedTask {
         }
 
         try {
-            val initCookie = ElemeAuth.ensureCookie()
-            if (initCookie.isEmpty() || !ElemeAuth.isBound()) {
-                // 网络异常同样会让换票失败，不能据此自动关闭开关；跳过本轮即可
-                Log.other("饿了么", "[爆红包] 未获取到有效登录凭证或账号未绑定，本轮跳过（不自动关闭开关），请在支付宝打开饿了么小程序完成授权")
-                return
-            }
-
-            // 1. 严格校验会话有效性，若已失效则自动换票自愈刷新
-            val cookie = ElemeAuth.validateOrRefreshCookie(initCookie)
-            if (cookie.isNullOrEmpty()) {
-                Log.other("饿了么", "[爆红包] ⚠️ 饿了么会话校验未通过且自动刷新失败，请在支付宝手动打开饿了么小程序完成授权")
-                return
-            }
+            val cookie = preValidatedCookie?.takeIf { it.isNotEmpty() }
+                ?: ElemeAuth.resolveValidatedCookie("[爆红包]")
+                ?: return
 
             // 领取外卖小程序首页/进站专享 3 张 5 元爆红包
             val sendResp = FreeOrderRpcCall.sendBet(cookie)

@@ -68,7 +68,10 @@ object ElemeAuth {
 
     private fun isAnyElemeSwitchEnabled(): Boolean {
         return runCatching {
-            ElemeTask.elemeLuckyStar.value || ElemeTask.elemeFreeOrder.value || ElemeTask.elemeBurstRed.value
+            ElemeTask.elemeLuckyStar.value ||
+                ElemeTask.elemeFreeOrder.value ||
+                ElemeTask.elemeBurstRed.value ||
+                ElemeTask.elemeOrchard.value
         }.getOrDefault(false)
     }
 
@@ -292,6 +295,24 @@ object ElemeAuth {
             Log.other("饿了么", "[授权] ⚠️ 换票后会话校验仍未通过，请在支付宝手动打开饿了么小程序完成登录")
             return null
         }
+    }
+
+    /**
+     * 获取并校验当前账号可用 Cookie，未绑定或刷新失败时输出日志并返回 null
+     */
+    @JvmStatic
+    fun resolveValidatedCookie(subTag: String = "[授权]"): String? {
+        val initCookie = ensureCookie()
+        if (initCookie.isEmpty() || !isBound()) {
+            Log.other("饿了么", "$subTag 未获取到有效登录凭证或账号未绑定，请在支付宝打开饿了么小程序完成授权")
+            return null
+        }
+        val cookie = validateOrRefreshCookie(initCookie)
+        if (cookie.isNullOrEmpty()) {
+            Log.other("饿了么", "$subTag ⚠️ 饿了么会话校验未通过且自动刷新失败，请在支付宝手动打开饿了么小程序完成授权")
+            return null
+        }
+        return cookie
     }
 
     /**

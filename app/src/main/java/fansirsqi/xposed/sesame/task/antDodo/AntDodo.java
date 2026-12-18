@@ -895,7 +895,9 @@ public class AntDodo extends ModelTask {
                 return;
             }
 
-            // 2. 遍历全量数组
+            // 2. 遍历全量数组并按 bookId 去重合成
+            java.util.Set<String> generatedBooks = new java.util.HashSet<>();
+            boolean scratchedBeforeGenerate = false;
             for (int i = 0; i < allBooks.length(); i++) {
                 JSONObject bookItem = allBooks.getJSONObject(i);
 
@@ -912,10 +914,32 @@ public class AntDodo extends ModelTask {
                 }
 
                 String bookId = animalBookResult.optString("bookId");
+                if (bookId.isEmpty() || !generatedBooks.add(bookId)) {
+                    continue;
+                }
                 String ecosystem = animalBookResult.optString("ecosystem");
 
-                // 3. 调用合成接口
+                // 3. 查询单册详情确认 skipConsume；消费卡片合成前先检查刮卡状态
+                boolean skipConsume = false;
+                try {
+                    JSONObject bookInfoJo = new JSONObject(AntDodoRpcCall.queryBookInfo(bookId));
+                    if (ResChecker.checkRes(TAG, bookInfoJo)) {
+                        JSONObject bookData = bookInfoJo.optJSONObject("data");
+                        skipConsume = bookData != null && Boolean.TRUE.equals(bookData.opt("skipConsume"));
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (!skipConsume && !scratchedBeforeGenerate && scratchCard != null && scratchCard.value) {
+                    scratchedBeforeGenerate = true;
+                    scratchAllCards();
+                }
+
+                // 4. 调用合成接口
                 String res = AntDodoRpcCall.generateBookMedal(bookId);
+                if (res == null || res.isEmpty()) {
+                    Log.runtime(TAG, "合成勋章返回为空[" + ecosystem + "]");
+                    continue;
+                }
                 JSONObject genResp = new JSONObject(res);
 
                 if (ResChecker.checkRes(TAG, genResp)) {

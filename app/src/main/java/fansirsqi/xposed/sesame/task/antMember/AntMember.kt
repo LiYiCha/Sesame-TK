@@ -16,6 +16,7 @@ import fansirsqi.xposed.sesame.hook.internal.SecurityBodyHelper.getSecurityBodyD
 import fansirsqi.xposed.sesame.model.ModelFields
 import fansirsqi.xposed.sesame.model.ModelGroup
 import fansirsqi.xposed.sesame.model.modelFieldExt.BooleanModelField
+import fansirsqi.xposed.sesame.model.modelFieldExt.ChoiceModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectModelField
 import fansirsqi.xposed.sesame.util.TaskBlacklist.autoAddToBlacklist
 import fansirsqi.xposed.sesame.task.ModelTask
@@ -52,6 +53,7 @@ import java.util.Locale
 import java.util.Objects
 import java.util.regex.Pattern
 import kotlin.math.max
+import kotlin.random.Random
 
 class AntMember : ModelTask() {
     override fun getName(): String {
@@ -91,8 +93,9 @@ class AntMember : ModelTask() {
     // 芝麻树
     private var enableZhimaTree: BooleanModelField? = null
 
-    // 黄金票配置 - 签到
+    // 黄金票配置 - 签到及猜涨跌
     private var enableGoldTicket: BooleanModelField? = null
+    private var goldTicketGuessStrategy: ChoiceModelField? = null
 
     // 黄金票配置 - 提取/兑换
     private var enableGoldTicketConsume: BooleanModelField? = null
@@ -184,8 +187,13 @@ class AntMember : ModelTask() {
         // 黄金票配置
         modelFields.addField(
             BooleanModelField(
-                "enableGoldTicket", "黄金票签到", false
+                "enableGoldTicket", "黄金票签到与猜涨跌", false
             ).also { enableGoldTicket = it })
+        modelFields.addField(
+            ChoiceModelField(
+                "goldTicketGuessStrategy", "黄金票 | 猜涨跌策略", 0,
+                arrayOf("随机", "选择人数最多", "猜涨", "猜跌")
+            ).also { goldTicketGuessStrategy = it })
         modelFields.addField(
             BooleanModelField(
                 "enableGoldTicketConsume", "黄金票提取(兑换黄金)", false
@@ -1052,7 +1060,7 @@ class AntMember : ModelTask() {
     }
 
     /**
-     * 会员签到 (严格对齐 AG 规范)
+     * 会员签到
      */
     internal suspend fun doMemberSign(): Unit = CoroutineUtils.run {
         var signDoneToday = hasFlagToday("antMember::memberSign")
@@ -1062,7 +1070,7 @@ class AntMember : ModelTask() {
                 if (!canMemberSignInToday(uid)) {
                     signDoneToday = true
                 }
-                val s = AntMemberRpcCall.queryMemberSigninCalendar()
+                val s = AntMemberRpcCall.queryMemberSigninCalendar(!signDoneToday)
                 delay(500)
                 val jo = runCatching { JSONObject(s) }.getOrNull()
                 if (jo != null && ResChecker.checkRes(TAG, jo)) {
@@ -1079,8 +1087,9 @@ class AntMember : ModelTask() {
                             Log.other("会员签到📅[今日未自动签到]#$s")
                         }
                     }
-                    claimContinuousSignAddRewards(jo)
-                    setFlagToday("antMember::signAddRewardChecked")
+                    if (claimContinuousSignAddRewards(jo)) {
+                        setFlagToday("antMember::signAddRewardChecked")
+                    }
                 } else if (jo != null && !signDoneToday) {
                     val resultDesc = jo.optString("resultDesc", "")
                     if (resultDesc.contains("已签到") || resultDesc.contains("成功")) {
@@ -1103,17 +1112,18 @@ class AntMember : ModelTask() {
     }
 
     /**
-     * 动态解析并领取连续签到限时加赠阶段奖励
+     * 解析并领取连续签到限时加赠阶段奖励；返回 true 表示无可领项或全部领取成功
      */
-    private suspend fun claimContinuousSignAddRewards(calendarJo: JSONObject) {
+    private suspend fun claimContinuousSignAddRewards(calendarJo: JSONObject): Boolean {
         try {
             val taskVo = calendarJo.optJSONObject("conditionSignAddRewardsInfo")
-                ?.optJSONObject("userTaskProcessVO") ?: return
+                ?.optJSONObject("userTaskProcessVO") ?: return true
             val taskProcessId = taskVo.optString("taskProcessId")
             val currentCount = taskVo.optInt("currentCount", 0)
-            val stages = taskVo.optJSONArray("stageProcessList") ?: return
-            if (taskProcessId.isEmpty()) return
+            val stages = taskVo.optJSONArray("stageProcessList") ?: return true
+            if (taskProcessId.isEmpty()) return true
 
+            var allHandled = true
             for (i in 0 until stages.length()) {
                 val stage = stages.optJSONObject(i) ?: continue
                 val status = stage.optString("stageStatus").uppercase()
@@ -1133,12 +1143,15 @@ class AntMember : ModelTask() {
                 if (awardJo != null && ResChecker.checkRes(TAG, awardJo)) {
                     Log.other("会员签到🎁[连续${targetCount}天加赠领取成功]#$awardTips")
                 } else {
+                    allHandled = false
                     Log.error(TAG, "会员签到加赠领取失败[stage=$targetCount]: $resp")
                 }
             }
+            return allHandled
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             Log.printStackTrace(TAG, "claimContinuousSignAddRewards err:", t)
+            return false
         }
     }
 
@@ -1216,7 +1229,9 @@ class AntMember : ModelTask() {
                 if (resp.isNullOrEmpty()) break
                 val jo = runCatching { JSONObject(resp) }.getOrNull() ?: break
                 if (!ResChecker.checkRes(TAG, jo)) break
-                val resultData = jo.optJSONObject("resultData") ?: break
+                val resultData = jo.optJSONObject("fetchedData")?.optJSONObject("resultData")
+                    ?: jo.optJSONObject("resultData")
+                    ?: break
 
                 val candidates = mutableListOf<JSONObject>()
                 val categories = resultData.optJSONArray("categoryTaskList")
@@ -1885,7 +1900,7 @@ class AntMember : ModelTask() {
                 }
             }
 
-            // 2. 执行签到及任务大奖领取
+            // 2. 执行签到、任务大奖与猜涨跌
             if (doSignIn && homeResult != null) {
                 doGoldTicketSignIn(homeResult)
                 val taskModule = homeResult.optJSONObject("taskModule")
@@ -1900,6 +1915,9 @@ class AntMember : ModelTask() {
                     }
                 }
             }
+            if (doSignIn) {
+                doGoldTicketGuess()
+            }
 
             // 3. 执行提取 (提取功能独立，总是需要调用 queryConsumeHome 获取最新余额)
             if (doConsume) {
@@ -1907,6 +1925,82 @@ class AntMember : ModelTask() {
             }
         } catch (e: Exception) {
             Log.printStackTrace(TAG, e)
+        }
+    }
+
+    /**
+     * 黄金票猜涨跌：领昨日猜中奖励 + 按策略提交当日竞猜
+     */
+    private fun doGoldTicketGuess() {
+        val symbol = "1A0001.SH"
+        val strategy = goldTicketGuessStrategy?.value ?: 0
+        try {
+            val queryRaw = AntMemberRpcCall.queryGoldTicketGuess(symbol, null)
+            if (queryRaw.isEmpty()) return
+            val queryJo = JSONObject(queryRaw)
+            val result = queryJo.optJSONObject("result")
+            if (!ResChecker.checkRes(TAG, queryJo) || result == null || result.opt("success") == false) {
+                return
+            }
+
+            val reward = result.optJSONObject("reward")
+            if (result.optBoolean("isShowReward") && result.optBoolean("rewardSuc") &&
+                reward?.optString("guessCorrect") == "CORRECT" && reward.optString("status") == "INIT"
+            ) {
+                val chipId = reward.optString("chipId")
+                if (chipId.isNotEmpty()) {
+                    val claimRaw = AntMemberRpcCall.queryGoldTicketGuess(symbol, chipId)
+                    val claimJo = runCatching { JSONObject(claimRaw) }.getOrNull()
+                    val claimRes = claimJo?.optJSONObject("result")
+                    if (claimJo != null && ResChecker.checkRes(TAG, claimJo) && claimRes != null && claimRes.opt("success") != false) {
+                        val rewardDay = reward.optString("rewardDay")
+                        Log.other("黄金票🎫[猜中奖励领取]#$rewardDay")
+                    } else {
+                        Log.error(TAG, "黄金票🎫[猜中奖励领取失败]: $claimRaw")
+                    }
+                }
+            }
+
+            val admission = result.opt("isAdmitGoldTickets") as? Boolean ?: return
+            val statuses = result.optJSONArray("guessStatus") ?: return
+            var direction = ""
+            for (i in 0 until statuses.length()) {
+                val statusObj = statuses.optJSONObject(i) ?: continue
+                if (!statusObj.optBoolean("status", false)) continue
+                val guessDay = statusObj.optString("nextGuessDay").ifBlank { statusObj.optString("ratioGuessDay") }
+                if (guessDay.isBlank()) continue
+                if (hasFlagToday("antMember::goldTicketGuess::$guessDay")) continue
+
+                if (direction.isBlank()) {
+                    direction = when (strategy) {
+                        0, 1 -> {
+                            val rate = result.optJSONObject("dailyRate")
+                            val upCount = rate?.optLong("upGuessCount", -1L) ?: -1L
+                            val downCount = rate?.optLong("downGuessCount", -1L) ?: -1L
+                            val chooseUp = if (strategy == 1 && upCount >= 0 && downCount >= 0 && upCount != downCount) {
+                                upCount > downCount
+                            } else {
+                                Random.nextInt(0, 2) == 0
+                            }
+                            if (chooseUp) "UP" else "DOWN"
+                        }
+                        2 -> "UP"
+                        3 -> "DOWN"
+                        else -> "UP"
+                    }
+                }
+                val submitRaw = AntMemberRpcCall.submitGoldTicketGuess(symbol, guessDay, direction, admission)
+                val submitJo = runCatching { JSONObject(submitRaw) }.getOrNull()
+                val submitRes = submitJo?.optJSONObject("result")
+                if (submitJo != null && ResChecker.checkRes(TAG, submitJo) && submitRes?.optBoolean("success") == true) {
+                    setFlagToday("antMember::goldTicketGuess::$guessDay")
+                    Log.other("黄金票🎫[猜涨跌]#$guessDay 选择${if (direction == "UP") "涨" else "跌"}")
+                } else {
+                    Log.error(TAG, "黄金票🎫[猜涨跌提交失败][$guessDay]: $submitRaw")
+                }
+            }
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "doGoldTicketGuess err:", t)
         }
     }
 
@@ -2030,60 +2124,58 @@ class AntMember : ModelTask() {
                 } else {
                     val data = root.optJSONObject("data")
 
-                    // 情况1：data 为 null 或 空对象 → 默认已经签到过
+                    // data 为空代表今日已签到，仅跳过签到步骤，继续执行后续任务/领豆/抽奖
                     if (data == null || data.length() == 0) {
-                        Log.error("$TAG.enableGameCenter.signIn", "游戏中心🎮[今日已签到](data为空)")
-                        return
-                    }
-                    val signModule = data.optJSONObject("signInBallModule")
-                    val signed = signModule != null && signModule.optBoolean("signInStatus", false)
-                    if (signed) {
-//                        Log.runtime("$TAG.enableGameCenter.signIn", "游戏中心🎮[今日已签到]")
+                        Log.runtime("$TAG.enableGameCenter.signIn", "游戏中心🎮[今日已签到](data为空)")
                     } else {
-                        val signResp = AntMemberRpcCall.continueSignIn()
-                        delay(300)
-                        val signJo = JSONObject(signResp)
-                        if (!ResChecker.checkRes(TAG, signJo)) {
-                            val msg = signJo.optString(
-                                "errorMsg", signJo.optString("resultView", signResp)
-                            )
-                            Log.error("$TAG.enableGameCenter.signIn", "游戏中心🎮[签到失败]#$msg")
-                        } else {
-                            val signData = signJo.optJSONObject("data")
-                            var title = ""
-                            var desc = ""
-                            var type = ""
-                            if (signData != null) {
-                                val toast = signData.optJSONObject("autoSignInToastModule")
-                                if (toast != null) {
-                                    title = toast.optString("title", "")
-                                    desc = toast.optString("desc", "")
-                                    type = toast.optString("type", "")
-                                }
-                            }
-                            val toastSuccess = "SUCCESS".equals(type, ignoreCase = true) && !title.contains("失败") && !desc.contains("失败")
-                            if (toastSuccess) {
-                                val sb = StringBuilder()
-                                sb.append("游戏中心🎮[每日签到成功]")
-                                if (!title.isEmpty()) {
-                                    sb.append("#").append(title)
-                                }
-                                if (!desc.isEmpty()) {
-                                    sb.append("#").append(desc)
-                                }
-                                Log.other(sb.toString())
-                            } else {
-                                val sb = StringBuilder()
-                                if (!title.isEmpty()) {
-                                    sb.append(title)
-                                }
-                                if (!desc.isEmpty()) {
-                                    if (sb.isNotEmpty()) sb.append(" ")
-                                    sb.append(desc)
-                                }
-                                Log.error(
-                                    "$TAG.enableGameCenter.signIn", "游戏中心🎮[签到失败]#" + (if (sb.isNotEmpty()) sb.toString() else signResp)
+                        val signModule = data.optJSONObject("signInBallModule")
+                        val signed = signModule != null && signModule.optBoolean("signInStatus", false)
+                        if (!signed) {
+                            val signResp = AntMemberRpcCall.continueSignIn()
+                            delay(300)
+                            val signJo = JSONObject(signResp)
+                            if (!ResChecker.checkRes(TAG, signJo)) {
+                                val msg = signJo.optString(
+                                    "errorMsg", signJo.optString("resultView", signResp)
                                 )
+                                Log.error("$TAG.enableGameCenter.signIn", "游戏中心🎮[签到失败]#$msg")
+                            } else {
+                                val signData = signJo.optJSONObject("data")
+                                var title = ""
+                                var desc = ""
+                                var type = ""
+                                if (signData != null) {
+                                    val toast = signData.optJSONObject("autoSignInToastModule")
+                                    if (toast != null) {
+                                        title = toast.optString("title", "")
+                                        desc = toast.optString("desc", "")
+                                        type = toast.optString("type", "")
+                                    }
+                                }
+                                val toastSuccess = "SUCCESS".equals(type, ignoreCase = true) && !title.contains("失败") && !desc.contains("失败")
+                                if (toastSuccess) {
+                                    val sb = StringBuilder()
+                                    sb.append("游戏中心🎮[每日签到成功]")
+                                    if (title.isNotEmpty()) {
+                                        sb.append("#").append(title)
+                                    }
+                                    if (desc.isNotEmpty()) {
+                                        sb.append("#").append(desc)
+                                    }
+                                    Log.other(sb.toString())
+                                } else {
+                                    val sb = StringBuilder()
+                                    if (title.isNotEmpty()) {
+                                        sb.append(title)
+                                    }
+                                    if (desc.isNotEmpty()) {
+                                        if (sb.isNotEmpty()) sb.append(" ")
+                                        sb.append(desc)
+                                    }
+                                    Log.error(
+                                        "$TAG.enableGameCenter.signIn", "游戏中心🎮[签到失败]#" + (if (sb.isNotEmpty()) sb.toString() else signResp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -5470,8 +5562,11 @@ class AntMember : ModelTask() {
         val needMerchantMoreTask =
             merchantMoreTask?.value == true &&
                 !hasFlagToday(StatusFlags.FLAG_ANTMEMBER_MERCHANT_MORE_TASK_DONE)
+        val needMerchantActivity =
+            merchantMoreTask?.value == true &&
+                !hasFlagToday("antMember::merchantActivityDone")
 
-        if (!(needKmdkSignIn || needKmdkSignUp || needMerchantSign || needMerchantMoreTask)) {
+        if (!(needKmdkSignIn || needKmdkSignUp || needMerchantSign || needMerchantMoreTask || needMerchantActivity)) {
             Log.other("商家服务🏬[今日已处理完毕，跳过执行]")
             return
         }
@@ -5489,6 +5584,9 @@ class AntMember : ModelTask() {
         if (needMerchantMoreTask) {
             doMerchantMoreTask()
         }
+        if (needMerchantActivity) {
+            runMerchantActivityTasks()
+        }
         if (merchantKmdk?.value == true && (needKmdkSignIn || needKmdkSignUp)) {
             if (needKmdkSignIn) {
                 if (kmdkSignIn()) {
@@ -5502,6 +5600,75 @@ class AntMember : ModelTask() {
                     setFlagToday(StatusFlags.FLAG_ANTMEMBER_MERCHANT_KMDK_SIGNUP_DONE)
                 }
             }
+        }
+    }
+
+    /**
+     * 商家服务活动中心浏览任务
+     */
+    private suspend fun runMerchantActivityTasks() {
+        val taskCenInfo = "MZVPQ0DScvD6NjaPJzk8iJ41BasQ3Mol"
+        try {
+            val listRaw = AntMemberRpcCall.queryMerchantActivityTasks(taskCenInfo)
+            if (listRaw.isEmpty()) return
+            val listJo = JSONObject(listRaw)
+            if (!listJo.optBoolean("success")) return
+            val tasks = listJo.optJSONArray("taskDetailList") ?: return
+
+            var allSettled = true
+            for (i in 0 until tasks.length()) {
+                val task = tasks.optJSONObject(i) ?: continue
+                val taskId = task.optString("taskId")
+                if (taskId.isBlank()) continue
+                if (task.optString("taskType") != "BROWSER" || !task.optBoolean("canAccess", true)) continue
+                val desc = task.optJSONObject("taskMaterial")?.optString("taskDesc").orEmpty().ifBlank { taskId }
+                if (TaskBlacklist.isTaskInBlacklist(desc) || TaskBlacklist.isTaskInBlacklist(taskId)) continue
+
+                var status = task.optString("taskProcessStatus")
+                if (status == "RECEIVE_SUCCESS") continue
+                if (status == "NONE_SIGNUP") {
+                    val signRaw = AntMemberRpcCall.triggerMerchantActivityTask(taskId, "signup", taskCenInfo)
+                    val signJo = runCatching { JSONObject(signRaw) }.getOrNull()
+                    if (signJo == null || !signJo.optBoolean("success")) {
+                        allSettled = false
+                        val errCode = signJo?.optString("resultCode").orEmpty()
+                        val errMsg = signJo?.optString("resultDesc").orEmpty()
+                        autoAddToBlacklist(taskId, desc, errCode, errMsg)
+                        Log.error(TAG, "商家服务🏬活动中心报名失败[$desc]: $signRaw")
+                        continue
+                    }
+                    status = "NOT_DONE"
+                    delay(400)
+                }
+                if (status == "NOT_DONE") {
+                    val sendRaw = AntMemberRpcCall.triggerMerchantActivityTask(taskId, "send", taskCenInfo)
+                    val sendJo = runCatching { JSONObject(sendRaw) }.getOrNull()
+                    if (sendJo == null || !sendJo.optBoolean("success")) {
+                        allSettled = false
+                        val errCode = sendJo?.optString("resultCode").orEmpty()
+                        val errMsg = sendJo?.optString("resultDesc").orEmpty()
+                        autoAddToBlacklist(taskId, desc, errCode, errMsg)
+                        Log.error(TAG, "商家服务🏬活动中心执行失败[$desc]: $sendRaw")
+                        continue
+                    }
+                    val prizes = sendJo.optJSONArray("prizeSendInfo")
+                    for (j in 0 until (prizes?.length() ?: 0)) {
+                        val prize = prizes?.optJSONObject(j) ?: continue
+                        if (prize.optString("sendStatus") != "SUCCESS") continue
+                        val amount = prize.optJSONObject("price")?.optString("amount").orEmpty()
+                        Log.other("商家服务🏬活动中心[$desc]#${if (amount.isNotEmpty()) "${amount}元" else "已完成"}")
+                    }
+                    delay(400)
+                } else {
+                    allSettled = false
+                }
+            }
+            if (allSettled) {
+                setFlagToday("antMember::merchantActivityDone")
+            }
+        } catch (t: Throwable) {
+            if (t is kotlinx.coroutines.CancellationException) throw t
+            Log.printStackTrace(TAG, "runMerchantActivityTasks err:", t)
         }
     }
 

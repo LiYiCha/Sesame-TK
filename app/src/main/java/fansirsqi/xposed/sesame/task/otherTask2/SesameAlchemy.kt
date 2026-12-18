@@ -13,6 +13,7 @@ import fansirsqi.xposed.sesame.util.TaskBlacklist
 import fansirsqi.xposed.sesame.util.TimeUtil
 import fansirsqi.xposed.sesame.task.common.GameCenterPlayRpcCall
 import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -109,14 +110,14 @@ class SesameAlchemy {
                 val hasBottleQuota = data.optBoolean("hasBottleQuota", true)
                 var staminaRecoveryExhausted = false
                 if (staminaStatus == "EXHAUSTED" || staminaCurrent == 0) {
-                    val ok = ensureStamina(hasBottleQuota)
+                    val ok = ensureStamina(hasBottleQuota, staminaCurrent)
                     if (!ok) {
                         staminaRecoveryExhausted = true
                         Log.other("芝麻炼金⚗️体力已耗尽且药水补充失败，继续尝试炼金")
                     }
                 } else if (staminaCurrent <= 70) {
                     // 开局体力不足70，尝试使用药水拉满爆棚
-                    if (!ensureStamina(hasBottleQuota)) {
+                    if (!ensureStamina(hasBottleQuota, staminaCurrent)) {
                         staminaRecoveryExhausted = true
                     }
                 }
@@ -147,7 +148,7 @@ class SesameAlchemy {
                                 val curStamina = checkData.optInt("staminaCurrent", 0)
                                 val status = checkData.optString("staminaStatus", "")
                                 if (curStamina <= 70 || status == "EXHAUSTED") {
-                                    if (!ensureStamina(true)) {
+                                    if (!ensureStamina(checkData.optBoolean("hasBottleQuota", true), curStamina)) {
                                         staminaRecoveryExhausted = true
                                         if (status == "EXHAUSTED" || curStamina == 0) {
                                             Log.other("芝麻炼金⚗️体力已耗尽且药水补充失败，继续尝试炼金")
@@ -205,11 +206,12 @@ class SesameAlchemy {
                         } else if (resultView.contains("体力") || upperView.contains("STAMINA") || upperView.contains("EXHAUSTED")
                             || upperCode.contains("STAMINA") || upperCode.contains("EXHAUSTED")
                         ) {
-                            val recovered = ensureStamina(hasBottleQuota = true)
+                            val recovered = !staminaRecoveryExhausted && ensureStamina(hasBottleQuota, 0)
                             if (recovered) {
                                 sleepCompat(1500)
                                 continue // 体力恢复成功，继续炼金
                             } else {
+                                staminaRecoveryExhausted = true
                                 Log.other("芝麻炼金⚗️体力恢复失败或无可用配额，退出炼金")
                                 break
                             }
@@ -367,30 +369,37 @@ class SesameAlchemy {
     }
 
     /** 检查背包并使用体力药水 */
-    private fun useStaminaFromBag(): Boolean {
+    private fun useStaminaFromBag(beforeStamina: Int? = null): Boolean {
         try {
             val itemsRes = AntMemberRpcCall.Zmxy.Alchemy.queryAvailableItems()
             val itemsJo = JSONObject(itemsRes)
             if (itemsJo.optBoolean("success")) {
                 val data = itemsJo.optJSONObject("data") ?: return false
                 val items = data.optJSONArray("items") ?: return false
+                val beforeCount = countBottleItems(items)
+                val nowMs = System.currentTimeMillis()
                 for (i in 0 until items.length()) {
                     val item = items.optJSONObject(i) ?: continue
+                    if (item.optString("itemType") != "BOTTLE") continue
+                    val expireTime = item.optLong("expireTime", 0L)
+                    if (expireTime > 0L && expireTime <= nowMs) continue
                     val itemId = item.optString("itemId")
-                    val itemType = item.optString("itemType")
-                    if (itemType == "BOTTLE" && itemId.isNotEmpty()) {
-                        val useRes = AntMemberRpcCall.Zmxy.Alchemy.useItem(itemId, itemType)
-                        val useJo = JSONObject(useRes)
-                        val isSuccess = (useJo.optBoolean("success") || useJo.optString("resultCode") == "SUCCESS" || useJo.optString("resultView") == "成功") &&
-                                (useJo.optJSONObject("data")?.optBoolean("success", true) != false)
-                        if (isSuccess) {
-                            Log.other("芝麻炼金⚗️[使用体力药水成功]#恢复体力🚀")
-                            sleepCompat(1500)
-                            return true
-                        } else {
-                            Log.runtime(TAG, "使用体力药水失败: ${useJo.optString("resultView")}")
-                            sleepCompat(1000)
+                    if (itemId.isEmpty()) continue
+                    val useRes = AntMemberRpcCall.Zmxy.Alchemy.useItem(itemId, "BOTTLE")
+                    val useJo = JSONObject(useRes)
+                    val isSuccess = (useJo.optBoolean("success") || useJo.optString("resultCode") == "SUCCESS" || useJo.optString("resultView") == "成功") &&
+                            (useJo.optJSONObject("data")?.optBoolean("success", true) != false)
+                    if (isSuccess) {
+                        sleepCompat(1500)
+                        if (!confirmBottleConsumedAndRecovered(itemId, beforeCount, beforeStamina)) {
+                            Log.runtime(TAG, "体力药水使用后未确认恢复，停止继续消费")
+                            return false
                         }
+                        Log.other("芝麻炼金⚗️[使用体力药水成功]#恢复体力🚀")
+                        return true
+                    } else {
+                        Log.runtime(TAG, "使用体力药水失败: ${useJo.optString("resultView")}")
+                        sleepCompat(1000)
                     }
                 }
             }
@@ -398,6 +407,59 @@ class SesameAlchemy {
             Log.error(TAG, "useStaminaFromBag: $e")
         }
         return false
+    }
+
+    private fun countBottleItems(items: JSONArray): Int {
+        var total = 0
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("itemType") == "BOTTLE") {
+                total++
+            }
+        }
+        return total
+    }
+
+    private fun confirmBottleConsumedAndRecovered(
+        usedItemId: String,
+        beforeCount: Int,
+        beforeStamina: Int?
+    ): Boolean {
+        val afterItemsJo = runCatching {
+            JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryAvailableItems())
+        }.getOrNull() ?: return false
+        if (!afterItemsJo.optBoolean("success")) return false
+        val afterData = afterItemsJo.optJSONObject("data") ?: return false
+        if (afterData.opt("success") == false) return false
+        val afterItems = if (afterData.has("items")) {
+            afterData.optJSONArray("items") ?: return false
+        } else {
+            JSONArray()
+        }
+        val afterCount = countBottleItems(afterItems)
+        val stillExists = (0 until afterItems.length()).any { idx ->
+            val it = afterItems.optJSONObject(idx)
+            it?.optString("itemType") == "BOTTLE" && it.optString("itemId") == usedItemId
+        }
+        if (stillExists || afterCount >= beforeCount) {
+            return false
+        }
+
+        val homeJo = runCatching {
+            JSONObject(AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome())
+        }.getOrNull() ?: return false
+        if (!homeJo.optBoolean("success")) return false
+        val homeData = homeJo.optJSONObject("data") ?: return false
+        if (homeData.optBoolean("staminaExhausted")) return false
+        val afterStamina = homeData.optInt("staminaCurrent", -1)
+        val staminaMax = homeData.optInt("staminaMax", -1)
+        val staminaRecovered = when {
+            homeData.optString("staminaVersion") == "V2" -> homeData.optString("staminaStatus") == "ACCELERATED"
+            afterStamina < 0 -> false
+            beforeStamina != null -> afterStamina > beforeStamina || (staminaMax > 0 && afterStamina >= staminaMax)
+            else -> afterStamina > 0
+        }
+        return staminaRecovered
     }
 
     /** 若为小游戏或时长类任务，上报游戏时长并等待满足时长 */
@@ -468,10 +530,10 @@ class SesameAlchemy {
      * 1. 优先使用背包中现有的体力药水
      * 2. 若背包无药水且有配额，做任务获取体力药水并使用
      */
-    private fun ensureStamina(hasBottleQuota: Boolean = true): Boolean {
+    private fun ensureStamina(hasBottleQuota: Boolean = true, beforeStamina: Int? = null): Boolean {
         try {
             // 1. 先检查背包现有药水
-            if (useStaminaFromBag()) {
+            if (useStaminaFromBag(beforeStamina)) {
                 return true
             }
 
@@ -511,7 +573,7 @@ class SesameAlchemy {
                     if (pushSuccess) {
                         handleTaskSuccess(title)
                         sleepCompat(1500)
-                        if (useStaminaFromBag()) {
+                        if (useStaminaFromBag(beforeStamina)) {
                             return true
                         }
                     } else {

@@ -19,27 +19,20 @@ object LuckyStarTask {
     private const val FLAG_LOTTERY_DONE = FreeOrderTask.FLAG_LOTTERY_DONE
     private val lock = ReentrantLock()
 
-    fun handle() {
+    @JvmOverloads
+    fun handle(preValidatedCookie: String? = null) {
         if (!ElemeTask.elemeLuckyStar.value) return
         if (!lock.tryLock()) return
 
         try {
-            val initCookie = ElemeAuth.ensureCookie()
-            if (initCookie.isEmpty() || !ElemeAuth.isBound()) {
-                Log.other("饿了么", "[幸运星] 未获取到有效登录凭证或账号未绑定，本轮跳过，请在支付宝打开饿了么小程序完成授权")
-                return
-            }
-
-            val cookie = ElemeAuth.validateOrRefreshCookie(initCookie)
-            if (cookie.isNullOrEmpty()) {
-                Log.other("饿了么", "[幸运星] ⚠️ 饿了么会话校验未通过且自动刷新失败，请在支付宝手动打开饿了么小程序完成授权")
-                return
-            }
+            val cookie = preValidatedCookie?.takeIf { it.isNotEmpty() }
+                ?: ElemeAuth.resolveValidatedCookie("[幸运星]")
+                ?: return
 
             val alipayUidRaw = UserMap.currentUid.orEmpty()
             val alipayUidLog = if (alipayUidRaw.length > 8) alipayUidRaw.take(4) + "***" + alipayUidRaw.takeLast(4) else alipayUidRaw.ifEmpty { "未知" }
-            Log.other("饿了么", "[幸运星] 账号: 支付宝 $alipayUidLog | ${ElemeAuth.getElemeAccountLine()}")
-            Log.other("饿了么", "[幸运星] 设备UA: ${ElemeMtopUtil.briefUa()}")
+            Log.runtime("饿了么", "[幸运星] 账号: 支付宝 $alipayUidLog | ${ElemeAuth.getElemeAccountLine()}")
+            Log.runtime("饿了么", "[幸运星] 设备UA: ${ElemeMtopUtil.briefUa()}")
 
             // 1. 拉取幸运星首页（初始星数、任务集合 ID、夺宝组件）
             val homepageResp = LuckyStarRpcCall.getHomepageData(cookie)
@@ -60,7 +53,7 @@ object LuckyStarTask {
             runLuckyLottery(cookie, resourceCpns)
 
             // 4. 幸运星任务（统一任务引擎：querytask -> PAGEVIEW/THIRD -> 重查 -> receiveprize）
-            Log.other("饿了么", "[幸运星] · 开始幸运星任务…")
+            Log.runtime("饿了么", "[幸运星] · 开始幸运星任务…")
             val taskRes = LuckyStarRpcCall.runTaskScene(
                 cookie = cookie,
                 bizScene = "interact_center",
@@ -82,12 +75,14 @@ object LuckyStarTask {
             val deltaText = if (delta >= 0) " (+$delta)" else " ($delta)"
             val blockText = if (taskRes.blockedCount > 0) "｜领奖被拦 ${taskRes.blockedCount} 项" else ""
             val limitText = if (taskRes.limit405) "｜打点限流" else ""
-            Log.other(
-                "饿了么",
-                "[幸运星] 🌟 执行完毕: 完成 ${taskRes.actedCount} 项｜领奖 ${taskRes.claimedCount} 项" +
-                    (if (taskRes.rewardTotal > 0) "｜共 +${taskRes.rewardTotal} 星" else "") +
-                    "$blockText$limitText｜余额 $finalStars$deltaText"
-            )
+            val summaryMsg = "[幸运星] 🌟 执行完毕: 完成 ${taskRes.actedCount} 项｜领奖 ${taskRes.claimedCount} 项" +
+                (if (taskRes.rewardTotal > 0) "｜共 +${taskRes.rewardTotal} 星" else "") +
+                "$blockText$limitText｜余额 $finalStars$deltaText"
+            if (taskRes.actedCount > 0 || taskRes.claimedCount > 0 || delta > 0 || taskRes.blockedCount > 0 || taskRes.limit405) {
+                Log.other("饿了么", summaryMsg)
+            } else {
+                Log.runtime("饿了么", summaryMsg)
+            }
         } catch (t: Throwable) {
             val errMsg = "[幸运星] ❌ 执行异常: ${t.message}"
             Log.error(TAG, errMsg)

@@ -9,6 +9,7 @@ import fansirsqi.xposed.sesame.model.ModelFields
 import fansirsqi.xposed.sesame.model.ModelGroup
 import fansirsqi.xposed.sesame.model.modelFieldExt.BooleanModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.EmptyModelField
+import fansirsqi.xposed.sesame.model.modelFieldExt.IntegerModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.StringModelField
 import fansirsqi.xposed.sesame.task.ModelTask
@@ -50,6 +51,21 @@ class ElemeTask : ModelTask() {
         @JvmField
         val elemeBurstRed = BooleanModelField(
             "elemeBurstRed", "外卖爆红包", false, "自动领取每日外卖 3 张 5 元爆红包"
+        )
+
+        @JvmField
+        val elemeOrchard = BooleanModelField(
+            "elemeOrchard", "果园任务", false, "自动执行饿了么果园签到、明日水滴与浏览任务"
+        )
+
+        @JvmField
+        val elemeOrchardWater = BooleanModelField(
+            "elemeOrchardWater", "果园自动浇水", false, "开启后在果园任务中自动浇水并领取阶段奖励"
+        )
+
+        @JvmField
+        val elemeOrchardKeepWater = IntegerModelField(
+            "elemeOrchardKeepWater", "果园保留水滴(g)", 0, 0, 99999
         )
 
         @JvmField
@@ -157,6 +173,9 @@ class ElemeTask : ModelTask() {
         modelFields.addField(elemeLuckyStar)
         modelFields.addField(elemeFreeOrder)
         modelFields.addField(elemeBurstRed)
+        modelFields.addField(elemeOrchard)
+        modelFields.addField(elemeOrchardWater)
+        modelFields.addField(elemeOrchardKeepWater)
         modelFields.addField(elemeAccountStatus)
         modelFields.addField(elemeRefreshMall)
         modelFields.addField(elemeExchangeItems)
@@ -192,17 +211,32 @@ class ElemeTask : ModelTask() {
                 // 同一轮内任一子任务命中 USER_RISK 后，后续子任务的一切请求都会被拦截
                 ElemeMtopUtil.resetAccountRiskFlag()
 
-                // 对齐抓包生命周期：先执行幸运星签到与任务，再执行抽免单与爆红包
-                if (elemeLuckyStar.value) {
-                    LuckyStarTask.handle()
+                val runLuckyStar = elemeLuckyStar.value
+                val runFreeOrder = elemeFreeOrder.value
+                val runBurstRed = elemeBurstRed.value && !Status.hasFlagToday("Eleme_BurstRed_Done")
+                val runOrchard = elemeOrchard.value
+
+                if (!runLuckyStar && !runFreeOrder && !runBurstRed && !runOrchard) {
+                    return@submit
                 }
 
-                if (elemeFreeOrder.value) {
-                    FreeOrderTask.handle()
+                // 整轮统一获取并校验一次 Cookie，供后续各子任务复用
+                val cookie = ElemeAuth.resolveValidatedCookie("[授权]") ?: return@submit
+
+                if (runLuckyStar) {
+                    LuckyStarTask.handle(cookie)
                 }
 
-                if (elemeBurstRed.value && !Status.hasFlagToday("Eleme_BurstRed_Done")) {
-                    BurstRedTask.handle()
+                if (runFreeOrder) {
+                    FreeOrderTask.handle(cookie)
+                }
+
+                if (runBurstRed) {
+                    BurstRedTask.handle(cookie)
+                }
+
+                if (runOrchard) {
+                    ElemeOrchardTask.handle(cookie)
                 }
             } catch (t: Throwable) {
                 if (t is java.util.concurrent.CancellationException || t is InterruptedException || t.cause is InterruptedException) {

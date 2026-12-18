@@ -718,26 +718,6 @@ fun LogLineRow(
                     .padding(start = 8.dp, top = 2.dp, bottom = 4.dp)
             )
         }
-
-        val captureEntry = remember(line) { parseCaptureLineForDebug(line) }
-        if (captureEntry != null) {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            var lastClickMs by remember { mutableLongStateOf(0L) }
-            Text(
-                text = "↗ 添加请求",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable {
-                        val now = android.os.SystemClock.elapsedRealtime()
-                        if (now - lastClickMs < 500L) return@clickable
-                        lastClickMs = now
-                        launchRpcDebugWithFill(ctx, captureEntry.first, captureEntry.second, captureEntry.third)
-                    }
-                    .padding(start = 8.dp, top = 2.dp, bottom = 4.dp)
-            )
-        }
     }
 }
 

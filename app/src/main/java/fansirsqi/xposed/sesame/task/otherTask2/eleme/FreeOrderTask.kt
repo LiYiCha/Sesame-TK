@@ -24,28 +24,21 @@ object FreeOrderTask {
 
     private val lock = ReentrantLock()
 
-    fun handle() {
+    @JvmOverloads
+    fun handle(preValidatedCookie: String? = null) {
         if (!ElemeTask.elemeFreeOrder.value) return
         if (!lock.tryLock()) return
 
         try {
-            val initCookie = ElemeAuth.ensureCookie()
-            if (initCookie.isEmpty() || !ElemeAuth.isBound()) {
-                Log.other("饿了么", "[抽免单] 未获取到有效登录凭证或账号未绑定，本轮跳过，请在支付宝打开饿了么小程序完成授权")
-                return
-            }
-
-            val cookie = ElemeAuth.validateOrRefreshCookie(initCookie)
-            if (cookie.isNullOrEmpty()) {
-                Log.other("饿了么", "[抽免单] ⚠️ 饿了么会话校验未通过且自动刷新失败，请在支付宝手动打开饿了么小程序完成授权")
-                return
-            }
+            val cookie = preValidatedCookie?.takeIf { it.isNotEmpty() }
+                ?: ElemeAuth.resolveValidatedCookie("[抽免单]")
+                ?: return
 
             // 1. 免单签到打卡
             runEtmdSignIn(cookie)
 
             // 2. 免单任务（Collection 2602, bizScene=ETMD）
-            Log.other("饿了么", "[抽免单] · 开始免单任务…")
+            Log.runtime("饿了么", "[抽免单] · 开始免单任务…")
             val taskRes = LuckyStarRpcCall.runTaskScene(
                 cookie = cookie,
                 bizScene = LuckyStarRpcCall.ETMD_BIZ_SCENE,

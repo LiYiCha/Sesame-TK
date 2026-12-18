@@ -7,6 +7,7 @@ import java.util.List;
 import fansirsqi.xposed.sesame.hook.RequestManager;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.RandomUtil;
+import fansirsqi.xposed.sesame.util.TimeUtil;
 
 public class AntMemberRpcCall {
     private static final String TAG = AntMemberRpcCall.class.getSimpleName();
@@ -27,9 +28,13 @@ public class AntMemberRpcCall {
     }
 
     public static String queryMemberSigninCalendar() {
+        return queryMemberSigninCalendar(true);
+    }
+
+    public static String queryMemberSigninCalendar(boolean autoSignIn) {
         try {
             JSONObject args = new JSONObject();
-            args.put("autoSignIn", true);
+            args.put("autoSignIn", autoSignIn);
             args.put("chInfo", "memberHomePage_ch_mytab");
             args.put("invitorUserId", "");
             args.put("sceneCode", "QUERY");
@@ -1406,6 +1411,78 @@ public class AntMemberRpcCall {
             return RequestManager.requestString(
                     "com.alipay.wealthgoldtwa.needle.task.triggerBigPrize",
                     "[null]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * 黄金票猜涨跌查询（chipId 为空查询当前状态，传入 chipId 领取猜中奖励）
+     */
+    public static String queryGoldTicketGuess(String symbol, String chipId) {
+        try {
+            JSONObject args = new JSONObject().put("symbol", symbol);
+            if (chipId == null) {
+                args.put("guessStage", "rewardStage1");
+            } else {
+                args.put("guessStage", "rewardStage2")
+                        .put("chipId", chipId)
+                        .put("refer", "goldTickets")
+                        .put("source", "MODAL");
+            }
+            return RequestManager.requestString(
+                    "com.alipay.finscbff.needle.stock.detail.predictTrend.general.query",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * 提交黄金票猜涨跌
+     */
+    public static String submitGoldTicketGuess(String symbol, String guessDay, String direction, boolean isAdmitGoldTickets) {
+        try {
+            JSONObject args = new JSONObject()
+                    .put("symbol", symbol)
+                    .put("guessDay", guessDay)
+                    .put("direction", direction)
+                    .put("isAdmitGoldTickets", isAdmitGoldTickets);
+            return RequestManager.requestString(
+                    "com.alipay.finscbff.needle.stock.detail.predictTrend.general.guess",
+                    new JSONArray().put(args).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * 查询商家服务活动中心任务列表
+     */
+    public static String queryMerchantActivityTasks(String taskCenInfo) {
+        try {
+            return RequestManager.requestString(
+                    "alipay.promoprod.task.listQuery",
+                    new JSONArray().put(new JSONObject()
+                            .put("consultAccessFlag", true)
+                            .put("taskCenInfo", taskCenInfo)).toString());
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * 触发商家服务活动中心任务
+     */
+    public static String triggerMerchantActivityTask(String taskId, String stageCode, String taskCenInfo) {
+        try {
+            return RequestManager.requestString(
+                    "alipay.promoprod.applet.trigger",
+                    new JSONArray().put(new JSONObject()
+                            .put("appletId", taskId)
+                            .put("outbizno", taskId + TimeUtil.getDateStr2().replace("-", ""))
+                            .put("stageCode", stageCode)
+                            .put("taskCenInfo", taskCenInfo)).toString());
         } catch (Exception e) {
             return "";
         }

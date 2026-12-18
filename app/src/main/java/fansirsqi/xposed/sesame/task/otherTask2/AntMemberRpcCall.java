@@ -102,8 +102,22 @@ public class AntMemberRpcCall {
     }
 
     public static String queryMemberSigninCalendar() {
-        return RequestManager.requestString("com.alipay.amic.biz.rpc.signin.h5.queryMemberSigninCalendar",
-                "[{\"autoSignIn\":true,\"chInfo\":\"memberHomePage_ch_mytab\",\"invitorUserId\":\"\",\"sceneCode\":\"QUERY\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
+        return queryMemberSigninCalendar(true);
+    }
+
+    public static String queryMemberSigninCalendar(boolean autoSignIn) {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("autoSignIn", autoSignIn);
+            args.put("chInfo", "memberHomePage_ch_mytab");
+            args.put("invitorUserId", "");
+            args.put("sceneCode", "QUERY");
+            args.put("sourcePassMap", buildSourcePassMap());
+            return RequestManager.requestString("com.alipay.amic.biz.rpc.signin.h5.queryMemberSigninCalendar",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     public static String signPageTaskList() {
