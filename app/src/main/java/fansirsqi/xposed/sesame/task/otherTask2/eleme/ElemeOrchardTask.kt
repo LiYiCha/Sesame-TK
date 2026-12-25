@@ -27,16 +27,26 @@ object ElemeOrchardTask {
         val cookie = preValidatedCookie?.takeIf { it.isNotEmpty() }
             ?: ElemeAuth.resolveValidatedCookie(SUB_TAG)
             ?: return
-        val ctx = queryOrchardContext(cookie) ?: return
+        val initialCtx = queryOrchardContext(cookie) ?: return
+        val initialWater = initialCtx.waterBalance
 
         handleSignIn(cookie)
         handleFutureWater(cookie)
         handleOrchardMissions(cookie)
 
+        val latestCtx = queryOrchardContext(cookie) ?: initialCtx
+        val beforeWater = latestCtx.waterBalance
+
         if (ElemeTask.elemeOrchardWater.value) {
-            // 刷新一次最新水滴余额后再浇水
-            val latest = queryOrchardContext(cookie) ?: ctx
-            handleWatering(cookie, latest)
+            val wateredCount = handleWatering(cookie, latestCtx)
+            if (wateredCount > 0) {
+                val finalWater = queryOrchardContext(cookie)?.waterBalance ?: latestCtx.waterBalance
+                Log.other(TAG, "$SUB_TAG 💧 浇水 $wateredCount 次 | 水滴: 原始 ${initialWater}g → 浇水前 ${beforeWater}g → 当前 ${finalWater}g")
+            } else {
+                Log.other(TAG, "$SUB_TAG 💧 未触发浇水 | 水滴: 原始 ${initialWater}g → 当前 ${beforeWater}g")
+            }
+        } else {
+            Log.other(TAG, "$SUB_TAG 💧 水滴: 原始 ${initialWater}g → 当前 ${beforeWater}g")
         }
     }
 
@@ -82,7 +92,10 @@ object ElemeOrchardTask {
                 if (pendingRewardId.isNotEmpty()) {
                     val prRes = ElemeOrchardRpcCall.receiveProcessReward(cookie, roleId, pendingRewardId)
                     if (prRes.isSuccess) {
-                        Log.other(TAG, "$SUB_TAG 🎁 领取已有阶段进度奖励成功 (rewardId=$pendingRewardId)")
+                        val (rewardDesc, gainedWater) = parseProcessRewardSummary(prRes.data)
+                        water += gainedWater
+                        val detail = if (rewardDesc.isNotEmpty()) "$rewardDesc " else ""
+                        Log.other(TAG, "$SUB_TAG 🎁 领取已有浇水进度奖励成功: ${detail}(rewardId=$pendingRewardId)")
                     }
                 }
             }
@@ -110,21 +123,106 @@ object ElemeOrchardTask {
             val isToday = dayObj.optInt("today", 0) == 1 || dayObj.optBoolean("today", false)
             if (!isToday) continue
             val signInDate = dayObj.optString("date")
+            val dayNo = dayObj.optString("dayNo")
+            val daySignedIn = dayObj.optBoolean("signIn", signData.optBoolean("signIn", false))
             val awardInfo = dayObj.optJSONObject("ext")?.optJSONArray("awardInfo") ?: continue
+
+            val claimedSummaries = mutableListOf<String>()
+            val claimedIds = mutableListOf<String>()
+            val statusList = mutableListOf<String>()
+            var lastRespJson: JSONObject? = null
             for (j in 0 until awardInfo.length()) {
                 val award = awardInfo.optJSONObject(j) ?: continue
-                if (award.optString("status") == "TODO_RECEIVE") {
-                    val prizeNumId = award.optString("prizeNumId")
+                val prizeNumId = award.optString("prizeNumId")
+                val status = award.optString("status")
+                statusList.add("$prizeNumId:$status")
+                if (status == "TODO_RECEIVE") {
                     if (prizeNumId.isEmpty()) continue
                     val recRes = ElemeOrchardRpcCall.receiveSignInAward(cookie, prizeNumId, signInDate)
-                    if (recRes.isSuccess) {
-                        Log.other(TAG, "$SUB_TAG ✅ 每日签到领奖成功 (prizeNumId=$prizeNumId)")
+                    lastRespJson = recRes.rawJson
+                    val innerSuccess = recRes.data?.optJSONObject("data")?.opt("success") != false
+                    if (recRes.isSuccess && innerSuccess) {
+                        val rewardDesc = parseSignInRewardSummary(recRes.data)
+                        claimedIds.add(prizeNumId)
+                        claimedSummaries.add(if (rewardDesc.isNotEmpty()) rewardDesc else "prizeNumId=$prizeNumId")
                     } else {
-                        Log.other(TAG, "$SUB_TAG ⚠️ 签到领奖失败: ${recRes.errorMsg} | ${recRes.rawJson}")
+                        Log.other(TAG, "$SUB_TAG ⚠️ 签到领奖失败 (prizeNumId=$prizeNumId): ${recRes.errorMsg} | ${recRes.rawJson}")
                     }
                 }
             }
+
+            if (claimedIds.isNotEmpty()) {
+                sleepInterruptibly(300L)
+                val verifyRes = ElemeOrchardRpcCall.querySignInfo(cookie)
+                val summaryText = claimedSummaries.joinToString("、")
+                if (!verifyRes.isSuccess) {
+                    Log.other(TAG, "$SUB_TAG ✅ 每日签到领奖成功 [第${dayNo}天]: $summaryText (状态回查失败: ${verifyRes.errorMsg})")
+                } else {
+                    val verifiedStatuses = extractTodaySignAwardStatuses(verifyRes.data)
+                    val allConfirmed = verifiedStatuses.isNotEmpty() && claimedIds.all { id ->
+                        val st = verifiedStatuses[id].orEmpty()
+                        st == "HAS_RECIVE" || st == "HAS_RECEIVE" || st == "RECEIVED"
+                    }
+                    if (allConfirmed) {
+                        Log.other(TAG, "$SUB_TAG ✅ 每日签到领奖成功 [第${dayNo}天]: $summaryText")
+                    } else {
+                        Log.other(
+                            TAG,
+                            "$SUB_TAG ⚠️ 每日签到领奖返回成功但回查状态未确认 [第${dayNo}天]: $summaryText | 回查=${verifiedStatuses.ifEmpty { statusList }} | 末次响应=$lastRespJson"
+                        )
+                    }
+                }
+            } else if (!daySignedIn) {
+                Log.other(TAG, "$SUB_TAG ⚠️ 今日尚未签到，无法自动领取 [第${dayNo}天 $signInDate] ($statusList)")
+            } else {
+                Log.runtime(TAG, "$SUB_TAG 今日签到奖励已领完 [第${dayNo}天] ($statusList)")
+            }
         }
+    }
+
+    private fun extractTodaySignAwardStatuses(resData: JSONObject?): Map<String, String> {
+        val signData = resData?.optJSONObject("data") ?: return emptyMap()
+        val prizeList = signData.optJSONArray("signInPrizeList") ?: return emptyMap()
+        val map = linkedMapOf<String, String>()
+        for (i in 0 until prizeList.length()) {
+            val dayObj = prizeList.optJSONObject(i) ?: continue
+            val isToday = dayObj.optInt("today", 0) == 1 || dayObj.optBoolean("today", false)
+            if (!isToday) continue
+            val awardInfo = dayObj.optJSONObject("ext")?.optJSONArray("awardInfo") ?: continue
+            for (j in 0 until awardInfo.length()) {
+                val award = awardInfo.optJSONObject(j) ?: continue
+                val id = award.optString("prizeNumId")
+                if (id.isNotEmpty()) map[id] = award.optString("status")
+            }
+        }
+        return map
+    }
+
+    private fun parseSignInRewardSummary(resData: JSONObject?): String {
+        val inner = resData?.optJSONObject("data") ?: return ""
+        val stageRewards = inner.optJSONArray("stageReward")
+        if (stageRewards != null && stageRewards.length() > 0) {
+            val parts = mutableListOf<String>()
+            for (i in 0 until stageRewards.length()) {
+                val item = stageRewards.optJSONObject(i) ?: continue
+                val title = item.optJSONObject("rightMaterialInfoDTO")?.optString("title").orEmpty()
+                val valStr = item.optString("prizeValue")
+                val label = title.ifBlank { if (valStr.isNotEmpty()) "${valStr}g水滴" else "" }
+                if (label.isNotEmpty()) parts.add(label)
+            }
+            if (parts.isNotEmpty()) return parts.joinToString("+")
+        }
+        val upp = inner.optJSONObject("ext")?.optJSONArray("uppSendResult")
+        if (upp != null && upp.length() > 0) {
+            val parts = mutableListOf<String>()
+            for (i in 0 until upp.length()) {
+                val item = upp.optJSONObject(i) ?: continue
+                val title = item.optJSONObject("materialInfo")?.optString("title").orEmpty()
+                if (title.isNotEmpty()) parts.add(title)
+            }
+            if (parts.isNotEmpty()) return parts.joinToString("+")
+        }
+        return ""
     }
 
     private fun handleFutureWater(cookie: String) {
@@ -291,7 +389,7 @@ object ElemeOrchardTask {
         }
     }
 
-    private fun handleWatering(cookie: String, ctx: OrchardContext) {
+    private fun handleWatering(cookie: String, ctx: OrchardContext): Int {
         val keepWater = (ElemeTask.elemeOrchardKeepWater.value ?: 0).coerceAtLeast(0)
         var wateredCount = 0
         while (wateredCount < MAX_WATER_TIMES_PER_RUN && !Thread.currentThread().isInterrupted) {
@@ -307,7 +405,7 @@ object ElemeOrchardTask {
             wateredCount++
             ctx.waterBalance -= WATER_COST_PER_ACTION
 
-            // 若返回阶段进度奖励（data.roleInfoDTO.processRewardDTO.processRewardShow），尝试领取
+            // 若返回浇水阶段进度奖励（data.roleInfoDTO.processRewardDTO.processRewardShow），尝试领取
             val respData = res.data?.optJSONObject("data")
             val rewardShow = respData?.optJSONObject("roleInfoDTO")
                 ?.optJSONObject("processRewardDTO")
@@ -320,16 +418,40 @@ object ElemeOrchardTask {
             if (rewardId.isNotEmpty()) {
                 val prRes = ElemeOrchardRpcCall.receiveProcessReward(cookie, ctx.roleId, rewardId)
                 if (prRes.isSuccess) {
-                    Log.other(TAG, "$SUB_TAG 🎁 领取阶段进度奖励成功 (rewardId=$rewardId)")
+                    val (rewardDesc, gainedWater) = parseProcessRewardSummary(prRes.data)
+                    ctx.waterBalance += gainedWater
+                    val detail = if (rewardDesc.isNotEmpty()) "$rewardDesc " else ""
+                    Log.other(TAG, "$SUB_TAG 🎁 领取浇水进度奖励成功: ${detail}(rewardId=$rewardId)")
                 } else {
-                    Log.other(TAG, "$SUB_TAG ⚠️ 阶段进度领奖失败: ${prRes.errorMsg} | ${prRes.rawJson}")
+                    Log.other(TAG, "$SUB_TAG ⚠️ 浇水进度领奖失败: ${prRes.errorMsg} | ${prRes.rawJson}")
                 }
             }
             sleepInterruptibly(600L)
         }
-        if (wateredCount > 0) {
-            Log.other(TAG, "$SUB_TAG 💧 本轮共浇水 $wateredCount 次，剩余约 ${ctx.waterBalance}g")
+        return wateredCount
+    }
+
+    private fun parseProcessRewardSummary(resData: JSONObject?): Pair<String, Int> {
+        val rightSendList = resData?.optJSONObject("data")
+            ?.optJSONObject("lotteryResultDTO")
+            ?.optJSONArray("rightSendDTOS")
+            ?: return "" to 0
+        val parts = mutableListOf<String>()
+        var gainedWater = 0
+        for (i in 0 until rightSendList.length()) {
+            val item = rightSendList.optJSONObject(i) ?: continue
+            val title = item.optJSONObject("materialInfo")?.optString("title").orEmpty()
+            val amount = item.optJSONObject("discountInfo")?.optInt("amount", 0) ?: 0
+            if (item.optString("outTemplateId") == ElemeOrchardRpcCall.PROP_TEMPLATE_WATER && amount > 0) {
+                gainedWater += amount
+            }
+            if (title.isNotEmpty()) {
+                parts.add(title)
+            } else if (amount > 0) {
+                parts.add("+${amount}")
+            }
         }
+        return parts.joinToString("+") to gainedWater
     }
 
     private fun extractMissionList(data: JSONObject?): JSONArray {

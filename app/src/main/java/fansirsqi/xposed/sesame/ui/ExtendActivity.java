@@ -9,7 +9,8 @@ import fansirsqi.xposed.sesame.R;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.ToastUtil;
 /**
- * 扩展功能页面
+ * 高级工具页面（R.string.advanced_tools）
+ * 注意：此页面不是 Compose 版「扩展功能」页面（扩展功能见 ui/extension/ExtensionListActivity.kt）。
  */
 public class ExtendActivity extends BaseActivity {
     private String debugTips;

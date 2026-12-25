@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 高级工具页面（R.string.advanced_tools），非 Compose 版「扩展功能」页面（ExtensionListActivity） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="vertical"
     android:layout_width="match_parent"
@@ -134,6 +135,7 @@
                 android:text="规则与黑名单管理"
                 android:layout_marginBottom="16dp"
                 style="@style/Widget.App.Button.Main" />
+
         </LinearLayout>
 
     </ScrollView>

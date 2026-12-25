@@ -382,6 +382,7 @@ public class LifecycleManager {
 
             }
             offline = false;
+            init = true;
             if (TaskScheduler.isStopped()) {
                 // 用户已通过停止广播显式停止任务：保持停止粘性，只完成初始化不启动任务，
                 // 防止 restart 广播/服务重建等 force=true 路径绕过停止态复活任务；
@@ -390,7 +391,6 @@ public class LifecycleManager {
             } else {
                 execHandler();
             }
-            init = true;
             return true;
         } catch (Throwable th) {
             Log.debug(TAG, "startHandler err:");

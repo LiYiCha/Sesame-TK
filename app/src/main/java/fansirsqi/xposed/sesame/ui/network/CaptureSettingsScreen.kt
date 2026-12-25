@@ -15,17 +15,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +54,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.core.net.toUri
 import fansirsqi.xposed.sesame.hook.network.capture.RpcTrafficCapture
 import fansirsqi.xposed.sesame.ui.extra.activity.RpcDebugActivity
@@ -62,7 +73,7 @@ import fansirsqi.xposed.sesame.util.ToastUtil
 fun CaptureSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val disabledSources = remember { mutableStateOf(RpcTrafficCapture.getDisabledSources().toMutableSet()) }
-    val keywords = remember { mutableStateOf(CaptureFilter.getKeywords()) }
+    val rules = remember { mutableStateOf(CaptureFilter.getRules()) }
     val showBlacklistDialog = remember { mutableStateOf(false) }
     // 页面内仅暂存选择，退出页面时一次性提交，避免反复切换触发 hook 反复装卸
     val storedMode = remember { mutableStateOf(RpcTrafficCapture.getCaptureMode()) }
@@ -298,8 +309,12 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            val allRules = rules.value
+                            val enabledCount = allRules.count { it.enabled }
+                            val presetCount = allRules.count { it.source == CaptureFilter.Source.PRESET }
+                            val userCount = allRules.count { it.source == CaptureFilter.Source.USER }
                             Text(
-                                text = "${keywords.value.size} 个关键词，命中不写入记录（同时作用于 RPC 调试过滤）",
+                                text = "共 ${allRules.size} 条（启用 $enabledCount 条｜预设 $presetCount｜自定义 $userCount）",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -350,74 +365,321 @@ fun CaptureSettingsScreen(onBack: () -> Unit) {
     }
 
     if (showBlacklistDialog.value) {
-        var input by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showBlacklistDialog.value = false },
-            title = { Text("黑名单关键词") },
-            text = {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = input,
-                            onValueChange = { input = it },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                            label = { Text("新增关键词（子串匹配，忽略大小写）") }
+        CaptureBlacklistManagerDialog(
+            rules = rules.value,
+            onRulesChanged = { rules.value = CaptureFilter.getRules() },
+            onDismiss = { showBlacklistDialog.value = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CaptureBlacklistManagerDialog(
+    rules: List<CaptureFilter.CaptureFilterRule>,
+    onRulesChanged: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedCategory by remember { mutableStateOf<CaptureFilter.Category?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var editingRule by remember { mutableStateOf<CaptureFilter.CaptureFilterRule?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    val dateFmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+
+    val filteredRules = remember(rules, selectedCategory, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        rules.filter { rule ->
+            (selectedCategory == null || rule.category == selectedCategory) &&
+                (q.isEmpty() ||
+                    rule.keyword.lowercase().contains(q) ||
+                    rule.title.lowercase().contains(q) ||
+                    rule.purpose.lowercase().contains(q))
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("黑名单规则管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { showAddDialog = true }) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text("新增")
+                }
+            }
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("搜索关键词 / 名称 / 作用") }
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = { Text("全部(${rules.size})") }
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(onClick = {
-                            if (CaptureFilter.add(input)) {
-                                keywords.value = CaptureFilter.getKeywords()
-                                input = ""
-                            }
-                        }) { Text("添加") }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (keywords.value.isEmpty()) {
-                        Text(
-                            text = "无关键词（全部记录不过滤）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    items(CaptureFilter.Category.entries.toList()) { category ->
+                        val count = rules.count { it.category == category }
+                        FilterChip(
+                            selected = selectedCategory == category,
+                            onClick = { selectedCategory = if (selectedCategory == category) null else category },
+                            label = { Text("${category.title}($count)") }
                         )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 320.dp)
-                        ) {
-                            items(keywords.value) { keyword ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = keyword,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = {
-                                        if (CaptureFilter.remove(keyword)) {
-                                            keywords.value = CaptureFilter.getKeywords()
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                if (filteredRules.isEmpty()) {
+                    Text(
+                        text = if (rules.isEmpty()) "无规则（全部记录不过滤）" else "当前筛选下无匹配规则",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredRules, key = { it.keyword.lowercase() }) { rule ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (rule.enabled) {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                                    }
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = rule.keyword,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Switch(
+                                            checked = rule.enabled,
+                                            onCheckedChange = { checked ->
+                                                if (CaptureFilter.setRuleEnabled(rule.keyword, checked)) {
+                                                    onRulesChanged()
+                                                }
+                                            }
+                                        )
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = if (rule.source == CaptureFilter.Source.PRESET) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.tertiaryContainer
+                                            }
+                                        ) {
+                                            Text(
+                                                text = rule.source.title,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
                                         }
-                                    }) {
-                                        Icon(Icons.Default.Close, contentDescription = "删除 $keyword")
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = MaterialTheme.colorScheme.secondaryContainer
+                                        ) {
+                                            Text(
+                                                text = rule.category.title,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = if (rule.addedAtMs > 0L) dateFmt.format(Date(rule.addedAtMs)) else "默认预设",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (rule.title.isNotEmpty() || rule.purpose.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        val desc = listOf(rule.title, rule.purpose).filter { it.isNotEmpty() }.joinToString("：")
+                                        Text(
+                                            text = desc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        IconButton(
+                                            onClick = { editingRule = rule },
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "编辑 ${rule.keyword}",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (CaptureFilter.remove(rule.keyword)) {
+                                                    onRulesChanged()
+                                                }
+                                            },
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Close,
+                                                contentDescription = "删除 ${rule.keyword}",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    TextButton(onClick = {
-                        if (CaptureFilter.resetToDefault()) {
-                            keywords.value = CaptureFilter.getKeywords()
-                            ToastUtil.makeText("已恢复默认预设", android.widget.Toast.LENGTH_SHORT)
-                        }
-                    }) { Text("恢复默认预设") }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                if (CaptureFilter.resetToDefault()) {
+                    onRulesChanged()
+                    ToastUtil.makeText("已恢复默认预设", android.widget.Toast.LENGTH_SHORT)
+                }
+            }) { Text("恢复默认") }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        }
+    )
+
+    if (showAddDialog) {
+        CaptureFilterRuleEditDialog(
+            initialRule = null,
+            onConfirm = { keyword, category, title, purpose, enabled ->
+                if (CaptureFilter.addRule(keyword, category, title, purpose, CaptureFilter.Source.USER, enabled)) {
+                    onRulesChanged()
+                    showAddDialog = false
+                } else {
+                    ToastUtil.makeText("关键词不能为空", android.widget.Toast.LENGTH_SHORT)
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showBlacklistDialog.value = false }) { Text("关闭") }
-            }
+            onDismiss = { showAddDialog = false }
         )
     }
+
+    editingRule?.let { target ->
+        CaptureFilterRuleEditDialog(
+            initialRule = target,
+            onConfirm = { keyword, category, title, purpose, enabled ->
+                if (CaptureFilter.updateRule(target.keyword, keyword, category, title, purpose, enabled)) {
+                    onRulesChanged()
+                    editingRule = null
+                } else {
+                    ToastUtil.makeText("更新失败（关键词为空或重复）", android.widget.Toast.LENGTH_SHORT)
+                }
+            },
+            onDismiss = { editingRule = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CaptureFilterRuleEditDialog(
+    initialRule: CaptureFilter.CaptureFilterRule?,
+    onConfirm: (keyword: String, category: CaptureFilter.Category, title: String, purpose: String, enabled: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var keyword by remember { mutableStateOf(initialRule?.keyword.orEmpty()) }
+    var category by remember { mutableStateOf(initialRule?.category ?: CaptureFilter.Category.CUSTOM) }
+    var title by remember { mutableStateOf(initialRule?.title.orEmpty()) }
+    var purpose by remember { mutableStateOf(initialRule?.purpose.orEmpty()) }
+    var enabled by remember { mutableStateOf(initialRule?.enabled ?: true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initialRule == null) "新增黑名单规则" else "编辑黑名单规则") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = keyword,
+                    onValueChange = { keyword = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("匹配关键词（忽略大小写）") }
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("请求名称（可选）") }
+                )
+                OutlinedTextField(
+                    value = purpose,
+                    onValueChange = { purpose = it },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("作用/过滤原因（可选）") }
+                )
+                Text("规则分类", style = MaterialTheme.typography.labelMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(CaptureFilter.Category.entries.toList()) { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(cat.title) }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("启用该规则", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = enabled, onCheckedChange = { enabled = it })
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(keyword, category, title, purpose, enabled) }) {
+                Text("保存")
+            }
+        }
+    )
 }

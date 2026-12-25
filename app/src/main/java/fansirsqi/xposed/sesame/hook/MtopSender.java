@@ -70,8 +70,29 @@ public final class MtopSender {
     private static volatile Map<String, String> lastObservedHeaders;
     /** 诊断报告缓存 */
     private static volatile String lastProbe = "";
+    /** 从宿主 MTOP 业务请求体顺带观测到的安全指纹，供需 H5 风控校验的 MTOP 接口复用 */
+    private static volatile String observedDataUa = "";
+    private static volatile String observedDataUmid = "";
     /** 标记「本基座自己发的请求」，避免 capture hook 把自身空壳 builder 当宿主模板 */
     private static final ThreadLocal<Boolean> SELF_CALL = new ThreadLocal<>();
+    /** 发送方法可重入防重：同一线程内嵌套调用重载方法时只在外层退出时抓取一次 */
+    private static final ThreadLocal<java.util.IdentityHashMap<Object, Boolean>> SEND_HOOK_CALLS = new ThreadLocal<>();
+    /** 可选请求覆盖配置，复用 send() 主链路而不重复实现发送/重试 */
+    private static final ThreadLocal<SendConfig> PENDING_SEND_CONFIG = new ThreadLocal<>();
+
+    public static final class SendConfig {
+        public final boolean usePost;
+        public final boolean needSession;
+        public final boolean needEcode;
+        public final String isvOpenAppkey;
+
+        public SendConfig(boolean usePost, boolean needSession, boolean needEcode, String isvOpenAppkey) {
+            this.usePost = usePost;
+            this.needSession = needSession;
+            this.needEcode = needEcode;
+            this.isvOpenAppkey = isvOpenAppkey;
+        }
+    }
 
     // ═══════════════════════════ hook 安装 ═══════════════════════════
 
@@ -113,7 +134,7 @@ public final class MtopSender {
         }
     }
 
-    /** MtopBuilder 的 syncRequest/asyncRequest 全部重载挂 hook，请求后回调捕获。 */
+    /** MtopBuilder 的 syncRequest/asyncRequest 全部重载挂 hook，只在外层返回时回调捕获。 */
     private static int hookSendMethods(Class<?> clazz) {
         int hooked = 0;
         for (Method m : clazz.getDeclaredMethods()) {
@@ -125,10 +146,34 @@ public final class MtopSender {
                 m.setAccessible(true);
                 XposedBridge.hookMethod(m, new XC_MethodHook() {
                     @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        Object builder = param.thisObject;
+                        java.util.IdentityHashMap<Object, Boolean> active = SEND_HOOK_CALLS.get();
+                        if (active == null) {
+                            active = new java.util.IdentityHashMap<>();
+                            SEND_HOOK_CALLS.set(active);
+                        }
+                        boolean outermost = builder != null && active.put(builder, Boolean.TRUE) == null;
+                        param.setObjectExtra("mtop_outermost", outermost);
+                    }
+
+                    @Override
                     protected void afterHookedMethod(MethodHookParam param) {
-                        captureBuilder(param.thisObject, param.args);
-                        feedCapture(param.thisObject, param.getResult(),
-                                param.hasThrowable() ? "sync/async_threw" : null);
+                        boolean outermost = Boolean.TRUE.equals(param.getObjectExtra("mtop_outermost"));
+                        Object builder = param.thisObject;
+                        if (outermost) {
+                            java.util.IdentityHashMap<Object, Boolean> active = SEND_HOOK_CALLS.get();
+                            if (active != null && builder != null) {
+                                active.remove(builder);
+                                if (active.isEmpty()) {
+                                    SEND_HOOK_CALLS.remove();
+                                }
+                            }
+                            captureBuilder(builder, param.args);
+                            sniffRequestSecurityTokens(builder);
+                            feedCapture(builder, param.getResult(),
+                                    param.hasThrowable() ? "sync/async_threw" : null);
+                        }
                     }
                 });
                 hooked++;
@@ -180,6 +225,19 @@ public final class MtopSender {
     /** 当前线程是否正在执行本基座发出的请求（capture hook 打标用，跳过模板捕获）。 */
     public static boolean isSelfCall() {
         return Boolean.TRUE.equals(SELF_CALL.get());
+    }
+
+    /**
+     * 按自定义配置发一个 MTOP 请求（阻塞），共享 send() 全部实例解析与签名重试链路。
+     */
+    public static Result sendWithConfig(String apiName, String version, String dataText, boolean needWua,
+                                        Map<String, String> headers, SendConfig config) {
+        PENDING_SEND_CONFIG.set(config);
+        try {
+            return send(apiName, version, dataText, needWua, headers);
+        } finally {
+            PENDING_SEND_CONFIG.remove();
+        }
     }
 
     /**
@@ -663,17 +721,25 @@ public final class MtopSender {
 
     /** 对齐宿主传下来的 MTOP 环境参数（自建 builder 的默认值不保证一致）。 */
     private static void applyConfig(Object builder, Object request, boolean needWua, List<String> notes) {
+        SendConfig cfg = PENDING_SEND_CONFIG.get();
+        boolean usePost = cfg != null && cfg.usePost;
+        boolean needSession = cfg != null && cfg.needSession;
+        boolean needEcode = cfg != null && cfg.needEcode;
+        String appKey = cfg == null ? ISV_OPEN_APPKEY : cfg.isvOpenAppkey;
+
         mirror(builder, request, notes, "needWua", needWua);
         mirror(builder, request, notes, "needHttps", Boolean.TRUE);
-        mirror(builder, request, notes, "usePost", Boolean.FALSE);
-        mirror(builder, request, notes, "needEcodeSign", Boolean.FALSE);
-        mirror(builder, request, notes, "needEcode", Boolean.FALSE);
-        mirror(builder, request, notes, "needSession", Boolean.FALSE);
+        mirror(builder, request, notes, "usePost", usePost);
+        mirror(builder, request, notes, "needEcodeSign", needEcode);
+        mirror(builder, request, notes, "needEcode", needEcode);
+        mirror(builder, request, notes, "needSession", needSession);
         mirror(builder, request, notes, "timeout", DEFAULT_TIMEOUT_MS);
         if (!StringUtil.isEmpty(ttid)) {
             mirror(builder, request, notes, "ttid", ttid);
         }
-        mirror(builder, request, notes, "isvOpenAppkey", ISV_OPEN_APPKEY);
+        if (!StringUtil.isEmpty(appKey)) {
+            mirror(builder, request, notes, "isvOpenAppkey", appKey);
+        }
         if (!applyOriginalJson(builder, request, notes)) {
             notes.add("originaljson=无落点");
         }
@@ -1301,6 +1367,44 @@ public final class MtopSender {
             api = asString(readFieldByName(req, "apiName"));
         }
         return api == null ? "" : api;
+    }
+
+    public static String getObservedDataUa() {
+        return observedDataUa;
+    }
+
+    public static String getObservedDataUmid() {
+        return observedDataUmid;
+    }
+
+    private static void sniffRequestSecurityTokens(Object builder) {
+        if (builder == null || isSelfCall()) {
+            return;
+        }
+        try {
+            Object req = findRequest(builder);
+            if (req == null) {
+                return;
+            }
+            Object raw = tryInvoke(req, "getData");
+            if (raw == null) {
+                raw = readFieldByName(req, "data");
+            }
+            String text = asString(raw);
+            if (text.isEmpty() || text.charAt(0) != '{') {
+                return;
+            }
+            JSONObject obj = new JSONObject(text);
+            String ua = obj.optString("ua", "");
+            if (!ua.isEmpty()) {
+                observedDataUa = ua;
+            }
+            String umid = obj.optString("umidToken", "");
+            if (!umid.isEmpty()) {
+                observedDataUmid = umid;
+            }
+        } catch (Throwable ignore) {
+        }
     }
 
     private static Object findRequest(Object builder) {

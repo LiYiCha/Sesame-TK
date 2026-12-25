@@ -287,12 +287,22 @@ object RpcTrafficCapture {
         }
     }
 
+    private data class PendingNativeMtop(
+        val apiName: String,
+        val requestPayload: String?,
+        val requestId: String,
+        val startedAtElapsedMs: Long
+    )
+
+    private val mtopNativeLock = Any()
+    private val pendingNativeMtops = ArrayDeque<PendingNativeMtop>()
+    private const val NATIVE_MTOP_MATCH_WINDOW_MS = 15_000L
+
     /**
      * MTOP 原生层（mtopsdk MtopBuilder sync/async 发送 hook）事件入口，由 [fansirsqi.xposed.sesame.hook.MtopSender] 调用。
      *
-     * 与 JS 桥层不同，这里是同步调用且请求/响应在手，无需经 PendingRegistry 关联：
-     * responsePayload 非空发 REQUEST+RESPONSE 事件对；为空（asyncRequest 或 build 兜底）只发 REQUEST 事件。
-     * 引擎未安装时直接返回，零开销。
+     * 自动合流同一次 MTOP 调用的两阶段触发（先 async start 返回 null，后 response 到达），
+     * 避免同一次请求写出两条重复的 REQUEST。
      */
     fun recordMtopNative(
         apiName: String?,
@@ -303,26 +313,71 @@ object RpcTrafficCapture {
     ) {
         if (!installed || apiName.isNullOrBlank()) return
         if (!isSourceEnabled(TrafficSource.MTOP_NATIVE)) return
-        val requestId = newRequestId()
-        emitEvent(
-            RpcTrafficEvent(
-                phase = TrafficPhase.REQUEST,
-                source = TrafficSource.MTOP_NATIVE,
-                method = apiName,
-                requestId = requestId,
-                payload = requestPayload,
-                note = note
+        if (isFiltered(apiName, requestPayload ?: responsePayload)) return
+
+        val now = SystemClock.elapsedRealtime()
+        var matchedPending: PendingNativeMtop? = null
+        var duplicateStart = false
+        val newRequestId = newRequestId()
+
+        synchronized(mtopNativeLock) {
+            while (pendingNativeMtops.isNotEmpty() &&
+                now - pendingNativeMtops.first().startedAtElapsedMs > NATIVE_MTOP_MATCH_WINDOW_MS
+            ) {
+                pendingNativeMtops.removeFirst()
+            }
+            if (responsePayload == null) {
+                // 防止同一请求在紧邻窗口内重复触发空响应 REQUEST
+                val recent = pendingNativeMtops.lastOrNull {
+                    it.apiName == apiName && it.requestPayload == requestPayload && now - it.startedAtElapsedMs < 800L
+                }
+                if (recent != null) {
+                    duplicateStart = true
+                } else {
+                    if (pendingNativeMtops.size >= 32) pendingNativeMtops.removeFirst()
+                    pendingNativeMtops.addLast(PendingNativeMtop(apiName, requestPayload, newRequestId, now))
+                }
+            } else {
+                val idx = pendingNativeMtops.indexOfLast {
+                    it.apiName == apiName && it.requestPayload == requestPayload
+                }
+                if (idx >= 0) {
+                    matchedPending = pendingNativeMtops.removeAt(idx)
+                }
+            }
+        }
+
+        if (duplicateStart) return
+
+        val reqId = matchedPending?.requestId ?: newRequestId
+        if (matchedPending == null) {
+            emitEvent(
+                RpcTrafficEvent(
+                    phase = TrafficPhase.REQUEST,
+                    source = TrafficSource.MTOP_NATIVE,
+                    method = apiName,
+                    requestId = reqId,
+                    payload = requestPayload,
+                    note = note
+                )
             )
-        )
+        }
         if (responsePayload != null) {
+            val resolvedElapsed = if (elapsedMs >= 0L) {
+                elapsedMs
+            } else if (matchedPending != null) {
+                now - matchedPending!!.startedAtElapsedMs
+            } else {
+                -1L
+            }
             emitEvent(
                 RpcTrafficEvent(
                     phase = TrafficPhase.RESPONSE,
                     source = TrafficSource.MTOP_NATIVE,
                     method = apiName,
-                    requestId = requestId,
+                    requestId = reqId,
                     payload = responsePayload,
-                    elapsedMs = elapsedMs,
+                    elapsedMs = resolvedElapsed,
                     correlationStatus = "MATCHED"
                 )
             )
@@ -415,7 +470,12 @@ object RpcTrafficCapture {
     }
 
     private fun isFiltered(method: String?, payload: String?): Boolean =
-        CaptureFilter.isFiltered(method) || CaptureFilter.isFiltered(payload)
+        CaptureFilter.isStaticResource(method) ||
+            CaptureFilter.isFiltered(method) ||
+            CaptureFilter.isFiltered(payload) ||
+            (extractMtopApiName(method) == null &&
+                extractMtopApiName(payload) == null &&
+                CaptureFilter.isNoisePayload(payload))
 
     private fun forwardHookData(pending: PendingHostRequest, responsePayload: String?) {
         runCatching {

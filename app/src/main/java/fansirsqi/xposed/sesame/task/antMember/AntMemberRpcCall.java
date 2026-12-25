@@ -2246,9 +2246,16 @@ public class AntMemberRpcCall {
      * 对应: com.alipay.amic.biz.rpc.signin.h5.querySignFloatingBallAdTask
      */
     public static String querySignFloatingBallAdTask(String bizNo) {
+        return querySignFloatingBallAdTask(bizNo, "AD_MIXED_TASK");
+    }
+
+    /**
+     * 查询签到浮窗广告任务（支持自定义 adType，如 AD_MIXED_TASK / AD_VIDEO_TASK）
+     */
+    public static String querySignFloatingBallAdTask(String bizNo, String adType) {
         try {
             JSONObject args = new JSONObject();
-            args.put("adType", "AD_MIXED_TASK");
+            args.put("adType", adType != null && !adType.isEmpty() ? adType : "AD_MIXED_TASK");
             args.put("bizNo", bizNo);
             args.put("extMap", new JSONObject());
             args.put("sourceInfo", "signin");

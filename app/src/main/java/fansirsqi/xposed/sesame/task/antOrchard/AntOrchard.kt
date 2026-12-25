@@ -25,6 +25,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import androidx.core.net.toUri
+import fansirsqi.xposed.sesame.task.antFarm.AntFarmRpcCall
 import fansirsqi.xposed.sesame.task.common.GameCenterPlayRpcCall
 
 class AntOrchard : ModelTask() {
@@ -209,6 +210,7 @@ class AntOrchard : ModelTask() {
             // 施肥逻辑
             val orchardSpreadManureCountValue = orchardSpreadManureCount.value
             if (orchardSpreadManureCountValue > 0) {
+                runCuisineLinkTask(userId.orEmpty())
                 CoroutineUtils.sleepCompat(200)
                 orchardSpreadManure()
             }
@@ -230,6 +232,92 @@ class AntOrchard : ModelTask() {
             Log.printStackTrace(TAG, "start.run err:", t)
         } finally {
             Log.debug(TAG, "执行结束-$name")
+        }
+    }
+
+    /**
+     * 庄园互通美食任务：由庄园气泡下发「施肥一次领美食」，与普通施肥共用当日次数
+     */
+    private suspend fun runCuisineLinkTask(uid: String) {
+        if (Status.hasFlagToday(StatusFlags.FLAG_ANTORCHARD_CUISINE_LINK_DONE)) return
+        if (uid.isBlank()) return
+        try {
+            val linkSource = "ZHUANGYUAN_QIPAO_GJSL"
+            val enterStr = AntFarmRpcCall.enterFarmBySource(uid, linkSource)
+            if (enterStr.isNullOrEmpty() || !ResChecker.checkRes(TAG, JSONObject(enterStr))) {
+                return
+            }
+            CoroutineUtils.sleepCompat(RandomUtil.delay().toLong())
+
+            fun queryCuisineTask(): Pair<String, String>? {
+                val jo = JSONObject(AntOrchardRpcCall.orchardLazyIndex("main", linkSource))
+                if (!ResChecker.checkRes(TAG, jo)) return null
+                val rights = jo.optJSONObject("rightsSendTask") ?: return null
+                return rights.optString("taskStatus", "") to rights.optString("taskId", "")
+            }
+
+            var task = queryCuisineTask()
+            if (task == null) {
+                Status.setFlagToday(StatusFlags.FLAG_ANTORCHARD_CUISINE_LINK_DONE)
+                return
+            }
+            if (task.first == "RECEIVED" || task.second != "CUISINE_TASK") {
+                Status.setFlagToday(StatusFlags.FLAG_ANTORCHARD_CUISINE_LINK_DONE)
+                return
+            }
+
+            if (task.first == "TODO") {
+                val wua = SecurityBodyHelper.getSecurityBodyData(4).toString()
+                val spreadStr = AntOrchardRpcCall.orchardSpreadManure(wua, linkSource, false, "main")
+                if (spreadStr.isEmpty()) return
+                val spreadJo = JSONObject(spreadStr)
+                if (ResChecker.checkRes(TAG, spreadJo)) {
+                    Log.farm("芭芭农场💩互通施肥[600g]")
+                } else {
+                    val desc = spreadJo.optString("resultDesc", spreadJo.optString("desc", ""))
+                    if (desc.contains("次数已经用完") || desc.contains("次数用完")) {
+                        Status.setFlagToday(StatusFlags.FLAG_ANTORCHARD_CUISINE_LINK_DONE)
+                    } else {
+                        Log.runtime(TAG, "互通施肥未成功[$desc]")
+                    }
+                    return
+                }
+                CoroutineUtils.sleepCompat(RandomUtil.delay().toLong())
+                task = queryCuisineTask() ?: return
+            }
+
+            if (task.first == "FINISHED") {
+                val claimStr = AntOrchardRpcCall.receiveTaskAward(
+                    "ANTFARM_ORCHARD_TASK_V2",
+                    "CUISINE_TASK",
+                    linkSource
+                )
+                if (claimStr.isEmpty()) return
+                val claimJo = JSONObject(claimStr)
+                val count = claimJo.optInt("incAwardCount", 1)
+                if (ResChecker.checkRes(TAG, claimJo) || count > 0) {
+                    Log.farm("芭芭农场🎁领取[${parseCuisineFoodName(claimJo)}]${count}份")
+                    Status.setFlagToday(StatusFlags.FLAG_ANTORCHARD_CUISINE_LINK_DONE)
+                }
+            }
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "runCuisineLinkTask err:", t)
+        }
+    }
+
+    private fun parseCuisineFoodName(award: JSONObject): String {
+        val data = award.optString("returnData", "")
+        if (data.isEmpty()) return "美食"
+        return try {
+            val outer = JSONObject(data)
+            val inner = outer.optString("PROVIDE_RIGHTS_NEW", "")
+            if (inner.isEmpty()) return "美食"
+            val obj = JSONObject(inner)
+            obj.optJSONObject("awardInfo")?.optString("awardName")?.takeIf { it.isNotEmpty() }
+                ?: obj.optString("rightsName").takeIf { it.isNotEmpty() }
+                ?: "美食"
+        } catch (_: Throwable) {
+            "美食"
         }
     }
 

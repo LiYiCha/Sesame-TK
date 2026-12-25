@@ -55,6 +55,22 @@ object XpFrameworkDetector {
                 detectedPipeline = "xposed_init"
                 detectedFramework = framework
                 ViewAppInfo.xpFrameworkVersion = framework
+            } else if (context != null) {
+                // libxposed 管线拿到 context 后，补做宿主 APK 修补模式识别（区分 NPatch/LSPatch 本地与集成模式）
+                val patchInfo = detectPatchFromHostApk(context)
+                if (patchInfo != null && !detectedFramework.contains("本地模式") && !detectedFramework.contains("集成模式")) {
+                    detectedFramework = patchInfo
+                    ViewAppInfo.xpFrameworkVersion = patchInfo
+                } else if (patchInfo == null && !detectedFramework.contains("Root")) {
+                    val rootHint = detectRootEnvironment(context)
+                    if (rootHint != null &&
+                        (detectedFramework.contains("LSPosed", ignoreCase = true) ||
+                            detectedFramework.contains("Vector", ignoreCase = true))
+                    ) {
+                        detectedFramework = "$detectedFramework [$rootHint]"
+                        ViewAppInfo.xpFrameworkVersion = detectedFramework
+                    }
+                }
             }
             val env = getEnvironmentSummary()
             ViewAppInfo.xpEnvSummary = env
@@ -137,16 +153,10 @@ object XpFrameworkDetector {
     }
 
     private fun detectFrameworkName(classLoader: ClassLoader?, context: Context?): String {
-        // 1. 优先检查 NPatch / LSPatch 应用元数据 (AndroidManifest meta-data)
+        // 1. 优先读取宿主 APK 内 NPatch / LSPatch 的真实配置文件（区分本地模式与集成模式）
         if (context != null) {
-            runCatching {
-                val appInfo = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
-                val meta = appInfo.metaData
-                if (meta != null) {
-                    if (meta.containsKey("npatch")) return "NPatch (免Root内置)"
-                    if (meta.containsKey("lspatch")) return "LSPatch (免Root内置)"
-                }
-            }
+            val patchInfo = detectPatchFromHostApk(context)
+            if (patchInfo != null) return patchInfo
         }
 
         // 2. 检查当前进程内存 maps 中是否有注入的 SO 文件
@@ -187,7 +197,7 @@ object XpFrameworkDetector {
             if (hasClass(loader, "org.lsposed.lspd.core.Startup") ||
                 hasClass(loader, "org.lsposed.lspd.service.LSPService")
             ) {
-                return "LSPosed (Root)"
+                return formatRootFramework("LSPosed", context)
             }
             if (hasClass(loader, "org.meowcat.edxposed.EdXposed") ||
                 hasClass(loader, "com.solohsu.android.edxp.EdXposed")
@@ -204,7 +214,7 @@ object XpFrameworkDetector {
 
         // 5. 检查全局常见系统类
         if (hasClass("org.lsposed.lspd.core.Startup") || hasClass("org.lsposed.lspd.service.LSPService")) {
-            return "LSPosed (Root)"
+            return formatRootFramework("LSPosed", context)
         }
         if (hasClass("org.meowcat.edxposed.EdXposed") || hasClass("com.solohsu.android.edxp.EdXposed")) {
             return "EdXposed"
@@ -220,6 +230,90 @@ object XpFrameworkDetector {
         }
 
         return "未知框架"
+    }
+
+    /**
+     * 基于宿主 APK 内真实 assets/npatch/config.json（或 assets/lspatch/config.json）区分本地模式与集成模式。
+     * useManager = true -> 本地模式（Manager 动态加载）；false -> 集成模式（模块已内置 APK）。
+     */
+    private fun detectPatchFromHostApk(context: Context): String? {
+        val configs = listOf(
+            "npatch" to "NPatch",
+            "lspatch" to "LSPatch"
+        )
+        for ((dirName, label) in configs) {
+            runCatching {
+                val raw = context.assets.open("$dirName/config.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val json = org.json.JSONObject(raw)
+                val hasUseManager = json.has("useManager")
+                val modeText = when {
+                    hasUseManager && json.optBoolean("useManager", false) -> "本地模式"
+                    hasUseManager -> "集成模式"
+                    !context.assets.list("$dirName/modules").isNullOrEmpty() -> "集成模式"
+                    else -> "免Root"
+                }
+                val lspCfg = json.optJSONObject("lspConfig")
+                val ver = lspCfg?.optString("VERSION_NAME").orEmpty().takeIf { it.isNotBlank() }
+                val core = lspCfg?.optString("CORE_VERSION_NAME").orEmpty().takeIf { it.isNotBlank() }
+                val extra = listOfNotNull(ver, core).joinToString(" / ")
+                return@runCatching if (extra.isNotEmpty()) "$label ($modeText · $extra)" else "$label ($modeText)"
+            }.getOrNull()?.let { return it }
+
+            runCatching {
+                val modules = context.assets.list("$dirName/modules")
+                if (!modules.isNullOrEmpty()) return "$label (集成模式)"
+                val files = context.assets.list(dirName)
+                if (!files.isNullOrEmpty()) return "$label (本地模式)"
+            }
+        }
+
+        return runCatching {
+            val appInfo = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+            val factory = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                appInfo.appComponentFactory.orEmpty()
+            } else {
+                ""
+            }
+            val meta = appInfo.metaData
+            when {
+                factory.contains("npatch", ignoreCase = true) || meta?.containsKey("npatch") == true -> "NPatch (免Root)"
+                factory.contains("lspatch", ignoreCase = true) || meta?.containsKey("lspatch") == true -> "LSPatch (免Root)"
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private fun formatRootFramework(name: String, context: Context?): String {
+        val rootHint = detectRootEnvironment(context)
+        return if (rootHint != null) "$name ($rootHint)" else "$name (Root)"
+    }
+
+    /**
+     * 轻量只读探测 Root 环境（不执行 su 命令，避免阻塞启动或弹出授权框）
+     */
+    private fun detectRootEnvironment(context: Context?): String? {
+        if (context != null) {
+            val pm = context.packageManager
+            val managers = listOf(
+                "me.weishu.kernelsu" to "Root · KernelSU",
+                "me.bmax.apatch" to "Root · APatch",
+                "com.topjohnwu.magisk" to "Root · Magisk",
+                "io.github.vvb2060.magisk" to "Root · Magisk"
+            )
+            for ((pkg, label) in managers) {
+                val installed = runCatching {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, 0)
+                    true
+                }.getOrDefault(false)
+                if (installed) return label
+            }
+        }
+        val suPaths = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su")
+        if (suPaths.any { runCatching { File(it).exists() }.getOrDefault(false) }) {
+            return "Root"
+        }
+        return null
     }
 
     private fun detectFromProcMaps(): String? {

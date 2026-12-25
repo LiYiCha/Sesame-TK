@@ -88,4 +88,27 @@ object SecurityBodyHelper {
         }
     }
 
+    /**
+     * 获取宿主 SecurityGuard 的 UMID Token（失败返回 null）。
+     */
+    fun getUmidToken(): String? {
+        return runCatching {
+            val loader = classLoader ?: return null
+            val appContext = ApplicationHook.getAppContext() ?: return null
+            val sgm = XposedHelpers.callStaticMethod(
+                XposedHelpers.findClass("com.alibaba.wireless.security.open.SecurityGuardManager", loader),
+                "getInstance",
+                appContext
+            ) ?: return null
+            val umidComp = XposedHelpers.callMethod(sgm, "getUMIDComp") ?: return null
+            val token0 = runCatching {
+                XposedHelpers.callMethod(umidComp, "getSecurityToken", 0) as? String
+            }.getOrNull()
+            val token = if (!token0.isNullOrEmpty()) token0 else {
+                runCatching { XposedHelpers.callMethod(umidComp, "getSecurityToken") as? String }.getOrNull()
+            }
+            token?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
 }

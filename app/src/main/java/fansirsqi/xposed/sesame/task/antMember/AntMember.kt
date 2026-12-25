@@ -95,6 +95,7 @@ class AntMember : ModelTask() {
 
     // 黄金票配置 - 签到及猜涨跌
     private var enableGoldTicket: BooleanModelField? = null
+    private var enableGoldTicketGuess: BooleanModelField? = null
     private var goldTicketGuessStrategy: ChoiceModelField? = null
 
     // 黄金票配置 - 提取/兑换
@@ -187,8 +188,12 @@ class AntMember : ModelTask() {
         // 黄金票配置
         modelFields.addField(
             BooleanModelField(
-                "enableGoldTicket", "黄金票签到与猜涨跌", false
+                "enableGoldTicket", "黄金票签到", false
             ).also { enableGoldTicket = it })
+        modelFields.addField(
+            BooleanModelField(
+                "enableGoldTicketGuess", "黄金票 | 猜涨跌", false
+            ).also { enableGoldTicketGuess = it })
         modelFields.addField(
             ChoiceModelField(
                 "goldTicketGuessStrategy", "黄金票 | 猜涨跌策略", 0,
@@ -1915,7 +1920,7 @@ class AntMember : ModelTask() {
                     }
                 }
             }
-            if (doSignIn) {
+            if (doSignIn && enableGoldTicketGuess?.value == true) {
                 doGoldTicketGuess()
             }
 
@@ -1939,6 +1944,10 @@ class AntMember : ModelTask() {
             if (queryRaw.isEmpty()) return
             val queryJo = JSONObject(queryRaw)
             val result = queryJo.optJSONObject("result")
+            if (result != null && result.opt("isAdmitGoldTickets") == false) {
+                Log.runtime(TAG, "黄金票猜涨跌：当前账号暂未开放参与资格")
+                return
+            }
             if (!ResChecker.checkRes(TAG, queryJo) || result == null || result.opt("success") == false) {
                 return
             }
@@ -2542,6 +2551,35 @@ class AntMember : ModelTask() {
         }
     }
 
+    /** 按服务端字段解析浮球广告任务类型 */
+    private fun resolveFloatingBallAdType(
+        rootJo: JSONObject,
+        dataJo: JSONObject?,
+        activeTaskInfo: JSONObject?
+    ): String {
+        val explicit = sequenceOf(
+            activeTaskInfo?.optString("adType"),
+            activeTaskInfo?.optString("adTaskType"),
+            dataJo?.optString("adType"),
+            dataJo?.optString("adTaskType"),
+            rootJo.optString("adType"),
+            rootJo.optString("adTaskType")
+        ).firstOrNull { !it.isNullOrBlank() }
+        if (!explicit.isNullOrBlank()) return explicit
+        val playType = (dataJo?.optString("playType").orEmpty()).ifEmpty { rootJo.optString("playType") }
+        return when (playType.lowercase()) {
+            "treasure" -> "AD_MIXED_TASK"
+            "video" -> "AD_VIDEO_TASK"
+            else -> if (dataJo?.optBoolean("openGuessPrice", false) == true ||
+                rootJo.optBoolean("openGuessPrice", false)
+            ) {
+                "AD_MIXED_TASK"
+            } else {
+                "AD_VIDEO_TASK"
+            }
+        }
+    }
+
     /**
      * 签到浮窗 V2: 查询并触发签到浮窗
      */
@@ -2572,72 +2610,89 @@ class AntMember : ModelTask() {
             ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
             if (bizNo.isEmpty()) return@run
             delay(500)
-            val playType = data?.optString("playType", "").orEmpty()
+            val playType = (data?.optString("playType").orEmpty()).ifEmpty { jo.optString("playType") }
             val hasVideoBall = playType.equals("video", ignoreCase = true) ||
                 jo.optString("taskType").equals("AD_VIDEO_TASK", ignoreCase = true) ||
-                currentVideoTaskInfo != null
+                (currentVideoTaskInfo != null &&
+                    currentVideoTaskInfo.optString("taskStatus") !in setOf("SUCCESS", "FINISHED", "RECEIVED"))
             if (hasVideoBall) {
-                // 视频类浮球：按 AD_VIDEO_TASK 链式触发并领取，直到服务端不再下发新轮次
-                var currentBizNo = currentVideoTaskInfo?.optString("bizNo")?.ifEmpty { bizNo } ?: bizNo
-                val visitedBizNos = HashSet<String>()
-                var completedAny = false
-                for (round in 1..20) {
-                    if (currentBizNo.isEmpty() || !visitedBizNos.add(currentBizNo)) break
-                    val adRaw = AntMemberRpcCall.querySignFloatingBallAdTask(currentBizNo)
-                    val adJo = runCatching { JSONObject(adRaw) }.getOrNull()
-                    if (adJo != null && ResChecker.checkRes(TAG, adJo) && !adJo.optBoolean("allTaskCompleted", false)) {
-                        val adTask = adJo.optJSONObject("adTask") ?: adJo.optJSONObject("videoTaskInfo")
-                        val adExt = adTask?.optJSONObject("lightsAdExtMap")
-                        val extInfo = adTask?.optJSONObject("extInfo")
-                        val adBizId = sequenceOf(
-                            extInfo?.optString("ad_biz_id"),
-                            adExt?.optString("bizId"),
-                            adTask?.optString("adBizId")
-                        ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
-                        val adId = sequenceOf(
-                            extInfo?.optString("AD_ID"),
-                            adExt?.optString("adId")
-                        ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
-                        if (adBizId.isNotEmpty() && adExt != null) {
-                            val awardNum = adTask.optInt("awardNum", 8)
-                            val spaceCode = adExt.optString("spaceCode", "ant_member_xlight_task")
-                            AntMemberRpcCall.applyAdTask(adBizId, currentBizNo, adId, awardNum, adExt, "SIGN_VIDEO", "signin", spaceCode)
-                            delay(16000)
-                            tryCompleteXlightInteraction(adExt)
-                            AntMemberRpcCall.taskFinish(adBizId, false)
+                val videoEndDt = currentVideoTaskInfo?.optLong("endDt", 0L) ?: 0L
+                if (videoEndDt > System.currentTimeMillis()) {
+                    Log.runtime(TAG, "会员视频浮球倒计时未结束，跳过提前触发")
+                    if (currentTaskInfo == null) return@run
+                } else {
+                    // 视频类浮球：按 AD_VIDEO_TASK 链式触发并领取，直到服务端不再下发新轮次
+                    var currentBizNo = currentVideoTaskInfo?.optString("bizNo")?.ifEmpty { bizNo } ?: bizNo
+                    val visitedBizNos = HashSet<String>()
+                    var completedAny = false
+                    for (round in 1..20) {
+                        if (currentBizNo.isEmpty() || !visitedBizNos.add(currentBizNo)) break
+                        val adRaw = AntMemberRpcCall.querySignFloatingBallAdTask(currentBizNo, "AD_VIDEO_TASK")
+                        val adJo = runCatching { JSONObject(adRaw) }.getOrNull()
+                        if (adJo != null && ResChecker.checkRes(TAG, adJo) && !adJo.optBoolean("allTaskCompleted", false)) {
+                            val adTask = adJo.optJSONObject("adTask") ?: adJo.optJSONObject("videoTaskInfo")
+                            val adExt = adTask?.optJSONObject("lightsAdExtMap")
+                            val extInfo = adTask?.optJSONObject("extInfo")
+                            val adBizId = sequenceOf(
+                                extInfo?.optString("ad_biz_id"),
+                                adExt?.optString("bizId"),
+                                adTask?.optString("adBizId")
+                            ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+                            val adId = sequenceOf(
+                                extInfo?.optString("AD_ID"),
+                                adExt?.optString("adId")
+                            ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+                            if (adBizId.isNotEmpty() && adExt != null) {
+                                val awardNum = adTask.optInt("awardNum", 8)
+                                val spaceCode = adExt.optString("spaceCode", "ant_member_xlight_task")
+                                AntMemberRpcCall.applyAdTask(adBizId, currentBizNo, adId, awardNum, adExt, "SIGN_VIDEO", "signin", spaceCode)
+                                delay(16000)
+                                tryCompleteXlightInteraction(adExt)
+                                AntMemberRpcCall.taskFinish(adBizId, false)
+                            }
+                        }
+
+                        val triggerRaw = AntMemberRpcCall.triggerSignFloatingBallByType(currentBizNo, "AD_VIDEO_TASK")
+                        val triggerJo = runCatching { JSONObject(triggerRaw) }.getOrNull()
+                        if (triggerJo == null || !ResChecker.checkRes(TAG, triggerJo)) {
+                            Log.error(TAG, "会员视频浮球触发失败(round=$round): $triggerRaw")
+                            break
+                        }
+                        val curInfo = triggerJo.optJSONObject("currentVideoTaskInfo")
+                        val awardNum = curInfo?.optInt("awardNum", 8) ?: 8
+                        if (curInfo?.optString("taskStatus") == "SUCCESS" || triggerJo.optBoolean("success")) {
+                            Log.other("会员视频🎬[第${round}轮领取成功]#${awardNum}积分")
+                            completedAny = true
+                        }
+                        val nextInfo = triggerJo.optJSONObject("nextVideoTaskInfo")
+                        val nextBizNo = nextInfo?.optString("bizNo").orEmpty()
+                        val nextStatus = nextInfo?.optString("taskStatus").orEmpty()
+                        if (nextBizNo.isNotEmpty() && nextStatus != "SUCCESS") {
+                            currentBizNo = nextBizNo
+                            delay(1500)
+                        } else {
+                            break
                         }
                     }
-
-                    val triggerRaw = AntMemberRpcCall.triggerSignFloatingBallByType(currentBizNo, "AD_VIDEO_TASK")
-                    val triggerJo = runCatching { JSONObject(triggerRaw) }.getOrNull()
-                    if (triggerJo == null || !ResChecker.checkRes(TAG, triggerJo)) {
-                        Log.error(TAG, "会员视频浮球触发失败(round=$round): $triggerRaw")
-                        break
+                    if (!completedAny && currentTaskInfo == null) {
+                        setFlagToday(StatusFlags.FLAG_ANTMEMBER_MEMBER_FLOATING_BALL_FAILED_TODAY)
+                        Log.error(TAG, "会员视频浮球任务未完成，今日停止重试")
                     }
-                    val curInfo = triggerJo.optJSONObject("currentVideoTaskInfo")
-                    val awardNum = curInfo?.optInt("awardNum", 8) ?: 8
-                    if (curInfo?.optString("taskStatus") == "SUCCESS" || triggerJo.optBoolean("success")) {
-                        Log.other("会员视频🎬[第${round}轮领取成功]#${awardNum}积分")
-                        completedAny = true
-                    }
-                    val nextInfo = triggerJo.optJSONObject("nextVideoTaskInfo")
-                    val nextBizNo = nextInfo?.optString("bizNo").orEmpty()
-                    val nextStatus = nextInfo?.optString("taskStatus").orEmpty()
-                    if (nextBizNo.isNotEmpty() && nextStatus != "SUCCESS") {
-                        currentBizNo = nextBizNo
-                        delay(1500)
-                    } else {
-                        break
-                    }
+                    if (currentTaskInfo == null) return@run
                 }
-                if (!completedAny && currentTaskInfo == null) {
-                    setFlagToday(StatusFlags.FLAG_ANTMEMBER_MEMBER_FLOATING_BALL_FAILED_TODAY)
-                    Log.error(TAG, "会员视频浮球任务未完成，今日停止重试")
-                }
-                if (currentTaskInfo == null) return@run
             }
 
-            // 宝箱/多阶段定时浮窗：先触发，再循环处理关联广告任务直到 allTaskCompleted 或无新任务
+            // 宝箱/多阶段定时浮窗：仅在存在未完成且倒计时已结束的 currentTaskInfo 时触发
+            val chestStatus = currentTaskInfo?.optString("taskStatus").orEmpty()
+            val chestEndDt = currentTaskInfo?.optLong("endDt", 0L) ?: 0L
+            if (currentTaskInfo == null || chestStatus in setOf("SUCCESS", "FINISHED", "RECEIVED")) {
+                return@run
+            }
+            if (chestEndDt > System.currentTimeMillis()) {
+                Log.runtime(TAG, "会员宝箱浮窗倒计时未结束，跳过提前触发")
+                return@run
+            }
+            val chestAdType = resolveFloatingBallAdType(jo, data, currentTaskInfo)
             val triggerResp = AntMemberRpcCall.triggerSignFloatingBallByType(bizNo, "MULTIPLE_TIMER_TASK")
             val triggerJo = runCatching { JSONObject(triggerResp) }.getOrNull()
             if (triggerJo != null && ResChecker.checkRes(TAG, triggerJo)) {
@@ -2645,7 +2700,7 @@ class AntMember : ModelTask() {
                 val visitedChestAdBizIds = HashSet<String>()
                 for (chestRound in 1..10) {
                     delay(500)
-                    val adResp = AntMemberRpcCall.querySignFloatingBallAdTask(bizNo)
+                    val adResp = AntMemberRpcCall.querySignFloatingBallAdTask(bizNo, chestAdType)
                     val adJo = runCatching { JSONObject(adResp) }.getOrNull() ?: break
                     if (!ResChecker.checkRes(TAG, adJo)) break
                     if (adJo.optBoolean("allTaskCompleted", false)) {
@@ -2694,7 +2749,7 @@ class AntMember : ModelTask() {
                 }
             } else {
                 setFlagToday(StatusFlags.FLAG_ANTMEMBER_MEMBER_FLOATING_BALL_FAILED_TODAY)
-                Log.error(TAG, "会员浮窗触发失败，今日停止重试")
+                Log.error(TAG, "会员浮窗触发失败，今日停止重试: $triggerResp")
             }
         } catch (t: Throwable) {
             Log.printStackTrace(TAG, "doSignFloatingBall err:", t)
@@ -2797,41 +2852,79 @@ class AntMember : ModelTask() {
         }
     }
 
+    private enum class StaminaBagResult {
+        USED,
+        AT_MAX,
+        NOT_FOUND,
+        FAILED
+    }
+
     /**
      * 芝麻炼金 - 检查背包并使用体力药水
      */
-    private suspend fun useStaminaFromBag(): Boolean = CoroutineUtils.run {
+    private suspend fun useStaminaFromBag(): StaminaBagResult = CoroutineUtils.run {
         try {
             val itemsRes = AntMemberRpcCall.Zmxy.Alchemy.queryAvailableItems()
             val itemsJo = JSONObject(itemsRes)
-            if (ResChecker.checkRes(TAG, itemsJo)) {
-                val data = itemsJo.optJSONObject("data") ?: return@run false
-                val items = data.optJSONArray("items") ?: return@run false
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i) ?: continue
-                    val itemId = item.optString("itemId")
-                    val itemType = item.optString("itemType")
-                    if (itemType == "BOTTLE" && itemId.isNotEmpty()) {
-                        val useRes = AntMemberRpcCall.Zmxy.Alchemy.useItem(itemId, itemType)
-                        val useJo = JSONObject(useRes)
-                        val isSuccess = (ResChecker.checkRes(TAG, useJo) || useJo.optBoolean("success") ||
-                                useJo.optString("resultCode") == "SUCCESS" || useJo.optString("resultView") == "成功") &&
-                                (useJo.optJSONObject("data")?.optBoolean("success", true) != false)
-                        if (isSuccess) {
-                            Log.other("芝麻炼金⚗️[使用体力药水成功]#恢复体力🚀")
-                            delay(1500)
-                            return@run true
-                        } else {
-                            Log.runtime(TAG, "芝麻炼金⚗️使用体力药水失败: ${useJo.optString("resultView")}")
-                            delay(1000)
+            if (!ResChecker.checkRes(TAG, itemsJo)) return@run StaminaBagResult.FAILED
+            val data = itemsJo.optJSONObject("data") ?: return@run StaminaBagResult.NOT_FOUND
+            val items = data.optJSONArray("items") ?: return@run StaminaBagResult.NOT_FOUND
+            val nowMs = System.currentTimeMillis()
+            var sawValidBottle = false
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val itemId = item.optString("itemId")
+                val itemType = item.optString("itemType")
+                if (itemType != "BOTTLE" || itemId.isEmpty()) continue
+                val expireTime = item.optLong("expireTime", 0L)
+                if (expireTime > 0L && expireTime <= nowMs) continue
+                sawValidBottle = true
+                val useRes = AntMemberRpcCall.Zmxy.Alchemy.useItem(itemId, itemType)
+                val useJo = JSONObject(useRes)
+                val resultCode = useJo.optString("resultCode")
+                val failReason = useJo.optJSONObject("data")?.optString("failReason").orEmpty()
+                val isSuccess = (ResChecker.checkRes(TAG, useJo) || useJo.optBoolean("success") ||
+                        resultCode == "SUCCESS" || useJo.optString("resultView") == "成功") &&
+                        (useJo.optJSONObject("data")?.optBoolean("success", true) != false)
+                if (isSuccess) {
+                    Log.other("芝麻炼金⚗️[使用体力药水成功]#恢复体力🚀")
+                    delay(1500)
+                    return@run StaminaBagResult.USED
+                }
+                when (failReason) {
+                    "EFFECT_ALREADY_AT_MAX" -> {
+                        Log.other("芝麻炼金⚗️[体力药水效果已达上限]#跳过使用药水")
+                        return@run StaminaBagResult.AT_MAX
+                    }
+                    "NO_AVAILABLE_ITEM" -> {
+                        Log.other("芝麻炼金⚗️[背包暂无可用体力药水]#跳过使用药水")
+                        return@run StaminaBagResult.NOT_FOUND
+                    }
+                    else -> {
+                        Log.error(TAG, "芝麻炼金⚗️使用体力药水失败: $useRes")
+                        if (resultCode == "SYSTEM_FAILURE") {
+                            return@run StaminaBagResult.FAILED
                         }
+                        delay(1000)
                     }
                 }
             }
+            return@run if (sawValidBottle) StaminaBagResult.FAILED else StaminaBagResult.NOT_FOUND
         } catch (t: Throwable) {
             Log.printStackTrace("$TAG.useStaminaFromBag", t)
+            return@run StaminaBagResult.FAILED
         }
-        return@run false
+    }
+
+    /** 按服务端版本判断精力是否已耗尽或需要补充 */
+    private fun needsStaminaRecovery(homeData: JSONObject): Boolean {
+        val status = homeData.optString("staminaStatus", "")
+        if (homeData.optString("staminaVersion") == "V2" || (!homeData.has("staminaCurrent") && status.isNotEmpty())) {
+            return status == "EXHAUSTED" || homeData.optBoolean("staminaExhausted", false)
+        }
+        if (homeData.optBoolean("staminaExhausted", false)) return true
+        val cur = homeData.optInt("staminaCurrent", -1)
+        return cur in 0..70
     }
 
     /**
@@ -2842,16 +2935,19 @@ class AntMember : ModelTask() {
     }
 
     /**
-     * 芝麻炼金 - 确保拥有体力（背包优先，无则做任务获取）
+     * 芝麻炼金 - 确保拥有体力（背包优先，仅 NOT_FOUND 且有配额时最多尝试 3 个不重复任务，防死循环）
      */
     private suspend fun ensureStamina(hasBottleQuota: Boolean = true): Boolean = CoroutineUtils.run {
         try {
             // 1. 先检查背包现有药水
-            if (useStaminaFromBag()) {
-                return@run true
+            when (useStaminaFromBag()) {
+                StaminaBagResult.USED -> return@run true
+                StaminaBagResult.AT_MAX -> return@run true
+                StaminaBagResult.FAILED -> return@run false
+                StaminaBagResult.NOT_FOUND -> Unit
             }
 
-            // 2. 如果背包无药水，检查是否有兑换药水配额（退出原因由调用方记录）
+            // 2. 仅当背包确实无药水且有兑换药水配额时，尝试做任务获取
             if (!hasBottleQuota) {
                 return@run false
             }
@@ -2863,16 +2959,21 @@ class AntMember : ModelTask() {
             val data = listJo.optJSONObject("data") ?: return@run false
             val toCompleteVOS = data.optJSONArray("toCompleteVOS") ?: return@run false
 
+            val attemptedIds = HashSet<String>()
+            var attempts = 0
             for (i in 0 until toCompleteVOS.length()) {
+                if (attempts >= 3) break
                 val task = toCompleteVOS.optJSONObject(i) ?: continue
                 val bizType = task.optString("bizType")
                 val title = task.optString("title")
                 val templateId = task.optString("templateId")
 
+                if (templateId.isEmpty() || !attemptedIds.add(templateId)) continue
                 if (isTaskInBlacklist(title)) continue
                 if (task.optBoolean("shareAssist", false)) continue
 
                 if (bizType == "LIFE_RECORD") {
+                    attempts++
                     val recordId = joinSesameTask(templateId, title)
                     if (recordId.isEmpty()) continue
 
@@ -2884,13 +2985,16 @@ class AntMember : ModelTask() {
                     val finishJo = JSONObject(finishRes)
                     if (finishJo.optBoolean("success") || finishJo.optBoolean("isSuccess")) {
                         delay(1500)
-                        if (useStaminaFromBag()) {
-                            return@run true
+                        when (useStaminaFromBag()) {
+                            StaminaBagResult.USED, StaminaBagResult.AT_MAX -> return@run true
+                            StaminaBagResult.FAILED -> return@run false
+                            StaminaBagResult.NOT_FOUND -> continue
                         }
                     } else {
                         val errCode = finishJo.optString("resultCode", finishJo.optString("errorCode", ""))
                         val errMsg = finishJo.optString("resultView", finishJo.optString("errorMsg", ""))
                         Log.error(TAG, "芝麻炼金⚗️获取体力任务失败: $title - $finishRes")
+                        if (errMsg.contains("操作太频繁")) break
                         if (errCode == "ILLEGAL_ARGUMENT" || errMsg.contains("promiseActivityExtCheck")) {
                             autoAddToBlacklist(title.ifEmpty { templateId }, title, errCode, errMsg)
                         }
@@ -3061,9 +3165,6 @@ class AntMember : ModelTask() {
         try {
             Log.runtime(TAG, "开始执行芝麻炼金⚗️")
 
-            // 检查并使用体力药水
-            checkAndUseStamina()
-
             // ================= Step 1: 自动炼金 (消耗芝麻粒升级) =================
             val homeRes = AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome()
             val homeJo = JSONObject(homeRes)
@@ -3071,19 +3172,18 @@ class AntMember : ModelTask() {
                 val data = homeJo.optJSONObject("data")
                 if (data != null) {
                     val staminaStatus = data.optString("staminaStatus", "")
-                    val staminaCurrent = data.optInt("staminaCurrent", 0)
+                    val staminaExhausted = staminaStatus == "EXHAUSTED" ||
+                            data.optBoolean("staminaExhausted", false) ||
+                            (data.has("staminaCurrent") && data.optInt("staminaCurrent", -1) == 0)
                     val hasBottleQuota = data.optBoolean("hasBottleQuota", true)
                     var staminaRecoveryExhausted = false
-                    if (staminaStatus == "EXHAUSTED" || staminaCurrent == 0) {
+                    if (needsStaminaRecovery(data)) {
                         val ok = ensureStamina(hasBottleQuota)
                         if (!ok) {
                             staminaRecoveryExhausted = true
-                            Log.other("芝麻炼金⚗️体力已耗尽且药水补充失败，继续尝试炼金")
-                        }
-                    } else if (staminaCurrent <= 70) {
-                        // 开局体力不足70，尝试使用药水拉满爆棚
-                        if (!ensureStamina(hasBottleQuota)) {
-                            staminaRecoveryExhausted = true
+                            if (staminaExhausted) {
+                                Log.other("芝麻炼金⚗️体力已耗尽且药水补充失败，继续尝试炼金")
+                            }
                         }
                     }
                     var zmlBalance = data.optInt("zmlBalance", 0) // 当前芝麻粒
@@ -3110,12 +3210,14 @@ class AntMember : ModelTask() {
                                 val checkJo = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome())
                                 val checkData = checkJo.optJSONObject("data")
                                 if (checkJo.optBoolean("success") && checkData != null) {
-                                    val curStamina = checkData.optInt("staminaCurrent", 0)
                                     val status = checkData.optString("staminaStatus", "")
-                                    if (curStamina <= 70 || status == "EXHAUSTED") {
+                                    val exhausted = status == "EXHAUSTED" ||
+                                            checkData.optBoolean("staminaExhausted", false) ||
+                                            (checkData.has("staminaCurrent") && checkData.optInt("staminaCurrent", -1) == 0)
+                                    if (needsStaminaRecovery(checkData)) {
                                         if (!ensureStamina(true)) {
                                             staminaRecoveryExhausted = true
-                                            if (status == "EXHAUSTED" || curStamina == 0) {
+                                            if (exhausted) {
                                                 Log.other("芝麻炼金⚗️体力已耗尽且药水补充失败，继续尝试炼金")
                                             }
                                         }
@@ -3461,7 +3563,11 @@ class AntMember : ModelTask() {
                     Log.runtime(TAG, "芝麻炼金-任务领取成功: $title")
                     delay(1000)
                 } else {
-                    Log.error(TAG, "任务领取失败: $title - $resultView")
+                    if (resultView.contains("存在进行中的生活记录") || resultView.contains("操作太频繁")) {
+                        Log.runtime(TAG, "任务跳过: $title - $resultView")
+                    } else {
+                        Log.error(TAG, "任务领取失败: $title - $resultView")
+                    }
                     if (resultCode == "ILLEGAL_ARGUMENT" || resultCode == "PROMISE_TEMPLATE_NOT_EXIST" || resultView.contains("不是有效的入参") || resultView.contains("模板不存在")) {
                         autoAddToBlacklist(templateId, title, resultCode, resultView)
                     }
@@ -3486,7 +3592,11 @@ class AntMember : ModelTask() {
                     val reward = task.optInt("rewardAmount", 0)
                     Log.other("芝麻炼金⚗️[任务完成: " + title + "]#获得" + reward + "粒")
                 } else {
-                    Log.error(TAG, "芝麻炼金任务完成失败: $title - $finishResultView")
+                    if (finishResultView.contains("操作太频繁")) {
+                        Log.runtime(TAG, "芝麻炼金任务限频跳过: $title - $finishResultView")
+                    } else {
+                        Log.error(TAG, "芝麻炼金任务完成失败: $title - $finishResultView")
+                    }
                     val errorCode = finishResultCode.ifEmpty { finishJo.optString("errorCode", "") }
                     val errorMsg = finishResultView.ifEmpty { finishJo.optString("errorMsg", "") }
                     if (!errorCode.isEmpty() || !errorMsg.isEmpty()) {

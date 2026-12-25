@@ -1115,6 +1115,8 @@ object ElemeMtopUtil {
                         "REWARD_MODE_NOT_SIGNIN_AND_RECEIVE", "API_NOT_FOUNDED", "NOT_FOUNDED",
                         // 阶段未达成：可重试的临时状态，不是错误
                         "STAGE_NOT_FINISH", "STAGE_COUNT_NOT_ENOUGH", "TASK_NOT_FINISH",
+                        "RECEIVE_MISSION_REWARD_NOT_IN_TIME_STAGE",
+                        "RECEIVE_MISSION_REWARD_TARGET_HAD_RECEIVE_ERROR", "已全部领奖",
                         // 风控拦截：业务层已单独记入名单并打印，此处不重复刷屏
                         "405::行为受限", "417::"
                     ).any { allErr.contains(it) }

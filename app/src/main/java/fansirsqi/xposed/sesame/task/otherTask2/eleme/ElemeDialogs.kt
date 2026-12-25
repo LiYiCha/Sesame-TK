@@ -118,15 +118,15 @@ object ElemeDialogs {
         // 风控名单数量
         val riskCount = ElemeTask.getElemeRiskTasks().value.size
 
-        // 今日状态：任务未完成环节每次触发都会重新拉取并处理；签到/夺宝/下单抽奖/爆红包为每日单次，
+        // 今日状态：任务未完成环节每次触发都会重新拉取并处理；签到/夺宝/下单抽奖为每日单次，
         // 完成后置位标记当日不再请求
         val flags = readTodayFlags()
         val todayText = "• 幸运星签到: ${if (flags.contains(FreeOrderTask.FLAG_SIGNIN)) "已完成" else "未完成"}\n" +
                 "• 免单打卡: ${if (flags.contains(FreeOrderTask.FLAG_ETMD_SIGNIN)) "已完成" else "未完成"}\n" +
                 "• 免单抽奖: ${if (flags.contains(FreeOrderTask.FLAG_ETMD_WON)) "🎉 今日已抽中免单" else "未中免单"}\n" +
+                "• 扭蛋券活动: ${if (flags.contains(ElemeGashaponTask.FLAG_GASHAPON_DONE)) "已完成" else "待执行/有余券"}\n" +
                 "• 夺宝抽奖: ${if (flags.contains(FreeOrderTask.FLAG_LOTTERY_DONE)) "次数已用完" else "未完成"}\n" +
-                "• 下单免单抽奖: ${if (flags.contains(FreeOrderTask.FLAG_ORDER_FREE)) "已抽" else "未抽"}\n" +
-                "• 外卖爆红包: ${if (flags.contains("Eleme_BurstRed_Done")) "已领取" else "未领取"}"
+                "• 下单免单抽奖: ${if (flags.contains(FreeOrderTask.FLAG_ORDER_FREE)) "已抽" else "未抽"}"
 
         // 支付宝账号仅显示脱敏 UID，不展示昵称/姓名
         val alipayUidRaw = fansirsqi.xposed.sesame.util.maps.UserMap.currentUid.orEmpty()

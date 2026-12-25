@@ -110,6 +110,10 @@ public final class StatusFlags {
     public static final String FLAG_ANTORCHARD_DRAW_ACTIVITY_PROBED =
             "Flag_AntOrchard_DrawActivity_Probed";
 
+    /** 农场庄园互通美食任务：今日已处理完成 */
+    public static final String FLAG_ANTORCHARD_CUISINE_LINK_DONE =
+            "Flag_AntOrchard_CuisineLink_Done";
+
     /** 蚂蚁新村：今日丢肥料是否达到上限 */
     public static final String FLAG_ANTSTALL_THROW_MANURE_LIMIT =
             "Flag_AntStall_Throw_Manure_Limit";

@@ -229,8 +229,12 @@ internal object RpcHooks {
                             val links = PendingRegistry.linksSnapshot(callback)
                             if (!matched && links?.first != true && responsePayload != null) {
                                 val mtopApi = RpcTrafficCapture.extractMtopApiName(responsePayload)
-                                if (mtopApi == null && fansirsqi.xposed.sesame.util.CaptureFilter.isNoisePayload(responsePayload)) {
-                                    // 丢弃设备电量、网络、安全区域等频繁轮询的系统噪音
+                                val isNoiseOrAck = mtopApi == null && (
+                                    fansirsqi.xposed.sesame.util.CaptureFilter.isNoisePayload(responsePayload) ||
+                                        (links?.second != true && fansirsqi.xposed.sesame.util.CaptureFilter.isBridgeAckPayload(responsePayload))
+                                )
+                                if (isNoiseOrAck) {
+                                    // 丢弃设备传感/系统确认等无对应请求源的噪音回包
                                 } else {
                                     RpcTrafficCapture.emitEvent(
                                         RpcTrafficCapture.RpcTrafficEvent(

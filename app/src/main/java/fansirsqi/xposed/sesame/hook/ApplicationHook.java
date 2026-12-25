@@ -141,6 +141,7 @@ public class ApplicationHook implements IXposedHookLoadPackage {
         HookModuleManager.INSTANCE.registerModule(new AlipayCoreModule());
         HookModuleManager.INSTANCE.registerModule(new CaptchaModule());
         HookModuleManager.INSTANCE.registerModule(new SkinThemeModule());
+        HookModuleManager.INSTANCE.registerModule(new fansirsqi.xposed.sesame.hook.core.modules.AlipayLiteModule());
         HookModuleManager.INSTANCE.registerModule(new MiscHookModule());
         HookModuleManager.INSTANCE.registerModule(new LifecycleModule());
         modulesRegistered = true;

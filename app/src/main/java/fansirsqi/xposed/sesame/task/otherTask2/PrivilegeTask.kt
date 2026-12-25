@@ -170,11 +170,20 @@ class PrivilegeTask {
                         val taskCode    = task.optString("taskCode")
                         val taskSource  = task.optString("taskSource")
                         val taskType    = task.optString("taskType")
+                        val taskAction  = task.optString("taskAction")
                         val taskName    = task.optString("taskName")
                         val taskStatus  = task.optString("taskStatus")
                         val prizeAmount = task.optString("prizeAmount", "0")
 
                         if (taskStatus == "COMPLETE" || taskStatus == "FINISHED" || taskStatus == "DONE") continue // 已完成，跳过
+                        if (taskAction == "DO_NOTHING") continue
+                        if (taskType.isNotEmpty() && taskType != "BROWSER" && taskType != "FEEDS") {
+                            if ((taskErrorCounts[taskName] ?: 0) == 0) {
+                                Log.runtime("$STUDENT_SIGN_PREFIX 跳过非浏览任务：$taskName（taskType=$taskType, status=$taskStatus）")
+                            }
+                            taskErrorCounts[taskName] = 3
+                            continue
+                        }
 
                         // 当前任务尚未完成，说明整体还有工作要做
                         foundPending = true

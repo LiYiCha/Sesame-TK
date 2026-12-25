@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,21 +22,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,11 +56,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import fansirsqi.xposed.sesame.hook.theme.ThemeManager
 import fansirsqi.xposed.sesame.util.FolderLauncher
 import fansirsqi.xposed.sesame.util.ToastUtil
 
 /**
- * 主题中心容器：操作统一收在固定底栏，顶栏只留返回与低频菜单
+ * 主题中心容器：全部操作收口至顶部菜单（按导入 / 同步导出 / 更多分组），不使用底栏
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,8 +71,20 @@ fun AlipayThemeScreen(viewModel: AlipayThemeViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
 
     var openedPackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showImportMenu by remember { mutableStateOf(false) }
+    var showSyncMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var pendingDeletePackId by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoExportEnabled by remember { mutableStateOf(ThemeManager.isAutoExportEnabled()) }
+
+    val onToggleAutoExport: (Boolean) -> Unit = { next ->
+        autoExportEnabled = next
+        ThemeManager.setAutoExportEnabled(next)
+        ToastUtil.showToast(
+            context,
+            if (next) "已开启自动导出新主题（切换主题后自动去重导出）" else "已关闭自动导出新主题"
+        )
+    }
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(viewModel::importFromZip)
@@ -109,61 +121,134 @@ fun AlipayThemeScreen(viewModel: AlipayThemeViewModel, onBack: () -> Unit) {
                     },
                     actions = {
                         if (inList) {
-                            IconButton(onClick = { showMoreMenu = true }) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                            // 1. 导入菜单
+                            Box {
+                                IconButton(onClick = { showImportMenu = true }) {
+                                    Icon(Icons.Default.Add, contentDescription = "导入")
+                                }
+                                DropdownMenu(
+                                    expanded = showImportMenu,
+                                    onDismissRequest = { showImportMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("导入 ZIP") },
+                                        onClick = {
+                                            showImportMenu = false
+                                            zipPicker.launch("application/zip")
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("导入目录") },
+                                        onClick = {
+                                            showImportMenu = false
+                                            treePicker.launch(null)
+                                        }
+                                    )
+                                }
                             }
-                            DropdownMenu(
-                                expanded = showMoreMenu,
-                                onDismissRequest = { showMoreMenu = false }
+
+                            // 2. 导出与同步菜单（含自动导出开关）
+                            Box {
+                                IconButton(onClick = { showSyncMenu = true }) {
+                                    Icon(Icons.Default.Sync, contentDescription = "导出与同步")
+                                }
+                                DropdownMenu(
+                                    expanded = showSyncMenu,
+                                    onDismissRequest = { showSyncMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(AlipayThemeOperation.EXPORT.displayName) },
+                                        onClick = {
+                                            showSyncMenu = false
+                                            viewModel.execute(AlipayThemeOperation.EXPORT)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("自动导出新主题") },
+                                        trailingIcon = if (autoExportEnabled) {
+                                            { Icon(Icons.Default.Check, contentDescription = "已开启") }
+                                        } else null,
+                                        onClick = {
+                                            showSyncMenu = false
+                                            onToggleAutoExport(!autoExportEnabled)
+                                        }
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text(AlipayThemeOperation.UPDATE.displayName) },
+                                        onClick = {
+                                            showSyncMenu = false
+                                            viewModel.execute(AlipayThemeOperation.UPDATE)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(AlipayThemeOperation.NOTIFY.displayName) },
+                                        onClick = {
+                                            showSyncMenu = false
+                                            viewModel.execute(AlipayThemeOperation.NOTIFY)
+                                        }
+                                    )
+                                }
+                            }
+
+                            // 3. 更多工具菜单
+                            Box {
+                                IconButton(onClick = { showMoreMenu = true }) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("刷新列表") },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.refresh()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("打开主题目录") },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            FolderLauncher.open(context, viewModel.themesRoot())
+                                        }
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                AlipayThemeOperation.DELETE.displayName,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            viewModel.execute(AlipayThemeOperation.DELETE)
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            // 详情页：应用与删除操作放在顶部栏，不再使用底栏
+                            TextButton(
+                                onClick = { openedPackId?.let(viewModel::applyPack) },
+                                enabled = !detail.applying && detail.slots != null
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text("刷新") },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        viewModel.refresh()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("打开主题目录") },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        FolderLauncher.open(context, viewModel.themesRoot())
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("导入 ZIP") },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        zipPicker.launch("application/zip")
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("导入目录") },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        treePicker.launch(null)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(AlipayThemeOperation.NOTIFY.displayName) },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        viewModel.execute(AlipayThemeOperation.NOTIFY)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(AlipayThemeOperation.UPDATE.displayName) },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        viewModel.execute(AlipayThemeOperation.UPDATE)
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(AlipayThemeOperation.DELETE.displayName) },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        viewModel.execute(AlipayThemeOperation.DELETE)
-                                    }
+                                if (detail.applying) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(if (openedPack?.isSelected == true) "重新应用" else "应用")
+                                }
+                            }
+                            IconButton(onClick = { pendingDeletePackId = openedPackId }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "删除",
+                                    tint = MaterialTheme.colorScheme.error
                                 )
                             }
                         }
@@ -178,62 +263,6 @@ fun AlipayThemeScreen(viewModel: AlipayThemeViewModel, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
-                }
-            }
-        },
-        bottomBar = {
-            Surface(
-                // Scaffold 的 bottomBar 槽位不自动避让手势条，这里显式消费 insets
-                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
-                color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 3.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (inList) {
-                        OutlinedButton(
-                            onClick = { viewModel.execute(AlipayThemeOperation.EXPORT) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(AlipayThemeOperation.EXPORT.displayName)
-                        }
-                    } else {
-                        Button(
-                            onClick = { openedPackId?.let(viewModel::applyPack) },
-                            enabled = !detail.applying && detail.slots != null,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (detail.applying) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Text(
-                                text = if (openedPack?.isSelected == true) "重新应用" else "应用",
-                                modifier = Modifier.padding(start = 6.dp)
-                            )
-                        }
-                        TextButton(onClick = { pendingDeletePackId = openedPackId }) {
-                            Text(
-                                text = "删除",
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
                 }
             }
         }

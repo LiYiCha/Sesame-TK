@@ -80,8 +80,6 @@ object LuckyStarTask {
                 "$blockText$limitText｜余额 $finalStars$deltaText"
             if (taskRes.actedCount > 0 || taskRes.claimedCount > 0 || delta > 0 || taskRes.blockedCount > 0 || taskRes.limit405) {
                 Log.other("饿了么", summaryMsg)
-            } else {
-                Log.runtime("饿了么", summaryMsg)
             }
         } catch (t: Throwable) {
             val errMsg = "[幸运星] ❌ 执行异常: ${t.message}"

@@ -50,6 +50,16 @@ public class AntFarmRpcCall {
         return RequestManager.requestString("com.alipay.antfarm.enterFarm", paras);
     }
 
+    /**
+     * 通过指定来源进入农场
+     */
+    public static String enterFarmBySource(String userId, String source) {
+        String args = "[{\"queryLastRecordNum\":true,\"recall\":false,\"requestType\":\"NORMAL\","
+                + "\"sceneCode\":\"ANTFARM\",\"source\":\"" + source + "\",\"userId\":\"" + userId
+                + "\",\"version\":\"" + VERSION + "\"}]";
+        return RequestManager.requestString("com.alipay.antfarm.enterFarm", args);
+    }
+
     // 一起拿小鸡饲料
     public static String letsGetChickenFeedTogether() {
         String args1 = "[{\"needHasInviteUserByCycle\":\"true\",\"requestType\":\"RPC\",\"sceneCode\":\"ANTFARM_P2P\",\"source\":\"ANTFARM\",\"startIndex\":0," + "\"version\":\"" + VERSION + "\"}]";

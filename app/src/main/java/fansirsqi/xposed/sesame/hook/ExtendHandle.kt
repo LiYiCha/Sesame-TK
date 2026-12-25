@@ -82,6 +82,34 @@ class ExtendHandle {
         }
 
         /**
+         * 目标应用进程内免 Root 账号数据备份/恢复广播处理（使用宿主自身 Context）
+         */
+        @JvmStatic
+        fun handleAccountBackupOperation(context: Context, intent: Intent) {
+            val operation = intent.getStringExtra("operation") ?: return
+            val zipPath = intent.getStringExtra("zipPath")
+            GlobalThreadPools.execute {
+                val res = when (operation) {
+                    "BACKUP" -> fansirsqi.xposed.sesame.util.AlipayAccountBackup.backupFromHostContext(context)
+                    "RESTORE" -> {
+                        if (zipPath.isNullOrBlank()) {
+                            fansirsqi.xposed.sesame.util.AlipayAccountBackup.OpResult(false, "缺少备份文件路径")
+                        } else {
+                            fansirsqi.xposed.sesame.util.AlipayAccountBackup.restoreFromHostContext(
+                                context, java.io.File(zipPath)
+                            )
+                        }
+                    }
+                    else -> return@execute
+                }
+                Log.runtime("AlipayAccountBackup", "[$operation] ${res.message.replace('\n', ' ')}")
+                try {
+                    fansirsqi.xposed.sesame.hook.Toast.show(res.message)
+                } catch (_: Throwable) {}
+            }
+        }
+
+        /**
          * 统一处理会员/秒杀类操作（同步商品列表/查询权益详情/同步秒杀任务）
          *
          * 用 extra "operation" 区分具体操作，参数解析、判空、异常统一收口于此。

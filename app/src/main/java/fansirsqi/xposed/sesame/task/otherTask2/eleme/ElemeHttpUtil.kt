@@ -36,6 +36,40 @@ object ElemeHttpUtil {
         return executeWithRetry(urlStr, "POST", body, cookie, extraHeaders)
     }
 
+    /**
+     * 请求一次 HTTP 30x 重定向地址并返回 Location 头（不自动跟随跳转），用于解析外链授权参数。
+     */
+    fun getRedirectLocation(urlStr: String, extraHeaders: Map<String, String>? = null): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT
+                readTimeout = READ_TIMEOUT
+                instanceFollowRedirects = false
+                useCaches = false
+                setRequestProperty("Connection", "close")
+                setRequestProperty("User-Agent", extraHeaders?.get("User-Agent") ?: ElemeMtopUtil.getCurrentHttpUa())
+                extraHeaders?.forEach { (k, v) ->
+                    if (!k.equals("User-Agent", ignoreCase = true)) setRequestProperty(k, v)
+                }
+            }
+            val code = conn.responseCode
+            val location = conn.getHeaderField("Location") ?: conn.getHeaderField("location")
+            if (code in 300..399 && !location.isNullOrBlank()) {
+                location
+            } else {
+                Log.runtime("ElemeHttpUtil", "重定向解析未命中 30x: HTTP $code (URL: $urlStr)")
+                null
+            }
+        } catch (t: Throwable) {
+            Log.runtime("ElemeHttpUtil", "重定向解析异常 [${t.javaClass.simpleName}]: ${t.message} (URL: $urlStr)")
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     private fun executeWithRetry(
         urlStr: String,
         method: String,

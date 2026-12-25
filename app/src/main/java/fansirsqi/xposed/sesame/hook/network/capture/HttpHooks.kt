@@ -288,15 +288,22 @@ internal object HttpHooks {
                             }
                         } else {
                             if (RpcTrafficCapture.isSourceEnabled(RpcTrafficCapture.TrafficSource.MINI_HTTP)) {
-                                RpcTrafficCapture.emitEvent(
-                                    RpcTrafficCapture.RpcTrafficEvent(
-                                        phase = RpcTrafficCapture.TrafficPhase.RESPONSE,
-                                        source = RpcTrafficCapture.TrafficSource.MINI_HTTP,
-                                        method = param.args.getOrNull(0) as? String ?: "${targetClass.name}#${method.name}",
-                                        payload = HttpSnapshot.arguments(method, args),
-                                        correlationStatus = "UNMATCHED"
+                                val targetLabel = param.args.getOrNull(0) as? String
+                                val isDuplicateMtopEcho = targetLabel != null &&
+                                    !targetLabel.contains("://") &&
+                                    targetLabel.startsWith("mtop.", ignoreCase = true) &&
+                                    RpcTrafficCapture.isSourceEnabled(RpcTrafficCapture.TrafficSource.MTOP_NATIVE)
+                                if (!fansirsqi.xposed.sesame.util.CaptureFilter.isNoiseUrl(targetLabel) && !isDuplicateMtopEcho) {
+                                    RpcTrafficCapture.emitEvent(
+                                        RpcTrafficCapture.RpcTrafficEvent(
+                                            phase = RpcTrafficCapture.TrafficPhase.RESPONSE,
+                                            source = RpcTrafficCapture.TrafficSource.MINI_HTTP,
+                                            method = targetLabel ?: "${targetClass.name}#${method.name}",
+                                            payload = HttpSnapshot.arguments(method, args),
+                                            correlationStatus = "UNMATCHED"
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                     }

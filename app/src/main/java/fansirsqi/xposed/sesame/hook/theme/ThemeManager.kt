@@ -31,6 +31,173 @@ object ThemeManager {
     // 主题文件夹路径
     private const val THEMES_FOLDER = "themes"
     private const val EXPORTED_THEMES_FOLDER = "exported_themes"
+    const val KEY_AUTO_EXPORT_ENABLED = "Theme_AutoExport_Enabled"
+    private const val KEY_AUTO_EXPORTED_IDS = "Theme_AutoExported_Ids"
+    private const val KEY_DETECTED_THEME_SNAPSHOT = "Theme_Detected_Snapshot"
+
+    data class DetectedThemeSnapshot(
+        val userId: String = "",
+        val themeId: String = "",
+        val themeName: String = "",
+        val isCustomApplied: Boolean = false,
+        val exported: Boolean = false,
+        val autoExportedCount: Int = 0,
+        val lastCheckTimeMs: Long = 0L
+    )
+
+    @JvmStatic
+    fun getDetectedThemeSnapshot(): DetectedThemeSnapshot = runCatching {
+        val raw = fansirsqi.xposed.sesame.util.DataStore.get(KEY_DETECTED_THEME_SNAPSHOT, String::class.java).orEmpty()
+        if (raw.isEmpty()) return@runCatching DetectedThemeSnapshot()
+        val obj = org.json.JSONObject(raw)
+        DetectedThemeSnapshot(
+            userId = obj.optString("userId"),
+            themeId = obj.optString("themeId"),
+            themeName = obj.optString("themeName"),
+            isCustomApplied = obj.optBoolean("isCustomApplied", false),
+            exported = obj.optBoolean("exported", false),
+            autoExportedCount = obj.optInt("autoExportedCount", 0),
+            lastCheckTimeMs = obj.optLong("lastCheckTimeMs", 0L)
+        )
+    }.getOrDefault(DetectedThemeSnapshot())
+
+    private fun saveDetectedThemeSnapshot(snapshot: DetectedThemeSnapshot) {
+        runCatching {
+            val obj = org.json.JSONObject()
+                .put("userId", snapshot.userId)
+                .put("themeId", snapshot.themeId)
+                .put("themeName", snapshot.themeName)
+                .put("isCustomApplied", snapshot.isCustomApplied)
+                .put("exported", snapshot.exported)
+                .put("autoExportedCount", snapshot.autoExportedCount)
+                .put("lastCheckTimeMs", snapshot.lastCheckTimeMs)
+            fansirsqi.xposed.sesame.util.DataStore.put(KEY_DETECTED_THEME_SNAPSHOT, obj.toString())
+        }
+    }
+
+    private fun resolveThemeDisplayName(themeDir: File): String {
+        val infoFile = File(themeDir, "theme_info.json")
+        if (infoFile.isFile) {
+            runCatching {
+                val obj = org.json.JSONObject(infoFile.readText())
+                val name = obj.optString("name").trim()
+                if (name.isNotEmpty()) return name
+            }
+        }
+        return themeDir.name
+    }
+
+    @JvmStatic
+    fun isAutoExportEnabled(): Boolean = runCatching {
+        fansirsqi.xposed.sesame.util.DataStore.get(KEY_AUTO_EXPORT_ENABLED, Boolean::class.java) ?: false
+    }.getOrDefault(false)
+
+    @JvmStatic
+    fun setAutoExportEnabled(enabled: Boolean) {
+        runCatching {
+            fansirsqi.xposed.sesame.util.DataStore.put(KEY_AUTO_EXPORT_ENABLED, enabled)
+        }.onFailure {
+            Log.debug(TAG, "保存自动导出主题开关失败: ${it.message}")
+        }
+    }
+
+    /**
+     * 智能识别目标应用当前主题并记录展示快照；仅在自动导出开关开启时导出新官方主题。
+     */
+    @JvmStatic
+    fun autoExportNewThemesIfEnabled(targetUserId: String? = null): Int {
+        if (!isAutoExportEnabled()) return 0
+        return try {
+            val userId = targetUserId ?: getCurrentUserId() ?: return 0
+            val userThemeDir = File(INTERNAL_STORAGE_PATH, userId)
+            val themeSourceDir = File(userThemeDir, "theme")
+            if (!themeSourceDir.isDirectory) return 0
+
+            val allThemeDirs = themeSourceDir.listFiles { file -> file.isDirectory } ?: return 0
+            if (allThemeDirs.isEmpty()) return 0
+
+            val latestThemeDir = allThemeDirs.maxByOrNull { it.lastModified() }
+            val exportDir = File(EXTERNAL_STORAGE_PATH, EXPORTED_THEMES_FOLDER)
+            val targetUserDir = File(exportDir, userId)
+            val ltpSourceDir = File(userThemeDir, "ltp")
+            val hasLtp = ltpSourceDir.isDirectory
+
+            val exportedIds = loadAutoExportedIds().toMutableSet()
+            var newCount = 0
+            var recordChanged = false
+
+            for (themeDir in allThemeDirs) {
+                // 跳过带有 theme_info.json 的模块导入主题，避免反向重复导出
+                if (File(themeDir, "theme_info.json").exists()) continue
+                val themeId = themeDir.name
+                val recordKey = "${userId}_$themeId"
+                if (exportedIds.contains(recordKey)) continue
+
+                val themeTargetDir = File(targetUserDir, themeId)
+                // 目标目录已存在且非空时直接记为已导出，避免重复复制
+                if (themeTargetDir.isDirectory && !themeTargetDir.list().isNullOrEmpty()) {
+                    exportedIds.add(recordKey)
+                    recordChanged = true
+                    continue
+                }
+
+                try {
+                    targetUserDir.mkdirs()
+                    copyDirectory(themeDir, themeTargetDir)
+                    if (hasLtp) {
+                        copyDirectory(ltpSourceDir, File(themeTargetDir, "ltp"))
+                    }
+                    exportedIds.add(recordKey)
+                    recordChanged = true
+                    newCount++
+                    Log.debug(TAG, "✓ 自动导出新主题: $themeId")
+                } catch (e: Exception) {
+                    Log.debug(TAG, "✗ 自动导出主题失败 ($themeId): ${e.message}")
+                }
+            }
+
+            if (recordChanged) {
+                saveAutoExportedIds(exportedIds)
+            }
+
+            if (latestThemeDir != null) {
+                val latestId = latestThemeDir.name
+                val latestTarget = File(targetUserDir, latestId)
+                val latestExported = exportedIds.contains("${userId}_$latestId") ||
+                    (latestTarget.isDirectory && !latestTarget.list().isNullOrEmpty())
+                saveDetectedThemeSnapshot(
+                    DetectedThemeSnapshot(
+                        userId = userId,
+                        themeId = latestId,
+                        themeName = resolveThemeDisplayName(latestThemeDir),
+                        isCustomApplied = File(latestThemeDir, "theme_info.json").exists(),
+                        exported = latestExported,
+                        autoExportedCount = exportedIds.size,
+                        lastCheckTimeMs = System.currentTimeMillis()
+                    )
+                )
+            }
+
+            if (newCount > 0) {
+                showToast("已自动导出 $newCount 个新主题")
+            }
+            newCount
+        } catch (e: Exception) {
+            Log.debug(TAG, "自动导出主题异常: ${e.message}")
+            0
+        }
+    }
+
+    private fun loadAutoExportedIds(): Set<String> = runCatching {
+        val raw = fansirsqi.xposed.sesame.util.DataStore.get(KEY_AUTO_EXPORTED_IDS, String::class.java).orEmpty()
+        raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }.getOrDefault(emptySet())
+
+    private fun saveAutoExportedIds(ids: Set<String>) {
+        runCatching {
+            fansirsqi.xposed.sesame.util.DataStore.put(KEY_AUTO_EXPORTED_IDS, ids.joinToString(","))
+        }
+    }
     private const val SELECTED_THEME_FILE = "selected_theme"
 
     // SCCacheInfoModel 的候选类路径（不同版本包路径可能不同）

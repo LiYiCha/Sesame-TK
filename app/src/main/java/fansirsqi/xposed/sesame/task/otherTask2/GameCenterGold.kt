@@ -222,8 +222,15 @@ class GameCenterGold : BaseCommTask() {
      */
     private fun gameP2eFloatingBallConsult(gameId: String, gameModuleId: String): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.gameP2eFloatingBallConsult"
-        val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"gameId\":\"$gameId\",\"gameModuleId\":\"$gameModuleId\",\"p2eVersion\":\"$P2E_VERSION\",\"source\":\"$SOURCE\",\"trafficDriverId\":\"\"}]"
-        return RequestManager.requestString(method, params)
+        val body = JSONObject()
+            .put("__git", GIT)
+            .put("appId", APP_ID)
+            .put("gameId", gameId)
+            .put("gameModuleId", gameModuleId)
+            .put("source", SOURCE)
+            .put("trafficDriverId", "")
+        if (P2E_VERSION.isNotEmpty()) body.put("p2eVersion", P2E_VERSION)
+        return RequestManager.requestString(method, JSONArray().put(body).toString())
     }
 
     /**
@@ -231,16 +238,24 @@ class GameCenterGold : BaseCommTask() {
      */
     private fun gameP2eFloatingBallComplete(gameId: String, gameModuleId: String): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.gameP2eFloatingBallComplete"
-        val params = "[{\"appId\":\"$APP_ID\",\"floatingBallTypeList\":[\"P2E_GAME_BROWSE_TASK_FLOATING_BALL\"],\"gameId\":\"$gameId\",\"gameModuleId\":\"$gameModuleId\",\"oriChInfo\":\"$SOURCE\",\"p2eVersion\":\"$P2E_VERSION\",\"source\":\"$SOURCE\",\"trafficDriverId\":\"\"}]"
-        return RequestManager.requestString(method, params)
+        val body = JSONObject()
+            .put("appId", APP_ID)
+            .put("floatingBallTypeList", JSONArray().put("P2E_GAME_BROWSE_TASK_FLOATING_BALL"))
+            .put("gameId", gameId)
+            .put("gameModuleId", gameModuleId)
+            .put("oriChInfo", SOURCE)
+            .put("source", SOURCE)
+            .put("trafficDriverId", "")
+        if (P2E_VERSION.isNotEmpty()) body.put("p2eVersion", P2E_VERSION)
+        return RequestManager.requestString(method, JSONArray().put(body).toString())
     }
 
     /**
      * 9. 时长上报 RPC
      */
-    private fun submitUserPlayDurationAction(gameAppId: String, playTime: Int): String {
+    private fun submitUserPlayDurationAction(gameAppId: String, playTime: Int, source: String = SOURCE): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.v3.submitUserPlayDurationAction"
-        val params = "[{\"gameAppId\":\"$gameAppId\",\"playTime\":$playTime,\"source\":\"yxzx_mc_xasqsr68\",\"statisticTag\":\"\"}]"
+        val params = "[{\"gameAppId\":\"$gameAppId\",\"playTime\":$playTime,\"source\":\"$source\",\"statisticTag\":\"\"}]"
         return RequestManager.requestString(method, params)
     }
 
@@ -366,6 +381,9 @@ class GameCenterGold : BaseCommTask() {
                 val title = targetTask.optString("title").ifEmpty { targetTask.optString("subTitle", taskId) }
                 val taskStatus = targetTask.optString("taskStatus").uppercase()
                 val taskType = targetTask.optString("taskType", "PLATFORM_TRAN_TASK")
+                val actionType = targetTask.optString("actionType").uppercase()
+                val appId = targetTask.optString("appId")
+                val jumpLink = targetTask.optString("jumpLink")
                 val actionChannel = targetTask.optString("_gcContainer", "taskList")
                 val taskSource = targetTask.optString("_gcSource", SOURCE_P2E)
                 val needSignUp = targetTask.optBoolean("needSignUp", false)
@@ -379,31 +397,31 @@ class GameCenterGold : BaseCommTask() {
                 }
 
                 var readyToReceive = false
-                when (taskStatus) {
-                    "COMPLETED", "COMPLETE", "FINISHED" -> {
+                if (taskType.equals("LIGHT_TRAN_TASK", ignoreCase = true) && actionType == "GAME_BROWSE") {
+                    if (taskStatus in setOf("COMPLETED", "COMPLETE", "FINISHED")) {
                         readyToReceive = true
-                    }
-                    "SIGNUP_COMPLETED", "SIGNUP_COMPLETE" -> {
-                        TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
-                        val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
-                        val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
-                        if (completeJo != null && completeJo.optBoolean("success")) {
+                    } else if (appId.isNotEmpty()) {
+                        // LIGHT_TRAN_TASK/GAME_BROWSE 为“玩60秒”轻游浏览任务，不能走 P2E_PLATFORM_TASK 的 platformTaskComplete
+                        val chInfo = Regex("[?&]chInfo=([^&]+)").find(jumpLink)?.groupValues?.get(1) ?: SOURCE
+                        TimeUtil.sleep(RandomUtil.nextLong(30000, 32000))
+                        submitUserPlayDurationAction(appId, 30, chInfo)
+                        TimeUtil.sleep(RandomUtil.nextLong(32000, 35000))
+                        submitUserPlayDurationAction(appId, 32, chInfo)
+                        TimeUtil.sleep(1500)
+                        val refreshed = fetchCombinedTasks().tasks.firstOrNull { it.optString("taskId") == taskId }
+                        val refreshedStatus = refreshed?.optString("taskStatus").orEmpty().uppercase()
+                        if (refreshedStatus in setOf("COMPLETED", "COMPLETE", "FINISHED")) {
                             readyToReceive = true
                         } else {
-                            Log.error(TAG, "完成任务[$title]失败: $completeRes")
+                            Log.runtime(TAG, "$displayName: 轻游任务[$title]上报时长后状态为[$refreshedStatus]，等待下轮确认")
                         }
                     }
-                    "UN_SIGNUP", "NONE_SIGNUP" -> {
-                        val signupOk = if (needSignUp) {
-                            val signupRes = platformTaskSignUp(taskId, taskToken, actionChannel, taskSource)
-                            val signupJo = runCatching { JSONObject(signupRes) }.getOrNull()
-                            val ok = signupJo != null && signupJo.optBoolean("success")
-                            if (!ok) Log.error(TAG, "报名任务[$title]失败: $signupRes")
-                            ok
-                        } else {
-                            true
+                } else {
+                    when (taskStatus) {
+                        "COMPLETED", "COMPLETE", "FINISHED" -> {
+                            readyToReceive = true
                         }
-                        if (signupOk) {
+                        "SIGNUP_COMPLETED", "SIGNUP_COMPLETE" -> {
                             TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
                             val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
                             val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
@@ -413,19 +431,40 @@ class GameCenterGold : BaseCommTask() {
                                 Log.error(TAG, "完成任务[$title]失败: $completeRes")
                             }
                         }
-                    }
-                    "NOT_DONE", "IN_COMPLETE", "PROCESSING" -> {
-                        TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
-                        val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
-                        val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
-                        if (completeJo != null && completeJo.optBoolean("success")) {
-                            readyToReceive = true
-                        } else {
-                            Log.error(TAG, "完成任务[$title]失败: $completeRes")
+                        "UN_SIGNUP", "NONE_SIGNUP" -> {
+                            val signupOk = if (needSignUp) {
+                                val signupRes = platformTaskSignUp(taskId, taskToken, actionChannel, taskSource)
+                                val signupJo = runCatching { JSONObject(signupRes) }.getOrNull()
+                                val ok = signupJo != null && signupJo.optBoolean("success")
+                                if (!ok) Log.error(TAG, "报名任务[$title]失败: $signupRes")
+                                ok
+                            } else {
+                                true
+                            }
+                            if (signupOk) {
+                                TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
+                                val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
+                                val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
+                                if (completeJo != null && completeJo.optBoolean("success")) {
+                                    readyToReceive = true
+                                } else {
+                                    Log.error(TAG, "完成任务[$title]失败: $completeRes")
+                                }
+                            }
                         }
-                    }
-                    else -> {
-                        Log.runtime(TAG, "$displayName: 任务[$title]状态[$taskStatus]暂不处理，跳过")
+                        "NOT_DONE", "IN_COMPLETE", "PROCESSING" -> {
+                            TimeUtil.sleep(RandomUtil.nextLong(16000, 18000))
+                            val completeRes = platformTaskComplete(taskId, taskToken, actionChannel, taskSource)
+                            val completeJo = runCatching { JSONObject(completeRes) }.getOrNull()
+                            if (completeJo != null && completeJo.optBoolean("success")) {
+                                readyToReceive = true
+                            } else {
+                                Log.error(TAG, "完成任务[$title]失败: $completeRes")
+                            }
+                        }
+                        else -> {
+                            Log.runtime(TAG, "$displayName: 任务[$title]状态[$taskStatus]暂不处理，跳过")
+                        }
                     }
                 }
 

@@ -134,6 +134,7 @@ object LuckyStarRpcCall {
             val rewardStatus = st.optString("rewardStatus")
             if (status == "FINISH" && rewardStatus != "SUCCESS" && rewardStatus != "RECEIVED"
                 && rewardStatus != "EXPIRED" && rewardStatus != "HAVERECEIVED"
+                && st.optString("receiveStatus") != "HAVERECEIVED"
                 && subtype != "NO_REWARD" && subSubType != "REWARD_SEND_AUTO" && subSubType != "NOTIFY_REACH_STAGE"
             ) {
                 list.add(st)
@@ -967,8 +968,12 @@ object LuckyStarRpcCall {
 
         val riskTasks: Set<String> = ElemeTask.getElemeRiskTasks().value ?: emptySet()
         var actedCount = 0
+        var claimedCount = 0
+        var rewardTotal = 0
+        var blockedCount = 0
         var skipped405 = 0
         var limit405 = false
+        val actedTriggerInfo = mutableMapOf<Long, Pair<String, String>>()
 
         // 第一轮：仅做打点 / 触发
         for (i in 0 until list.length()) {
@@ -977,12 +982,19 @@ object LuckyStarRpcCall {
             if (missionDefId <= 0) continue
 
             val title = taskTitle(task)
-            val receiveStatus = task.optString("receiveStatus")
-            val rewardStatus = task.optString("rewardStatus")
-            if (receiveStatus == "HAVERECEIVED" || rewardStatus == "SUCCESS" || rewardStatus == "RECEIVED") {
+            if (title.contains("累计")) {
                 continue
             }
-            if (isTaskRewardable(task)) {
+            val topStatus = task.optString("status")
+            val receiveStatus = task.optString("receiveStatus")
+            val rewardStatus = task.optString("rewardStatus")
+            val hasOpenStage = hasIncompleteStage(task)
+            if (rewardStatus == "SUCCESS" || rewardStatus == "RECEIVED" ||
+                ((topStatus == "FINISH" || topStatus == "FINISHED" || receiveStatus == "HAVERECEIVED") && !hasOpenStage)
+            ) {
+                continue
+            }
+            if (isTaskRewardable(task) && !ElemeGashaponTask.isShlqExternalTask(task)) {
                 continue
             }
 
@@ -1018,6 +1030,7 @@ object LuckyStarRpcCall {
                 )
                 if (r.isSuccess) {
                     actedCount++
+                    actedTriggerInfo[missionDefId] = title to (r.rawJson?.toString() ?: "")
                     Log.other("饿了么", "$label · 打点 $title")
                 } else if (r.errorCode == "405" || r.errorMsg.contains("405") || r.errorMsg.contains("行为受限")) {
                     limit405 = true
@@ -1041,11 +1054,20 @@ object LuckyStarRpcCall {
 
             if (actionType == "THIRD") {
                 val scenceCode = actionValue?.optString("scenceCode").orEmpty()
+                if (scenceCode == "inter_change" && ElemeGashaponTask.isShlqExternalTask(task)) {
+                    val shlqRes = ElemeGashaponTask.completeShlqExternalStages(cookie, task, bizScene, label)
+                    actedCount += shlqRes.actedCount
+                    claimedCount += shlqRes.claimedCount
+                    rewardTotal += shlqRes.rewardTotal
+                    blockedCount += shlqRes.blockedCount
+                    continue
+                }
                 val finalStage = actionValue?.optInt("finalStageCount")?.takeIf { it > 0 } ?: 1
                 var curBizScene = missionDefId.toString()
                 val missionXId = task.optString("missionXId")
                 var done = false
                 var step = 0
+                var lastTriggerRaw = ""
                 while (step < finalStage) {
                     val r = reportTrigger(
                         cookie = cookie,
@@ -1054,14 +1076,18 @@ object LuckyStarRpcCall {
                         bizScene = curBizScene,
                         collectionId = taskCollectionId
                     )
-                    if (!r.isSuccess) {
+                    lastTriggerRaw = r.rawJson?.toString() ?: ""
+                    val innerSuccess = r.data?.opt("success") != false &&
+                        r.data?.optJSONObject("data")?.opt("success") != false
+                    if (!r.isSuccess || !innerSuccess) {
                         val is417 = r.errorCode == "417" || r.errorMsg.contains("417")
                         if (is417 && scenceCode.isNotEmpty() && curBizScene != scenceCode) {
                             curBizScene = scenceCode
                             Thread.sleep(2000)
                             continue
                         }
-                        Log.other("饿了么", "$label · 互动失败 $title: ${r.errorCode}::${r.errorMsg}")
+                        val errDetail = if (!r.isSuccess) "${r.errorCode}::${r.errorMsg}" else lastTriggerRaw.take(240)
+                        Log.other("饿了么", "$label · 互动失败 $title: $errDetail")
                         break
                     }
                     done = true
@@ -1070,6 +1096,7 @@ object LuckyStarRpcCall {
                 }
                 if (done) {
                     actedCount++
+                    actedTriggerInfo[missionDefId] = title to lastTriggerRaw
                     Log.other("饿了么", "$label · 打点 $title（互动）")
                 }
             }
@@ -1081,17 +1108,14 @@ object LuckyStarRpcCall {
         val secondResp = queryTaskList(cookie, collectionId = collectionId, bizScene = bizScene)
         val freshList = extractTaskArray(secondResp) ?: list
 
-        var claimedCount = 0
-        var rewardTotal = 0
-        var blockedCount = 0
-
         // 第二轮：统一按 stageState 领奖（含 FAIL 补领）
         for (i in 0 until freshList.length()) {
             val task = freshList.optJSONObject(i) ?: continue
             val missionDefId = task.optLong("missionDefId").takeIf { it > 0 } ?: task.optLong("id")
             if (missionDefId <= 0) continue
 
-            val actionType = task.optJSONObject("actionConfig")?.optString("actionType").orEmpty().uppercase()
+            val actionConfig = task.optJSONObject("actionConfig")
+            val actionType = actionConfig?.optString("actionType").orEmpty().uppercase()
             if (actionType == "ORDER" || actionType == "P2P") continue
 
             val title = taskTitle(task)
@@ -1110,7 +1134,21 @@ object LuckyStarRpcCall {
             } else {
                 emptyList()
             }
-            if (targets.isEmpty()) continue
+            if (targets.isEmpty()) {
+                val acted = actedTriggerInfo[missionDefId]
+                val freshStatus = task.optString("status")
+                if (acted != null && freshStatus != "FINISH" && freshStatus != "FINISHED") {
+                    val scenceCode = actionConfig?.optJSONObject("actionValue")?.optString("scenceCode").orEmpty()
+                    val reason = if (scenceCode == "inter_change") {
+                        "属外部联动任务(inter_change)，单靠接口触发未推进进度"
+                    } else {
+                        "重查仍未达成领奖条件"
+                    }
+                    Log.other("饿了么", "$label ⚠️ 未领奖 $title: $reason")
+                    Log.runtime("饿了么", "$label [未达成细节] $title triggerResp=${acted.second.take(300)}")
+                }
+                continue
+            }
 
             for (stage in targets) {
                 val r = receivePrize(cookie, task, stage, bizScene)
@@ -1127,13 +1165,17 @@ object LuckyStarRpcCall {
                     }
                     if (gain == 0) gain = 1
                     rewardTotal += gain
-                    val gainLabel = if (rewardUnit == "免单卡") "免单卡 ×$gain" else "+$gain $rewardUnit"
+                    val gainLabel = if (rewardUnit == "抽奖机会" || rewardUnit == "免单卡") "抽奖机会 ×$gain" else "+$gain $rewardUnit"
                     Log.other("饿了么", "$label · 领奖 $title $gainLabel")
                 } else {
                     val rawStr = "${r.errorCode} ${r.errorMsg} ${r.rawJson?.toString().orEmpty()}"
+                    val isAlreadyClaimed = rawStr.contains("RECEIVE_MISSION_REWARD_TARGET_HAD_RECEIVE_ERROR") ||
+                        rawStr.contains("已全部领奖")
                     val isRisk = Regex("FAIL_BIZ_USER_RISK|RISK_USER|USER_RISK|NO_DECISION_ITEM|风控用户", RegexOption.IGNORE_CASE)
                         .containsMatchIn(rawStr)
-                    if (isRisk) {
+                    if (isAlreadyClaimed) {
+                        Log.runtime("饿了么", "$label ℹ️ 奖励已全部领取 $title: ${r.errorCode}::${r.errorMsg}")
+                    } else if (isRisk) {
                         blockedCount++
                         Log.other("饿了么", "$label 🛡️ 领奖被拦 $title: ${r.errorCode}::${r.errorMsg}（继续尝试下一项）")
                     } else {
@@ -1150,5 +1192,18 @@ object LuckyStarRpcCall {
         }
 
         return TaskSceneResult(list.length(), actedCount, claimedCount, rewardTotal, blockedCount, limit405)
+    }
+
+    private fun hasIncompleteStage(task: JSONObject): Boolean {
+        val stages = task.optJSONArray("missionStageDTOS") ?: return false
+        for (i in 0 until stages.length()) {
+            val st = stages.optJSONObject(i) ?: continue
+            val status = st.optString("status")
+            val rewardStatus = st.optString("rewardStatus")
+            if (status == "RUNNING" || rewardStatus == "TODO" || rewardStatus == "WAITING_RECEIVE") {
+                return true
+            }
+        }
+        return false
     }
 }

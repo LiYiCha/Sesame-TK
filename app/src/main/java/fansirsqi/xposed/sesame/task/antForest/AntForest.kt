@@ -968,6 +968,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                 if (forestMarket!!.value) {
                     GreenLife.ForestMarket("GREEN_LIFE")
                     //  GreenLife.ForestMarket("ANTFOREST")  二级条目暂时关闭
+                    GreenLife.TmallForestMarket()
                     tc.countDebug("森林集市")
                     GreenLife.checkIn()
                 }
@@ -3610,8 +3611,6 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                         targetTime
                     ) + "]执行"
                 )
-            } else {
-                addChildTask(ChildModelTask(targetTaskId, "TAGET", func, targetTime))
             }
         }
     }

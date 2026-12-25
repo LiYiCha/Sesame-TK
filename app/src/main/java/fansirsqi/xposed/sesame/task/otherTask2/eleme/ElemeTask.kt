@@ -45,12 +45,12 @@ class ElemeTask : ModelTask() {
 
         @JvmField
         val elemeFreeOrder = BooleanModelField(
-            "elemeFreeOrder", "抽免单任务", false, "自动执行饿了么下单赢免单抽奖（每日一次订单抽奖，协同签到）"
+            "elemeFreeOrder", "抽免单任务", false, "自动执行饿了么下单赢免单抽奖（每日一次订单抽奖，协同签到，含扭蛋券外链联动领免单卡）"
         )
 
         @JvmField
-        val elemeBurstRed = BooleanModelField(
-            "elemeBurstRed", "外卖爆红包", false, "自动领取每日外卖 3 张 5 元爆红包"
+        val elemeGashapon = BooleanModelField(
+            "elemeGashapon", "扭蛋券活动与抽奖", false, "自动查询扭蛋首页余额、推进商品浏览赚券任务并消耗扭蛋券抽奖（赢金币或购物红包）"
         )
 
         @JvmField
@@ -151,17 +151,6 @@ class ElemeTask : ModelTask() {
                 Log.error(TAG, "关闭饿了么抽免单开关异常: " + t.message)
             }
         }
-
-        @JvmStatic
-        fun disableElemeBurstRed(reason: String) {
-            Log.other("饿了么", "[爆红包] 饿了么爆红包不可用($reason)，自动关闭【外卖爆红包】开关")
-            try {
-                elemeBurstRed.value = false
-                fansirsqi.xposed.sesame.data.Config.save(fansirsqi.xposed.sesame.util.maps.UserMap.currentUid, true)
-            } catch (t: Throwable) {
-                Log.error(TAG, "关闭饿了么爆红包开关异常: " + t.message)
-            }
-        }
     }
 
     override fun getFields(): ModelFields {
@@ -172,7 +161,7 @@ class ElemeTask : ModelTask() {
         modelFields.addField(startTime)
         modelFields.addField(elemeLuckyStar)
         modelFields.addField(elemeFreeOrder)
-        modelFields.addField(elemeBurstRed)
+        modelFields.addField(elemeGashapon)
         modelFields.addField(elemeOrchard)
         modelFields.addField(elemeOrchardWater)
         modelFields.addField(elemeOrchardKeepWater)
@@ -213,10 +202,10 @@ class ElemeTask : ModelTask() {
 
                 val runLuckyStar = elemeLuckyStar.value
                 val runFreeOrder = elemeFreeOrder.value
-                val runBurstRed = elemeBurstRed.value && !Status.hasFlagToday("Eleme_BurstRed_Done")
+                val runGashapon = elemeGashapon.value
                 val runOrchard = elemeOrchard.value
 
-                if (!runLuckyStar && !runFreeOrder && !runBurstRed && !runOrchard) {
+                if (!runLuckyStar && !runFreeOrder && !runGashapon && !runOrchard) {
                     return@submit
                 }
 
@@ -231,8 +220,8 @@ class ElemeTask : ModelTask() {
                     FreeOrderTask.handle(cookie)
                 }
 
-                if (runBurstRed) {
-                    BurstRedTask.handle(cookie)
+                if (runGashapon) {
+                    ElemeGashaponTask.handle(cookie)
                 }
 
                 if (runOrchard) {

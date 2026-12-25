@@ -70,7 +70,7 @@ object ElemeAuth {
         return runCatching {
             ElemeTask.elemeLuckyStar.value ||
                 ElemeTask.elemeFreeOrder.value ||
-                ElemeTask.elemeBurstRed.value ||
+                ElemeTask.elemeGashapon.value ||
                 ElemeTask.elemeOrchard.value
         }.getOrDefault(false)
     }

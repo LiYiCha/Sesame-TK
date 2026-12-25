@@ -44,13 +44,13 @@ object FreeOrderTask {
                 bizScene = LuckyStarRpcCall.ETMD_BIZ_SCENE,
                 collectionId = LuckyStarRpcCall.ETMD_COLLECTION_ID,
                 label = "[抽免单]",
-                rewardUnit = "免单卡"
+                rewardUnit = "抽奖机会"
             )
-            Log.other(
-                "饿了么",
-                "[抽免单] 📋 任务汇总: 完成 ${taskRes.actedCount} 项｜领奖 ${taskRes.claimedCount} 项" +
-                    (if (taskRes.rewardTotal > 0) "｜获免单卡 ${taskRes.rewardTotal} 张" else "")
-            )
+            if (taskRes.actedCount > 0 || taskRes.claimedCount > 0 || taskRes.rewardTotal > 0 || taskRes.blockedCount > 0) {
+                val summaryMsg = "[抽免单] 📋 任务汇总: 完成 ${taskRes.actedCount} 项｜领奖 ${taskRes.claimedCount} 项" +
+                    (if (taskRes.rewardTotal > 0) "｜获抽奖机会 ${taskRes.rewardTotal} 次" else "")
+                Log.other("饿了么", summaryMsg)
+            }
 
             // 3. 拉取免单主会场并统一开奖
             if (Status.hasFlagToday(FLAG_ETMD_WON)) {
@@ -84,9 +84,6 @@ object FreeOrderTask {
             if (totalDraws > 0) {
                 Log.other("饿了么", "[抽免单] 当前可用抽免单机会: ${totalDraws} 次，开始开奖...")
                 runDrawLottery(cookie, currentUnionParams, totalDraws)
-            } else {
-                val tips = mainPageData?.optString("mainCardTips").orEmpty().ifEmpty { "今日 0 次机会" }
-                Log.other("饿了么", "[抽免单] ℹ️ 免单抽奖: $tips")
             }
         } catch (t: Throwable) {
             val msg = "[抽免单] ❌ 执行异常: ${t.message}"
