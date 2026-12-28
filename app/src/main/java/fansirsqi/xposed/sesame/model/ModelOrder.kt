@@ -17,6 +17,7 @@ import fansirsqi.xposed.sesame.task.other.OtherTask0
 import fansirsqi.xposed.sesame.task.otherTask.OtherTask
 import fansirsqi.xposed.sesame.task.otherTask2.OtherTask2
 import fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeTask
+import fansirsqi.xposed.sesame.task.plantingFlowers.PlantingFlowers
 import fansirsqi.xposed.sesame.task.reserve.Reserve
 import fansirsqi.xposed.sesame.task.sesameDog.SesameDog
 import fansirsqi.xposed.sesame.task.sesameSports.SesameSports
@@ -67,6 +68,8 @@ object ModelOrder {
                 //芝麻粒游乐记
                 SesameSports ::class.java,
                 //体育游乐记
+                PlantingFlowers ::class.java,
+                //种花大作战
                 AnswerAI ::class.java //AI答题
 
 

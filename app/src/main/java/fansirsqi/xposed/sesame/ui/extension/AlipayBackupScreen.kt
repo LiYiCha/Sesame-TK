@@ -1,8 +1,24 @@
 package fansirsqi.xposed.sesame.ui.extension
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +37,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.AlertDialog
@@ -42,20 +61,28 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import fansirsqi.xposed.sesame.util.AlipayAccountBackup
 import fansirsqi.xposed.sesame.util.GlobalThreadPools
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.ToastUtil
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * 账号数据备份/恢复独立页：
@@ -71,6 +98,14 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     var backups by remember { mutableStateOf<List<AlipayAccountBackup.BackupInfo>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    var hostWaitingOp by remember { mutableStateOf<String?>(null) }
+    var hostStartMs by remember { mutableLongStateOf(0L) }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var statusTitle by remember { mutableStateOf("") }
+    var statusDetail by remember { mutableStateOf("") }
+    var progressFraction by remember { mutableStateOf<Float?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+    var showStatusCard by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<AlipayAccountBackup.BackupInfo?>(null) }
     var pendingDelete by remember { mutableStateOf<AlipayAccountBackup.BackupInfo?>(null) }
@@ -86,7 +121,34 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
         }
     }
 
+    fun finishHostOperation(success: Boolean, operation: String, message: String) {
+        hostWaitingOp = null
+        busy = false
+        progressFraction = if (success) 1f else null
+        statusIsError = !success
+        statusTitle = when {
+            success && operation == "BACKUP" -> "免 Root 备份完成"
+            success && operation == "RESTORE" -> "免 Root 恢复完成"
+            operation == "RESTORE" -> "免 Root 恢复失败"
+            else -> "免 Root 备份失败"
+        }
+        statusDetail = message
+        showStatusCard = true
+        ToastUtil.showToast(context, message.lineSequence().firstOrNull().orEmpty().ifEmpty { statusTitle })
+        refreshList()
+    }
+
     fun sendHostBackupBroadcast(operation: String, zipPath: String? = null) {
+        GlobalThreadPools.execute { AlipayAccountBackup.clearStatus() }
+        hostStartMs = System.currentTimeMillis()
+        elapsedSeconds = 0
+        progressFraction = null
+        statusIsError = false
+        statusTitle = if (operation == "BACKUP") "正在免 Root 备份账号数据..." else "正在免 Root 恢复账号数据..."
+        statusDetail = "已发送指令到支付宝，大文件打包/解压耗时较长，请保持支付宝在后台运行并耐心等待"
+        showStatusCard = true
+        hostWaitingOp = operation
+
         val intent = Intent("com.eg.android.AlipayGphone.sesame.accountBackup").apply {
             putExtra("operation", operation)
             if (zipPath != null) putExtra("zipPath", zipPath)
@@ -98,18 +160,28 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     fun runBackup() {
         if (busy) return
         busy = true
-        ToastUtil.showToast(context, "正在备份账号数据...")
+        statusIsError = false
+        progressFraction = null
+        statusTitle = "正在备份账号数据..."
+        statusDetail = "正在检测权限并准备打包核心数据..."
+        showStatusCard = true
         GlobalThreadPools.execute {
             val res = AlipayAccountBackup.backupWithRoot(appContext)
             mainHandler.post {
-                busy = false
                 if (res.success) {
+                    busy = false
+                    progressFraction = 1f
+                    statusTitle = "备份完成"
+                    statusDetail = res.message
                     ToastUtil.showToast(context, "备份完成：${res.file?.name.orEmpty()}")
                     refreshList()
                 } else if (res.message.contains("未检测到 Root")) {
                     sendHostBackupBroadcast("BACKUP")
-                    ToastUtil.showToast(context, "已发送备份指令到支付宝")
                 } else {
+                    busy = false
+                    statusIsError = true
+                    statusTitle = "备份失败"
+                    statusDetail = res.message
                     ToastUtil.showToast(context, res.message)
                 }
             }
@@ -119,20 +191,84 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     fun runRestore(info: AlipayAccountBackup.BackupInfo) {
         if (busy) return
         busy = true
-        ToastUtil.showToast(context, "正在恢复 ${info.file.name}...")
+        statusIsError = false
+        progressFraction = null
+        statusTitle = "正在恢复 ${info.file.name}..."
+        statusDetail = "正在检测权限并准备恢复备份数据..."
+        showStatusCard = true
         GlobalThreadPools.execute {
             val res = AlipayAccountBackup.restoreWithRoot(appContext, info.file)
             mainHandler.post {
-                busy = false
                 if (res.success) {
+                    busy = false
+                    progressFraction = 1f
+                    statusTitle = "恢复完成"
+                    statusDetail = res.message
                     ToastUtil.showToast(context, "恢复完成，请打开支付宝验证")
                 } else if (res.message.contains("未检测到 Root")) {
                     sendHostBackupBroadcast("RESTORE", info.file.absolutePath)
-                    ToastUtil.showToast(context, "已发送恢复指令到支付宝")
                 } else {
+                    busy = false
+                    statusIsError = true
+                    statusTitle = "恢复失败"
+                    statusDetail = res.message
                     ToastUtil.showToast(context, res.message)
                 }
             }
+        }
+    }
+
+    DisposableEffect(appContext) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                if (intent == null || hostWaitingOp == null) return
+                val op = intent.getStringExtra("operation") ?: return
+                if (op != hostWaitingOp) return
+                val ok = intent.getBooleanExtra("success", false)
+                val msg = intent.getStringExtra("message").orEmpty()
+                finishHostOperation(ok, op, msg)
+            }
+        }
+        val filter = IntentFilter("fansirsqi.xposed.sesame.ACCOUNT_BACKUP_RESULT")
+        ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        onDispose {
+            runCatching { appContext.unregisterReceiver(receiver) }
+        }
+    }
+
+    LaunchedEffect(hostWaitingOp, hostStartMs) {
+        val activeOp = hostWaitingOp ?: return@LaunchedEffect
+        while (hostWaitingOp == activeOp) {
+            elapsedSeconds = ((System.currentTimeMillis() - hostStartMs) / 1000L).toInt().coerceAtLeast(0)
+            val st = withContext(Dispatchers.IO) { AlipayAccountBackup.readStatus() }
+            if (st != null && st.operation == activeOp && st.updatedAtMs >= hostStartMs - 1500L) {
+                when (st.state) {
+                    "RUNNING" -> {
+                        progressFraction = st.progress
+                        val pctText = st.progress?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
+                        statusTitle = if (activeOp == "BACKUP") "正在免 Root 备份$pctText" else "正在免 Root 恢复$pctText"
+                        statusDetail = st.message.ifEmpty { "正在处理核心数据，请耐心等待..." }
+                    }
+                    "SUCCESS" -> {
+                        finishHostOperation(true, activeOp, st.message)
+                        break
+                    }
+                    "FAILED" -> {
+                        finishHostOperation(false, activeOp, st.message)
+                        break
+                    }
+                }
+            } else if (elapsedSeconds >= 90) {
+                finishHostOperation(
+                    false,
+                    activeOp,
+                    "等待支付宝响应超时（90秒）：请确认支付宝已在后台打开、模块已激活并重启过支付宝"
+                )
+                break
+            } else if (elapsedSeconds >= 5 && progressFraction == null) {
+                statusDetail = "正在等待支付宝响应（已等待 ${elapsedSeconds}s）... 请确保支付宝已在后台运行"
+            }
+            delay(400L)
         }
     }
 
@@ -204,11 +340,35 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "共 ${backups.size} 份备份",
+                            text = "共 ${backups.size} 份备份（免 Root 模式需由支付宝进程打包，耗时较久请耐心等待）",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            item(key = "status_banner") {
+                AnimatedVisibility(
+                    visible = showStatusCard,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                    exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+                ) {
+                    BackupStatusCard(
+                        busy = busy,
+                        isError = statusIsError,
+                        title = statusTitle,
+                        detail = statusDetail,
+                        progressFraction = progressFraction,
+                        elapsedSeconds = elapsedSeconds,
+                        canCancelWait = hostWaitingOp != null && elapsedSeconds >= 6,
+                        onCancelWait = {
+                            hostWaitingOp = null
+                            busy = false
+                            showStatusCard = false
+                        },
+                        onDismiss = { showStatusCard = false }
+                    )
                 }
             }
 
@@ -312,6 +472,124 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                 TextButton(onClick = { pendingDelete = null }) { Text("取消") }
             }
         )
+    }
+}
+
+@Composable
+private fun BackupStatusCard(
+    busy: Boolean,
+    isError: Boolean,
+    title: String,
+    detail: String,
+    progressFraction: Float?,
+    elapsedSeconds: Int,
+    canCancelWait: Boolean,
+    onCancelWait: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "backupPulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseAlpha"
+    )
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressFraction ?: 0f,
+        animationSpec = tween(durationMillis = 300),
+        label = "backupProgress"
+    )
+    val containerColor = when {
+        busy -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        isError -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
+        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when {
+                    busy -> CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .alpha(pulseAlpha),
+                        strokeWidth = 2.4.dp
+                    )
+                    isError -> Icon(
+                        imageVector = Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    else -> Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (busy && elapsedSeconds > 0) {
+                        Text(
+                            text = "已耗时 ${elapsedSeconds}s",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (busy && canCancelWait) {
+                    TextButton(onClick = onCancelWait) {
+                        Text("取消等待")
+                    }
+                } else if (!busy) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "关闭提示",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+            if (detail.isNotEmpty()) {
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (busy) {
+                if (progressFraction != null) {
+                    LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
     }
 }
 

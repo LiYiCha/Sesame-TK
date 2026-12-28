@@ -240,9 +240,6 @@ public class AntMemberRpcCall {
                 args.put("bizType", bizType);
             }
             args.put("outBizNo", String.valueOf(System.currentTimeMillis()));
-            if (taskConfigId != null && taskConfigId > 0) {
-                args.put("configId", taskConfigId);
-            }
             args.put("sourcePassMap", buildMemberSourcePassMap());
             return RequestManager.requestString("com.alipay.amic.memtask.h5.MemTaskManagerFacade.executeTask",
                     "[" + args + "]");
@@ -2070,9 +2067,7 @@ public class AntMemberRpcCall {
             args.put("pageNo", pageNo);
             args.put("pageSize", 8);
             args.put("session", session);
-            args.put("sessionId", "");
             args.put("switchNormal", true);
-            args.put("previewTime", "");
             args.put("source", "antmember");
             args.put("sourcePassMap", buildMemberSourcePassMap());
             args.put("spaceCode", "ant_member_xlight_task");
@@ -2092,8 +2087,10 @@ public class AntMemberRpcCall {
     public static String applyMemberTask(String taskConfigId) {
         try {
             JSONObject args = new JSONObject();
-            args.put("configId", taskConfigId);
+            args.put("alipayGrowthTask", false);
+            args.put("source", "antmember");
             args.put("sourcePassMap", buildMemberSourcePassMap());
+            args.put("taskConfigId", taskConfigId);
             return RequestManager.requestString(
                     "com.alipay.amic.memtask.h5.MemTaskManagerFacade.applyTask",
                     "[" + args + "]");
@@ -2103,16 +2100,16 @@ public class AntMemberRpcCall {
     }
 
     /**
-     * 查询任务进度列表
-     * 对应: com.alipay.amic.memtask.h5.MemTaskListQueryFacade.queryMemberTaskProcessList
+     * 查询会员任务进度列表
+     * 对应: com.alipay.alipaymember.biz.rpc.membertask.h5.queryTaskList
      */
     public static String queryMemberTaskProcessList() {
         try {
             JSONObject args = new JSONObject();
-            args.put("source", "signInAd");
+            args.put("relatedChannel", "MEMBERPOINT");
             args.put("sourcePassMap", buildMemberSourcePassMap());
             return RequestManager.requestString(
-                    "com.alipay.amic.memtask.h5.MemTaskListQueryFacade.queryMemberTaskProcessList",
+                    "com.alipay.alipaymember.biz.rpc.membertask.h5.queryTaskList",
                     "[" + args + "]");
         } catch (Exception e) {
             return "";
@@ -2146,8 +2143,11 @@ public class AntMemberRpcCall {
             args.put("adTaskFlag", true);
             args.put("alipayGrowthFlag", false);
             args.put("configId", configId);
+            args.put("continueComplete", false);
             args.put("sourcePassMap", buildMemberSourcePassMap());
-            args.put("spaceCode", spaceCode != null && !spaceCode.isEmpty() ? spaceCode : "ant_member_xlight_task");
+            if (spaceCode != null && !spaceCode.isEmpty()) {
+                args.put("spaceCode", spaceCode);
+            }
             args.put("taskProcessId", "");
             return RequestManager.requestString(
                     "com.alipay.amic.memtask.h5.MemTaskListQueryFacade.querySingleTaskProcessDetail",
@@ -2197,28 +2197,14 @@ public class AntMemberRpcCall {
      * 对应: com.alipay.amic.biz.rpc.signin.h5.triggerSignFloatingBall
      */
     public static String triggerSignFloatingBall(String bizNo) {
-        return triggerSignFloatingBall("signInBall", bizNo);
+        return triggerSignFloatingBallByType(bizNo, "MULTIPLE_TIMER_TASK");
     }
 
+    /**
+     * 触发签到浮窗（兼容重载，转发为标准 bizNo + taskType）
+     */
     public static String triggerSignFloatingBall(String scene, String templateId) {
-        try {
-            JSONObject args = new JSONObject();
-            if (templateId != null && !templateId.isEmpty()) {
-                args.put("bizNo", templateId);
-                args.put("templateId", templateId);
-            }
-            if (scene != null && !scene.isEmpty()) {
-                args.put("scene", scene);
-            }
-            args.put("extMap", new JSONObject());
-            args.put("sourcePassMap", buildMemberSourcePassMap());
-            args.put("taskType", "MULTIPLE_TIMER_TASK");
-            return RequestManager.requestString(
-                    "com.alipay.amic.biz.rpc.signin.h5.triggerSignFloatingBall",
-                    "[" + args + "]");
-        } catch (Exception e) {
-            return "";
-        }
+        return triggerSignFloatingBallByType(templateId, "MULTIPLE_TIMER_TASK");
     }
 
     /**
@@ -2232,9 +2218,27 @@ public class AntMemberRpcCall {
             }
             args.put("extMap", new JSONObject());
             args.put("sourcePassMap", buildMemberSourcePassMap());
-            args.put("taskType", taskType);
+            args.put("taskType", taskType != null && !taskType.isEmpty() ? taskType : "MULTIPLE_TIMER_TASK");
             return RequestManager.requestString(
                     "com.alipay.amic.biz.rpc.signin.h5.triggerSignFloatingBall",
+                    "[" + args + "]");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /**
+     * 查询赚积分金刚位信息（包含开宝箱/看视频等浮球入口）
+     * 对应: com.alipay.alipaymember.biz.rpc.component.h5.vajraPosition.queryEarnPointVajraPositionInfo
+     */
+    public static String queryEarnPointVajraPositionInfo() {
+        try {
+            JSONObject args = new JSONObject();
+            args.put("relatedChannel", "signin");
+            args.put("sourcePassMap", buildMemberSourcePassMap());
+            args.put("typeList", new JSONArray());
+            return RequestManager.requestString(
+                    "com.alipay.alipaymember.biz.rpc.component.h5.vajraPosition.queryEarnPointVajraPositionInfo",
                     "[" + args + "]");
         } catch (Exception e) {
             return "";
@@ -2438,24 +2442,21 @@ public class AntMemberRpcCall {
     }
 
     /**
-     * applyTask2 空实现（调用方需先确认是否仍被引用）
+     * applyTask2 兼容转发至 applyMemberTask
      */
     public static String applyTask2(String taskId) {
-        return "";
+        return applyMemberTask(taskId);
     }
 
     public static String executeTask(String bizId, String bizType) {
-        try {
-            JSONObject args = new JSONObject();
-            args.put("configId", bizId);
-            args.put("adTaskFlag", true);
-            args.put("sourcePassMap", buildMemberSourcePassMap());
-            return RequestManager.requestString(
-                    "com.alipay.amic.memtask.h5.MemTaskManagerFacade.executeTask",
-                    "[" + args + "]");
-        } catch (Exception e) {
-            return "";
+        if (bizId != null && bizId.contains("#")) {
+            String[] split = bizId.split("#");
+            String parsedType = split.length > 0 ? split[0] : "BROWSE";
+            String parsedSubType = split.length > 1 ? split[1] : "UNLIMITED";
+            String parsedParam = split.length > 2 ? split[2] : (split.length > 1 ? split[1] : "");
+            return executeTask(parsedParam, parsedSubType, parsedType, null);
         }
+        return executeTask(bizId, "UNLIMITED", (bizType != null && !bizType.isEmpty()) ? bizType : "BROWSE", null);
     }
 
     /**
@@ -2474,10 +2475,12 @@ public class AntMemberRpcCall {
     }
 
     /**
-     * MemberNew 用的 ngfeUpdate 占位，返回空
+     * ngfeUpdate 转发至游戏/权益状态更新接口
      */
     public static String ngfeUpdate(String ngfeKey) {
-        return "";
+        return RequestManager.requestString(
+                "com.alipay.csprod.prom.camp.ngfe.update",
+                "[{\"tagCode\":\"" + ngfeKey + "\"}]");
     }
 
     /** 贴贴币商城首页 */
@@ -2500,19 +2503,10 @@ public class AntMemberRpcCall {
     }
 
     /**
-     * 广告任务触发 (MemberNew.triggerAdTask)
+     * 浮球广告任务触发
      */
     public static String triggerAdTask(String taskBizNo) {
-        try {
-            JSONObject args = new JSONObject();
-            args.put("taskBizNo", taskBizNo);
-            args.put("sourcePassMap", buildMemberSourcePassMap());
-            return RequestManager.requestString(
-                    "com.alipay.amic.memtask.h5.MemTaskManagerFacade.executeTask",
-                    "[" + args + "]");
-        } catch (Exception e) {
-            return "";
-        }
+        return triggerSignFloatingBallByType(taskBizNo, "AD_MIXED_TASK");
     }
 
     /** 成就馆主页 V3 */
@@ -2540,7 +2534,8 @@ public class AntMemberRpcCall {
 
     /** 新版会员广告任务专用报名接口 */
     public static String applyAdTask(String bizId, String adId, Integer awardNum, JSONObject extMap) {
-        return applyAdTask(bizId, bizId, adId, awardNum, extMap, "TASK_WALL", null, "ant_member_xlight_task");
+        String spaceCode = extMap != null ? extMap.optString("spaceCode", "") : "";
+        return applyAdTask(bizId, bizId, adId, awardNum, extMap, "TASK_WALL", "", spaceCode);
     }
 
     /** 新版会员广告任务专用报名接口（支持自定义场景与展位） */
@@ -2554,16 +2549,23 @@ public class AntMemberRpcCall {
             String subScene,
             String spaceCode) {
         try {
+            JSONObject safeExt = extMap != null ? extMap : new JSONObject();
+            String resolvedSpaceCode = (spaceCode != null && !spaceCode.isEmpty())
+                    ? spaceCode
+                    : safeExt.optString("spaceCode", "");
+            if (resolvedSpaceCode.isEmpty()) {
+                resolvedSpaceCode = "ant_member_xlight_task";
+            }
+            String uid = fansirsqi.xposed.sesame.util.maps.UserMap.getCurrentUid();
             JSONObject args = new JSONObject();
             args.put("adBizId", adBizId);
             args.put("bizNo", bizNo != null && !bizNo.isEmpty() ? bizNo : adBizId);
-            args.put("extMap", extMap != null ? extMap : new JSONObject());
+            args.put("extMap", safeExt);
             args.put("scene", scene != null && !scene.isEmpty() ? scene : "TASK_WALL");
             args.put("sourcePassMap", buildMemberSourcePassMap());
-            args.put("spaceCode", spaceCode != null && !spaceCode.isEmpty() ? spaceCode : "ant_member_xlight_task");
-            if (subScene != null && !subScene.isEmpty()) {
-                args.put("subScene", subScene);
-            }
+            args.put("spaceCode", resolvedSpaceCode);
+            args.put("subScene", subScene != null ? subScene : "");
+            args.put("userId", uid != null ? uid : "");
             if (adId != null && !adId.isEmpty()) {
                 args.put("adId", adId);
             }

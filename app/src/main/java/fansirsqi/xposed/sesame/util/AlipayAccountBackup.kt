@@ -12,6 +12,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -34,6 +35,8 @@ object AlipayAccountBackup {
     private const val ALIPAY_DATA_DIR = "/data/user/0/$ALIPAY_PKG"
     private const val BACKUP_FOLDER_NAME = "alipay_backup"
     private const val META_ENTRY_NAME = "backup_meta.json"
+    private const val STATUS_FILE_NAME = "backup_status.json"
+    private const val IO_BUFFER_SIZE = 64 * 1024
 
     private val CORE_RELATIVE_PATHS = listOf(
         "databases/alipayclient.db",
@@ -75,6 +78,72 @@ object AlipayAccountBackup {
         val file: File? = null
     )
 
+    data class BackupStatus(
+        val operation: String,
+        val state: String,
+        val mode: String,
+        val currentCount: Int,
+        val totalCount: Int,
+        val message: String,
+        val fileName: String,
+        val updatedAtMs: Long
+    ) {
+        val progress: Float?
+            get() = if (totalCount > 0) (currentCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else null
+    }
+
+    @JvmStatic
+    fun writeStatus(
+        operation: String,
+        state: String,
+        mode: String,
+        currentCount: Int = 0,
+        totalCount: Int = 0,
+        message: String = "",
+        fileName: String = ""
+    ) {
+        runCatching {
+            val file = File(getBackupDir(), STATUS_FILE_NAME)
+            val tmp = File(getBackupDir(), "$STATUS_FILE_NAME.tmp")
+            val json = JSONObject()
+                .put("operation", operation)
+                .put("state", state)
+                .put("mode", mode)
+                .put("currentCount", currentCount)
+                .put("totalCount", totalCount)
+                .put("message", message)
+                .put("fileName", fileName)
+                .put("updatedAtMs", System.currentTimeMillis())
+            tmp.writeText(json.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(json.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+
+    @JvmStatic
+    fun readStatus(): BackupStatus? = runCatching {
+        val file = File(getBackupDir(), STATUS_FILE_NAME)
+        if (!file.isFile) return@runCatching null
+        val obj = JSONObject(file.readText(Charsets.UTF_8))
+        BackupStatus(
+            operation = obj.optString("operation"),
+            state = obj.optString("state"),
+            mode = obj.optString("mode"),
+            currentCount = obj.optInt("currentCount", 0),
+            totalCount = obj.optInt("totalCount", 0),
+            message = obj.optString("message"),
+            fileName = obj.optString("fileName"),
+            updatedAtMs = obj.optLong("updatedAtMs", 0L)
+        )
+    }.getOrNull()
+
+    @JvmStatic
+    fun clearStatus() {
+        runCatching { File(getBackupDir(), STATUS_FILE_NAME).delete() }
+    }
+
     @JvmStatic
     fun getBackupDir(): File {
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -113,9 +182,11 @@ object AlipayAccountBackup {
         val startedAt = System.currentTimeMillis()
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(startedAt))
         val outZip = File(getBackupDir(), "alipay_acct_$timeStamp.zip")
+        val tmpZip = File(getBackupDir(), "alipay_acct_$timeStamp.zip.tmp")
         val dataDir = hostContext.applicationInfo.dataDir.let { File(it) }
 
         return try {
+            writeStatus("BACKUP", "RUNNING", "HOST", 0, 0, "正在扫描支付宝核心账号数据...")
             val filesToPack = mutableListOf<Pair<File, String>>()
             val basePath = dataDir.absolutePath.trimEnd('/') + "/"
             for (rel in CORE_RELATIVE_PATHS) {
@@ -136,7 +207,9 @@ object AlipayAccountBackup {
             }
 
             if (filesToPack.isEmpty()) {
-                return OpResult(false, "未找到可备份的支付宝账号数据")
+                val msg = "未找到可备份的支付宝账号数据"
+                writeStatus("BACKUP", "FAILED", "HOST", 0, 0, msg)
+                return OpResult(false, msg)
             }
 
             val totalBytes = filesToPack.sumOf { it.first.length() }
@@ -150,13 +223,19 @@ object AlipayAccountBackup {
                 .put("totalBytes", totalBytes)
                 .put("includedPaths", JSONArray(topEntries))
 
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(outZip))).use { zos ->
+            val totalFiles = filesToPack.size
+            writeStatus("BACKUP", "RUNNING", "HOST", 0, totalFiles, "正在打包核心数据 (0/$totalFiles · ${formatBytes(totalBytes)})...")
+
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(tmpZip), IO_BUFFER_SIZE)).use { zos ->
+                zos.setLevel(Deflater.BEST_SPEED)
                 zos.putNextEntry(ZipEntry(META_ENTRY_NAME))
                 zos.write(metaJson.toString(2).toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
 
-                val buf = ByteArray(16 * 1024)
-                for ((file, relName) in filesToPack) {
+                val buf = ByteArray(IO_BUFFER_SIZE)
+                var lastReportAt = 0L
+                for ((idx, pair) in filesToPack.withIndex()) {
+                    val (file, relName) = pair
                     zos.putNextEntry(ZipEntry(relName))
                     FileInputStream(file).use { fis ->
                         while (true) {
@@ -166,16 +245,32 @@ object AlipayAccountBackup {
                         }
                     }
                     zos.closeEntry()
+                    val now = System.currentTimeMillis()
+                    if (idx + 1 == totalFiles || now - lastReportAt >= 250L) {
+                        lastReportAt = now
+                        writeStatus(
+                            "BACKUP", "RUNNING", "HOST", idx + 1, totalFiles,
+                            "正在打包核心数据 (${idx + 1}/$totalFiles · ${formatBytes(totalBytes)})..."
+                        )
+                    }
                 }
+            }
+            if (!tmpZip.renameTo(outZip)) {
+                tmpZip.copyTo(outZip, overwrite = true)
+                tmpZip.delete()
             }
             val elapsedMs = System.currentTimeMillis() - startedAt
             val msg = "备份成功（免Root）\n文件：${outZip.name}\n版本：$alipayVer\n文件数：${filesToPack.size}（${formatBytes(totalBytes)}）\n耗时：${elapsedMs}ms"
+            writeStatus("BACKUP", "SUCCESS", "HOST", totalFiles, totalFiles, msg, outZip.name)
             Log.runtime(TAG, msg.replace('\n', ' '))
             OpResult(true, msg, outZip)
         } catch (t: Throwable) {
-            Log.runtime(TAG, "免Root备份失败: ${t.message}")
+            val msg = "免Root备份失败: ${t.message}"
+            Log.runtime(TAG, msg)
+            runCatching { tmpZip.delete() }
             runCatching { outZip.delete() }
-            OpResult(false, "免Root备份失败: ${t.message}")
+            writeStatus("BACKUP", "FAILED", "HOST", 0, 0, msg)
+            OpResult(false, msg)
         }
     }
 
@@ -184,12 +279,22 @@ object AlipayAccountBackup {
      */
     @JvmStatic
     fun restoreFromHostContext(hostContext: Context, backupZip: File): OpResult {
-        if (!backupZip.isFile) return OpResult(false, "备份文件不存在: ${backupZip.name}")
+        if (!backupZip.isFile) {
+            val msg = "备份文件不存在: ${backupZip.name}"
+            writeStatus("RESTORE", "FAILED", "HOST", 0, 0, msg, backupZip.name)
+            return OpResult(false, msg)
+        }
         val startedAt = System.currentTimeMillis()
         val dataDir = File(hostContext.applicationInfo.dataDir)
+        val totalFiles = readBackupMeta(backupZip)?.fileCount ?: 0
         return try {
+            writeStatus("RESTORE", "RUNNING", "HOST", 0, totalFiles, "正在解压恢复 ${backupZip.name}...", backupZip.name)
             var restoredCount = 0
-            val buf = ByteArray(16 * 1024)
+            val buf = ByteArray(IO_BUFFER_SIZE)
+            var lastReportAt = 0L
+            for (sideRel in STALE_SQLITE_SIDE_FILES) {
+                runCatching { File(dataDir, sideRel).delete() }
+            }
             ZipInputStream(FileInputStream(backupZip)).use { zis ->
                 while (true) {
                     val entry = zis.nextEntry ?: break
@@ -212,17 +317,32 @@ object AlipayAccountBackup {
                     }
                     restoredCount++
                     zis.closeEntry()
+                    val now = System.currentTimeMillis()
+                    if (now - lastReportAt >= 250L) {
+                        lastReportAt = now
+                        val progressText = if (totalFiles > 0) "($restoredCount/$totalFiles)" else "(已恢复 $restoredCount 个)"
+                        writeStatus("RESTORE", "RUNNING", "HOST", restoredCount, totalFiles, "正在恢复账号数据 $progressText...", backupZip.name)
+                    }
                 }
             }
             val elapsedMs = System.currentTimeMillis() - startedAt
             val msg = "恢复成功（免Root）\n恢复文件：$restoredCount 个\n耗时：${elapsedMs}ms\n请强行停止并重新打开支付宝"
+            writeStatus("RESTORE", "SUCCESS", "HOST", restoredCount, totalFiles.coerceAtLeast(restoredCount), msg, backupZip.name)
             Log.runtime(TAG, msg.replace('\n', ' '))
             OpResult(true, msg, backupZip)
         } catch (t: Throwable) {
-            Log.runtime(TAG, "免Root恢复失败: ${t.message}")
-            OpResult(false, "免Root恢复失败: ${t.message}")
+            val msg = "免Root恢复失败: ${t.message}"
+            Log.runtime(TAG, msg)
+            writeStatus("RESTORE", "FAILED", "HOST", 0, totalFiles, msg, backupZip.name)
+            OpResult(false, msg)
         }
     }
+
+    private val STALE_SQLITE_SIDE_FILES = listOf(
+        "databases/alipayclient.db-wal",
+        "databases/alipayclient.db-shm",
+        "databases/alipayclient.db-journal"
+    )
 
     /**
      * 通过 Root (su) 执行备份，输出到 Download/sesame-TK/alipay_backup。
@@ -237,6 +357,8 @@ object AlipayAccountBackup {
         val backupDir = getBackupDir()
         val stageDir = File(context.cacheDir, "alipay_backup_stage_$timeStamp")
         val outZip = File(backupDir, "alipay_acct_$timeStamp.zip")
+        val tmpZip = File(backupDir, "alipay_acct_$timeStamp.zip.tmp")
+        val alipayDataDir = resolveAlipayDataDir(context)
 
         return try {
             stageDir.deleteRecursively()
@@ -249,17 +371,17 @@ object AlipayAccountBackup {
             val copyScript = buildString {
                 append("mkdir -p '${stageDir.absolutePath}'; ")
                 for (rel in CORE_RELATIVE_PATHS) {
-                    val src = "$ALIPAY_DATA_DIR/$rel"
+                    val src = "$alipayDataDir/$rel"
                     val dst = "${stageDir.absolutePath}/$rel"
                     val dstParent = dst.substringBeforeLast('/')
                     append("if [ -e '$src' ]; then mkdir -p '$dstParent' && cp -rf '$src' '$dst'; fi; ")
                 }
-                append("for f in '$ALIPAY_DATA_DIR'/shared_prefs/AntUsers_v1.0_*.xml; do ")
+                append("for f in '$alipayDataDir'/shared_prefs/AntUsers_v1.0_*.xml; do ")
                 append("if [ -f \"\$f\" ]; then mkdir -p '${stageDir.absolutePath}/shared_prefs' && cp -f \"\$f\" '${stageDir.absolutePath}/shared_prefs/'; fi; ")
                 append("done; ")
                 append("chmod -R a+rX '${stageDir.absolutePath}'")
             }
-            val copyRes = execSu(copyScript)
+            val copyRes = execSu(copyScript, timeoutSec = 180L)
             if (copyRes.first != 0) {
                 return OpResult(false, "复制支付宝数据失败: ${copyRes.second.ifBlank { "exit=${copyRes.first}" }}")
             }
@@ -281,14 +403,15 @@ object AlipayAccountBackup {
                 .put("totalBytes", totalBytes)
                 .put("includedPaths", JSONArray(included))
 
-            // 打包 zip
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(outZip))).use { zos ->
+            // 打包 zip（临时文件原子替换 + 64KB 缓冲 + 快速压缩）
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(tmpZip), IO_BUFFER_SIZE)).use { zos ->
+                zos.setLevel(Deflater.BEST_SPEED)
                 val metaBytes = metaJson.toString(2).toByteArray(Charsets.UTF_8)
                 zos.putNextEntry(ZipEntry(META_ENTRY_NAME))
                 zos.write(metaBytes)
                 zos.closeEntry()
 
-                val buf = ByteArray(16 * 1024)
+                val buf = ByteArray(IO_BUFFER_SIZE)
                 val basePath = stageDir.absolutePath.trimEnd('/') + "/"
                 for (f in collectedFiles) {
                     val relName = f.absolutePath.removePrefix(basePath)
@@ -303,6 +426,10 @@ object AlipayAccountBackup {
                     zos.closeEntry()
                 }
             }
+            if (!tmpZip.renameTo(outZip)) {
+                tmpZip.copyTo(outZip, overwrite = true)
+                tmpZip.delete()
+            }
 
             val elapsedMs = System.currentTimeMillis() - startedAt
             val msg = "备份成功\n文件：${outZip.name}\n版本：$alipayVer\n文件数：${collectedFiles.size}（${formatBytes(totalBytes)}）\n耗时：${elapsedMs}ms"
@@ -310,6 +437,7 @@ object AlipayAccountBackup {
             OpResult(true, msg, outZip)
         } catch (t: Throwable) {
             Log.runtime(TAG, "备份异常: ${t.message}")
+            runCatching { tmpZip.delete() }
             runCatching { outZip.delete() }
             OpResult(false, "备份失败: ${t.message}")
         } finally {
@@ -331,6 +459,7 @@ object AlipayAccountBackup {
         }
         val uid = resolveAlipayUid(context)
             ?: return OpResult(false, "未检测到已安装的支付宝，请先安装目标版本支付宝后再恢复")
+        val alipayDataDir = resolveAlipayDataDir(context)
 
         val startedAt = System.currentTimeMillis()
         val stageDir = File(context.cacheDir, "alipay_restore_stage_$startedAt")
@@ -339,7 +468,7 @@ object AlipayAccountBackup {
             stageDir.mkdirs()
 
             var restoredCount = 0
-            val buf = ByteArray(16 * 1024)
+            val buf = ByteArray(IO_BUFFER_SIZE)
             ZipInputStream(FileInputStream(backupZip)).use { zis ->
                 while (true) {
                     val entry = zis.nextEntry ?: break
@@ -372,11 +501,14 @@ object AlipayAccountBackup {
 
             val restoreScript = buildString {
                 append("am force-stop $ALIPAY_PKG; ")
-                append("cp -rf '${stageDir.absolutePath}/.' '$ALIPAY_DATA_DIR/'; ")
-                append("chown -R $uid:$uid '$ALIPAY_DATA_DIR/databases' '$ALIPAY_DATA_DIR/shared_prefs' '$ALIPAY_DATA_DIR/app_SGLib' '$ALIPAY_DATA_DIR/files' 2>/dev/null || true; ")
-                append("restorecon -R '$ALIPAY_DATA_DIR' 2>/dev/null || true")
+                for (sideRel in STALE_SQLITE_SIDE_FILES) {
+                    append("rm -f '$alipayDataDir/$sideRel'; ")
+                }
+                append("cp -rf '${stageDir.absolutePath}/.' '$alipayDataDir/'; ")
+                append("chown -R $uid:$uid '$alipayDataDir/databases' '$alipayDataDir/shared_prefs' '$alipayDataDir/app_SGLib' '$alipayDataDir/files' 2>/dev/null || true; ")
+                append("restorecon -R '$alipayDataDir' 2>/dev/null || true")
             }
-            val execRes = execSu(restoreScript)
+            val execRes = execSu(restoreScript, timeoutSec = 180L)
             if (execRes.first != 0) {
                 return OpResult(false, "恢复写入失败: ${execRes.second.ifBlank { "exit=${execRes.first}" }}")
             }
@@ -432,6 +564,10 @@ object AlipayAccountBackup {
     private fun resolveAlipayUid(context: Context): Int? = runCatching {
         context.packageManager.getApplicationInfo(ALIPAY_PKG, 0).uid
     }.getOrNull()
+
+    private fun resolveAlipayDataDir(context: Context): String = runCatching {
+        context.packageManager.getApplicationInfo(ALIPAY_PKG, 0).dataDir
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: ALIPAY_DATA_DIR
 
     private fun hasRootAccess(): Boolean = runCatching {
         execSu("id").let { it.first == 0 && it.second.contains("uid=0") }

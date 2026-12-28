@@ -163,41 +163,41 @@ public class AntMemberRpcCall {
     // ：批量查询配置
     public static String batchQueryCommonDeliveryInfo() {
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.config.h5.batchQueryCommonDeliveryInfo",
-                "[{\"previewCopyDbId\":\"\",\"requestMap\":{\"MORE_POINTS_BUTTON\":{\"limit\":1,\"relatedChannel\":\"MORE_POINTS_BUTTON\",\"targetCode\":\"SIGN_GUIDE_CONFIG\"}},\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"previewCopyDbId\":\"\",\"requestMap\":{\"MORE_POINTS_BUTTON\":{\"limit\":1,\"relatedChannel\":\"MORE_POINTS_BUTTON\",\"targetCode\":\"SIGN_GUIDE_CONFIG\"}},\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // ：订阅信息查询
     public static String querySubscribeInfo() {
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.member.h5.CommonSubscribeFacade.querySubscribeInfo",
-                "[{\"bizSubType\":\"MEMBER_SIGN_REMIND\",\"bizType\":\"MEMBER_SIGN\",\"source\":\"SIGN_IN_COMPLETE\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"bizSubType\":\"MEMBER_SIGN_REMIND\",\"bizType\":\"MEMBER_SIGN\",\"source\":\"SIGN_IN_COMPLETE\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // ：游戏入口查询
     public static String queryGameEntranceInfo() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.game.h5.GameCenterQueryFacade.queryGameEntranceInfo",
-                "[{\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // 初始化？
     public static String queryVajraPositionCarouselMessage() {
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.component.h5.queryVajraPositionCarouselMessage",
-                "[{\"relatedChannel\":\"MEMBER_POINT_ACTIVITY\",\"sceneCode\":\"\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"relatedChannel\":\"MEMBER_POINT_ACTIVITY\",\"sceneCode\":\"\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     public static String queryVajraPositionCarouselMessageNew() {
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.config.h5.queryHomeVajraInfo",
-                "[{\"extInfo\":{},\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"extInfo\":{},\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // 攒积分赚现金活动投放
     public static String PlayConsultFacadeConsult() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.activity.h5.PlayConsultFacade.consult",
-                "[{\"operation\":\"consultSignInVersion\",\"playId\":\"PLAY202412061191152295\",\"source\":\"alipaymember\",\"sourcePassMap\":{\"innerSource\":\"\",\"passInfo\":\"{\\\"tc\\\":\\\"SIGN_POINT\\\"}\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"operation\":\"consultSignInVersion\",\"playId\":\"PLAY202412061191152295\",\"source\":\"alipaymember\",\"sourcePassMap\":{\"innerSource\":\"\",\"passInfo\":\"{\\\"tc\\\":\\\"SIGN_POINT\\\"}\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     public static String commonTransFatigue() {
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.component.h5.commonTrans.fatigue",
-                "[{\"sceneCode\":\"FAMY0I925T\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"sceneCode\":\"FAMY0I925T\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
     public static String queryMemberInfo(){
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.member.h5.queryMemberInfo",
@@ -206,59 +206,59 @@ public class AntMemberRpcCall {
 
     public static String queryReSignInCardInfo() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.signin.h5.queryReSignInCardInfo",
-                "[{\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     public static String queryCommonDeliveryInfo() {
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.config.h5.queryCommonDeliveryInfo",
-                "[{\"limit\":1,\"relatedChannel\":\"point-sign-in\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"},\"targetCode\":\"H5_PAGE_CONFIG\"}]");
+                "[{\"limit\":1,\"relatedChannel\":\"point-sign-in\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"},\"targetCode\":\"H5_PAGE_CONFIG\"}]");
     }
 
     public static String queryTaskList() {
         return RequestManager.requestString("com.alipay.amic.memtask.h5.MemTaskListQueryFacade.queryTaskList",
-                "[{\"source\":\"antmember_wish_pool\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"source\":\"antmember_wish_pool\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // querySimpleIndex
     public static String querySimpleIndex() {
         return RequestManager.requestString("com.alipay.alipaymember.biz.rpc.member.h5.querySimpleIndex",
-                "[{\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // 游戏任务
     public static String queryGameTaskList() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.activity.h5.PlayConsultFacade.consult",
-                "[{\"operation\":\"consultGameCenter\",\"params\":{\"deviceLevel\":\"high\",\"unityDeviceLevel\":\"high\"},\"playId\":\"PLAY202404281383002382\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"operation\":\"consultGameCenter\",\"params\":{\"deviceLevel\":\"high\",\"unityDeviceLevel\":\"high\"},\"playId\":\"PLAY202404281383002382\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // ：多活动投放咨询
     public static String queryMultiActivityDelivery() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.activity.h5.MultiActivityDeliveryFacade.consult",
-                "[{\"deliveryScene\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"deliveryScene\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // ：积分旅行咨询
     public static String queryPointsTravelActivity() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.activity.h5.PointsTravelActivityFacade.consult",
-                "[{\"activityType\":\"TRAVEL_ACTIVITY\",\"sourceChannel\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"activityType\":\"TRAVEL_ACTIVITY\",\"sourceChannel\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // ：积分联运咨询
     public static String queryPointsJointActivity() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.activity.h5.PointsJointActivityFacade.consult",
-                "[{\"activityType\":\"FOOD_CARD_ACTIVITY\",\"sourceChannel\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"activityType\":\"FOOD_CARD_ACTIVITY\",\"sourceChannel\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // ：支付活动咨询 (SCHOOL_PAY_ACTIVITY)
     public static String querySchoolPayActivity() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.activity.h5.PayActivityFacade.consult",
-                "[{\"activitySceneType\":\"SCHOOL_PAY_ACTIVITY\",\"scene\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"activitySceneType\":\"SCHOOL_PAY_ACTIVITY\",\"scene\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // ：支付活动咨询 (PAY_ACTIVITY)
     public static String queryPayActivity() {
         return RequestManager.requestString("com.alipay.amic.biz.rpc.activity.h5.PayActivityFacade.consult",
-                "[{\"activitySceneType\":\"PAY_ACTIVITY\",\"scene\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"\"}}]");
+                "[{\"activitySceneType\":\"PAY_ACTIVITY\",\"scene\":\"MEMBER_HOME\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"mytab\",\"unid\":\"\"}}]");
     }
 
     // 累积任务

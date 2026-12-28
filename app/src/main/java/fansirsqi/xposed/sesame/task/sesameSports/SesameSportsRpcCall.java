@@ -38,13 +38,34 @@ public class SesameSportsRpcCall {
     public static final String API_INDEX = "mtop.alisports.play.dog.common.index";
     public static final String API_FORWARD = "mtop.alisports.play.dog.common.forward";
     public static final String API_REFRESH_POINTS = "mtop.alisports.play.dog.common.refreshPoints";
+    public static final String API_SIGN = "mtop.alisports.play.dog.common.sign";
+    public static final String API_SIGN_PITS = "mtop.alisports.messi.sign.getUserSignPits";
+    public static final String API_SIGN_DO = "mtop.alisports.messi.sign.sign";
+    public static final String SIGN_ACTIVITY_DOG = "215";
     public static final String API_LIST_RECORD = "mtop.alisports.play.dog.common.listplayingrecord";
     public static final String API_CHANGE_RECORD = "mtop.alisports.play.dog.common.changeplayingrecord";
     public static final String API_QUERY_AWARD = "mtop.alisports.play.dog.common.queryAward";
     public static final String API_CHOOSE_AWARD = "mtop.alisports.play.dog.common.chooseAwardPlay";
     public static final String API_TASK_MODULE = "mtop.alisports.messi.taskcenter.getTaskModuleInfo";
+    public static final String API_TASK_PRE_DONE = "mtop.alisports.messi.taskcenter.preDone";
+    public static final String API_TASK_DONE = "mtop.alisports.activity.taskcenter.done";
+    public static final String API_TASK_DONE_MESSI = "mtop.alisports.messi.taskcenter.done";
+    public static final String API_TASK_DETAIL = "mtop.alisports.messi.taskcenter.queryUserTaskDetail";
+    public static final String API_ITEM_CLICK = "mtop.alisports.messi.taskcenter.itemclick";
+    public static final String API_MINI_APP_INDEX_VISIT = "mtop.alisports.activity.quest.quest.miniAppIndexVisit";
+    public static final String API_GOODS_AD = "mtop.alisports.club.goodsad.getAds";
+    public static final String API_GOODS_AD_CLICK = "mtop.alisports.club.goodsad.report.click";
     /** 任务奖励(体力/卡币)领取: 请求体只有 taskId, ret=SUCCESS::调用成功。 */
     public static final String API_CLAIM_TASK = "mtop.alisports.messi.taskcenter.grant";
+    public static final String API_CLAM_INDEX = "mtop.alisports.play.clam.indexinfo";
+    public static final String API_CLAM_SIGN_INFO = "mtop.alisports.play.clam.signInfo";
+    public static final String API_CLAM_SIGN = "mtop.alisports.play.clam.sign";
+    public static final String API_CLAM_OPEN = "mtop.alisports.play.clam.autoopen";
+    public static final String API_MINING_INDEX = "mtop.alisports.play.mining.index";
+    public static final String API_MINING_SIGN_INFO = "mtop.alisports.play.mining.signInfo";
+    public static final String API_MINING_SIGN = "mtop.alisports.play.mining.sign";
+    public static final String API_MINING_REALTIME = "mtop.alisports.play.mining.realtimeinfo";
+    public static final String API_SCRATCH_INDEX = "mtop.alisports.play.scratch.index";
 
     /** 需要 token 的调用。 */
     public interface TokenCall {
@@ -119,6 +140,123 @@ public class SesameSportsRpcCall {
                 }
             }
         });
+    }
+
+    /** 每日签到领体力 */
+    public static MtopSender.Result sign() {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    return MtopSender.send(API_SIGN, VERSION, "{\"extendData\":\"{\\\"chn\\\":\\\"\\\"}\"}",
+                            false, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "sign err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    /** 查连签位信息 */
+    public static MtopSender.Result signPits(final String activityId) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject data = new JSONObject();
+                    data.put("activityId", activityId);
+                    return MtopSender.send(API_SIGN_PITS, VERSION, data.toString(), false, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "signPits err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    /** 执行连签 */
+    public static MtopSender.Result doSign(final int activityId, final int periodId) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject data = new JSONObject();
+                    data.put("activityId", activityId);
+                    data.put("periodId", periodId);
+                    return MtopSender.send(API_SIGN_DO, VERSION, data.toString(), false, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "doSign err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    private static MtopSender.Result chnCall(final String api) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject data = new JSONObject();
+                    data.put("chn", CHN);
+                    return MtopSender.send(api, VERSION, data.toString(), false, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "chn call err:" + api, t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    private static MtopSender.Result emptyCall(final String api) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    return MtopSender.send(api, VERSION, "{}", false, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "empty call err:" + api, t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    public static MtopSender.Result clamIndex() {
+        return chnCall(API_CLAM_INDEX);
+    }
+
+    public static MtopSender.Result clamSignInfo() {
+        return chnCall(API_CLAM_SIGN_INFO);
+    }
+
+    public static MtopSender.Result clamSign() {
+        return chnCall(API_CLAM_SIGN);
+    }
+
+    public static MtopSender.Result clamAutoOpen() {
+        return chnCall(API_CLAM_OPEN);
+    }
+
+    public static MtopSender.Result miningIndex() {
+        return emptyCall(API_MINING_INDEX);
+    }
+
+    public static MtopSender.Result miningSignInfo() {
+        return emptyCall(API_MINING_SIGN_INFO);
+    }
+
+    public static MtopSender.Result miningSign() {
+        return emptyCall(API_MINING_SIGN);
+    }
+
+    public static MtopSender.Result miningRealtime() {
+        return emptyCall(API_MINING_REALTIME);
+    }
+
+    public static MtopSender.Result scratchIndex() {
+        return chnCall(API_SCRATCH_INDEX);
     }
 
     /** 前进一次(消耗 singleConsumePoints 体力, 涨站点进度)。 */
@@ -236,6 +374,226 @@ public class SesameSportsRpcCall {
         });
     }
 
+    /** 带 backwardTaskId 拉任务中心，标记正在做该任务 */
+    public static MtopSender.Result taskModuleInfoBackward(final String taskId) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject ep = new JSONObject();
+                    ep.put("backwardTaskId", taskId == null ? "" : taskId);
+                    ep.put("lbsAuthStatus", 0);
+                    JSONObject data = new JSONObject();
+                    data.put("extendParams", ep.toString());
+                    data.put("taskActivityId", TASK_ACTIVITY_ID);
+                    return MtopSender.send(API_TASK_MODULE, VERSION, data.toString(), true, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "taskModuleInfoBackward err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    public static String taskExtendParams() {
+        try {
+            JSONObject ep = new JSONObject();
+            ep.put("chn", CHN);
+            ep.put("dis-point", "a21bke.alipay_zfbsy_gg.0.0");
+            return ep.toString();
+        } catch (Throwable t) {
+            return "{\"chn\":\"" + CHN + "\",\"dis-point\":\"a21bke.alipay_zfbsy_gg.0.0\"}";
+        }
+    }
+
+    /** 上报开始做任务 */
+    public static MtopSender.Result preDoneTask(final String taskId) {
+        return taskStateCall(API_TASK_PRE_DONE, taskId, taskExtendParams());
+    }
+
+    private static MtopSender.Result taskStateCall(final String api, final String taskId,
+                                                   final String extendParams) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject data = new JSONObject();
+                    data.put("taskId", taskId == null ? "" : taskId);
+                    if (!StringUtil.isEmpty(extendParams)) {
+                        data.put("extendParams", extendParams);
+                    }
+                    return MtopSender.send(api, VERSION, data.toString(), true, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "taskStateCall err:" + api, t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    /** 按宿主真实格式上报任务完成 */
+    public static MtopSender.Result doneTaskWithSpm(final String taskId) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject ep = new JSONObject();
+                    ep.put("chn", CHN);
+                    ep.put("dis-point", "a21i0.28763914.tasklist." + taskId);
+                    JSONObject data = new JSONObject();
+                    data.put("extendParams", ep.toString());
+                    data.put("taskId", Long.parseLong(taskId.trim()));
+                    return MtopSender.send(API_TASK_DONE, VERSION, data.toString(), true, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "doneTaskWithSpm err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    /** 从支付宝首页回来任务静默完成 */
+    public static MtopSender.Result miniAppIndexVisit() {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject ep = new JSONObject();
+                    ep.put("fromChannel", CHN);
+                    JSONObject data = new JSONObject();
+                    data.put("extendParams", ep.toString());
+                    return MtopSender.send(API_MINI_APP_INDEX_VISIT, VERSION, data.toString(), true, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "miniAppIndexVisit err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    /** 购物车点商品任务上报 */
+    public static MtopSender.Result itemClickTask(final String taskId, final String itemId,
+                                                  final String itemType) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject ep = new JSONObject();
+                    ep.put("chn", CHN);
+                    ep.put("dis-point", "a21i0.28763914.tasklist." + taskId);
+                    JSONObject data = new JSONObject();
+                    data.put("extendParams", ep.toString());
+                    data.put("itemId", itemId == null ? "" : itemId);
+                    data.put("itemType", StringUtil.isEmpty(itemType) ? "CPS" : itemType);
+                    data.put("taskId", Long.parseLong(taskId.trim()));
+                    return MtopSender.send(API_ITEM_CLICK, VERSION, data.toString(), true, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "itemClickTask err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    /** 拉购物车商品列表 */
+    public static JSONObject goodsAdBody() {
+        MtopSender.Result r = withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject data = new JSONObject();
+                    data.put("apiVersion", VERSION);
+                    data.put("deviceOs", "android");
+                    data.put("moduleId", 505);
+                    data.put("pageNo", 1);
+                    data.put("pageSize", 10);
+                    data.put("spm", "a21i0.47045326");
+                    data.put("tabId", "");
+                    return MtopSender.send(API_GOODS_AD, VERSION, data.toString(), false, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "goodsAdBody err:", t);
+                    return null;
+                }
+            }
+        });
+        if (r == null || !r.ok) {
+            Log.runtime(TAG, "购物车商品列表拉取失败(" + (r == null ? "无响应" : r.brief()) + ")");
+            return new JSONObject();
+        }
+        JSONObject body = r.body();
+        return body == null ? new JSONObject() : body;
+    }
+
+    /** 购物车商品点击埋点 */
+    public static MtopSender.Result goodsAdReportClick(final String taskId, final JSONObject item,
+                                                       final String moduleId, final String tabId,
+                                                       final String spm, final int goodsFallIdx) {
+        return withToken(new TokenCall() {
+            @Override
+            public MtopSender.Result run(String token) {
+                try {
+                    JSONObject re = item == null ? null : item.optJSONObject("reportExt");
+                    if (re == null) {
+                        re = new JSONObject();
+                    }
+                    JSONObject ext = new JSONObject();
+                    ext.put("catid", re.optString("catid", ""));
+                    ext.put("p_dp", re.optString("p_dp", ""));
+                    ext.put("p_ir", re.optString("p_ir", ""));
+                    ext.put("p_mp", re.optString("p_mp", ""));
+                    ext.put("p_tp", re.optString("p_tp", ""));
+                    ext.put("p_up", re.optString("p_up", ""));
+                    ext.put("p_ca", re.optString("p_ca", ""));
+                    ext.put("pict", re.optString("pict", ""));
+                    ext.put("pid", re.optString("pid", ""));
+                    ext.put("sig", re.optString("sig", ""));
+                    ext.put("module_id", "M_" + moduleId);
+                    ext.put("tab_id", "T_" + tabId);
+                    ext.put("version", "0.1.23");
+                    long now = System.currentTimeMillis();
+                    ext.put("req_session_id", now);
+                    ext.put("tab_session_id", now);
+                    ext.put("taskId", taskId);
+                    ext.put("taskType", "ITEM_CLICK_TASK");
+                    ext.put("kw_input_type", "");
+                    ext.put("keyword", "");
+                    ext.put("auto_clk_hide", true);
+                    ext.put("type", "CPS");
+                    ext.put("cna", cnaOf());
+                    ext.put("chn", CHN);
+                    ext.put("spm", "a21i0.28763914.tasklist." + taskId);
+
+                    JSONObject data = new JSONObject();
+                    data.put("ext", ext.toString());
+                    data.put("moduleId", Integer.parseInt(moduleId));
+                    data.put("spmId", spm + ".goods-fall." + goodsFallIdx);
+                    data.put("strItemId", item == null ? "" : item.optString("strItemId", ""));
+                    data.put("tabId", tabId);
+                    return MtopSender.send(API_GOODS_AD_CLICK, VERSION, data.toString(), true, authHeaders(token));
+                } catch (Throwable t) {
+                    Log.printStackTrace(TAG, "goodsAdReportClick err:", t);
+                    return null;
+                }
+            }
+        });
+    }
+
+    private static String cnaOf() {
+        try {
+            String ck = android.webkit.CookieManager.getInstance().getCookie("https://www.alipay.com");
+            if (ck != null) {
+                for (String part : ck.split(";")) {
+                    String[] kv = part.trim().split("=", 2);
+                    if (kv.length == 2 && "cna".equals(kv[0].trim())) {
+                        return kv[1].trim();
+                    }
+                }
+            }
+        } catch (Throwable ignore) {
+        }
+        return "";
+    }
+
     /** 领取已完成任务的奖励(请求体只有 taskId, 必须带 wua 签名)。 */
     public static MtopSender.Result claimTaskReward(final String taskId) {
         return withToken(new TokenCall() {
@@ -292,23 +650,41 @@ public class SesameSportsRpcCall {
         public final String pitId;
         public final String type;
         public final String title;
+        public final String subHead;
         public final String status;
         public final int reward;
         public final int finishCount;
         public final int goalFinishCount;
+        public final int browseTime;
         public final boolean online;
+        public final String rawData;
+        public final String rawTask;
+        public final String jumpLink;
 
-        TaskItem(String taskId, String pitId, String type, String title, String status, int reward,
-                 int finishCount, int goalFinishCount, boolean online) {
+        TaskItem(String taskId, String pitId, String type, String title, String subHead, String status, int reward,
+                 int finishCount, int goalFinishCount, int browseTime, boolean online, String rawData,
+                 String rawTask, String jumpLink) {
             this.taskId = taskId;
             this.pitId = pitId;
             this.type = type;
             this.title = title;
+            this.subHead = subHead;
             this.status = status;
             this.reward = reward;
             this.finishCount = finishCount;
             this.goalFinishCount = goalFinishCount;
+            this.browseTime = browseTime;
             this.online = online;
+            this.rawData = rawData;
+            this.rawTask = rawTask;
+            this.jumpLink = jumpLink == null ? "" : jumpLink;
+        }
+
+        public String jumpUrl() {
+            if (!StringUtil.isEmpty(jumpLink)) {
+                return jumpLink;
+            }
+            return jumpUrlOf(rawData);
         }
 
         /** 任务目标是否已达(与领取无关)。 */
@@ -326,10 +702,22 @@ public class SesameSportsRpcCall {
             return done() && !claimed() && online;
         }
 
+        public boolean autoCompletable() {
+            if (!online || done() || claimed()) {
+                return false;
+            }
+            return "BROWSE_PAGE".equals(type) || "LINK_CLICK".equals(type);
+        }
+
+        public long browseWaitMs() {
+            int seconds = browseTime > 0 ? browseTime : 3;
+            return seconds * 1000L + 800L;
+        }
+
         @Override
         public String toString() {
             return title + "[" + type + ", " + reward + "体力, 完成 " + finishCount + "/" + goalFinishCount
-                    + ", status=" + status + "]";
+                    + ", status=" + status + ", 浏览=" + browseTime + "s]";
         }
     }
 
@@ -360,13 +748,48 @@ public class SesameSportsRpcCall {
                     continue;
                 }
                 String sub = task.optString("subAddInfo");
+                JSONObject taskData = task.optJSONObject("taskData");
+                int browseTime = taskData == null ? 0 : toInt(taskData.optString("browseTime"), 0);
+                String notFinishLink = task.optString("notFinishLink");
+                String finishLink = task.optString("finishLink");
                 list.add(new TaskItem(id, task.optString("pitId"), task.optString("taskType"),
-                        task.optString("taskMainHead"), task.optString("status"), rewardOf(sub),
-                        toInt(task.optString("finishCount"), 0), toInt(task.optString("goalFinishCount"), 0),
-                        "1".equals(task.optString("taskOnlineStatus"))));
+                        task.optString("taskMainHead"), task.optString("taskSubHead"), task.optString("status"),
+                        rewardOf(sub), toInt(task.optString("finishCount"), 0),
+                        toInt(task.optString("goalFinishCount"), 0), browseTime,
+                        "1".equals(task.optString("taskOnlineStatus")),
+                        taskData == null ? "" : taskData.toString(), task.toString(),
+                        StringUtil.isEmpty(notFinishLink) ? finishLink : notFinishLink));
             }
         }
         return list;
+    }
+
+    private static String jumpUrlOf(String raw) {
+        if (StringUtil.isEmpty(raw)) {
+            return "";
+        }
+        try {
+            JSONObject data = new JSONObject(raw);
+            java.util.Iterator<String> it = data.keys();
+            while (it.hasNext()) {
+                String key = it.next();
+                String v = data.optString(key);
+                if (looksLikeUrl(v)) {
+                    return v;
+                }
+            }
+            return "";
+        } catch (Throwable ignore) {
+            return "";
+        }
+    }
+
+    private static boolean looksLikeUrl(String v) {
+        if (StringUtil.isEmpty(v) || v.length() < 10) {
+            return false;
+        }
+        String s = v.trim().toLowerCase(Locale.ROOT);
+        return s.startsWith("http://") || s.startsWith("https://") || s.startsWith("alipays://");
     }
 
     /** 今日已完成的任务数(任务中心字段 taskFinishedCountToday)。 */

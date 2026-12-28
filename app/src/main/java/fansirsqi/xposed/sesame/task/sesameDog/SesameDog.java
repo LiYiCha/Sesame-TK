@@ -6,8 +6,10 @@ import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import fansirsqi.xposed.sesame.hook.MtopSender;
 import fansirsqi.xposed.sesame.hook.SesameDogAuth;
@@ -51,6 +53,8 @@ public class SesameDog extends ModelTask {
 
     /** 自动切换城市, 把每个记录都刷到当日上限 */
     private BooleanModelField autoSwitchCity;
+    /** 自动完成前进途中弹出的活动任务(浏览商品/广告等) */
+    private BooleanModelField autoDoTask;
     /** 单城市前进次数上限保护 */
     private IntegerModelField maxForwardPerCity;
 
@@ -71,6 +75,7 @@ public class SesameDog extends ModelTask {
 
     public SesameDog() {
         autoSwitchCity = new BooleanModelField("autoSwitchCity", "自动切换城市刷到上限", true);
+        autoDoTask = new BooleanModelField("autoDoTask", "自动完成活动任务弹窗(浏览商品等)", true);
         maxForwardPerCity = new IntegerModelField("maxForwardPerCity", "单城市前进次数上限(保护)",
                 DEFAULT_FORWARD_LIMIT, 1, HARD_FORWARD_LIMIT);
     }
@@ -79,6 +84,7 @@ public class SesameDog extends ModelTask {
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
         modelFields.addField(autoSwitchCity);
+        modelFields.addField(autoDoTask);
         modelFields.addField(maxForwardPerCity);
         return modelFields;
     }
@@ -168,6 +174,7 @@ public class SesameDog extends ModelTask {
             int totalForward = 0;
             int switched = 0;
             int consecutiveFail = 0;
+            Set<String> handledPopups = new HashSet<>();
             for (Record rec : order) {
                 int remain = rec.remain(ceiling);
                 if (remain <= 0) {
@@ -187,7 +194,7 @@ public class SesameDog extends ModelTask {
                     Log.other("芝麻粒游乐记: 已切换城市记录 → " + rec.label() + "(待刷 " + remain + " 次)");
                     TimeUtil.sleep(SWITCH_INTERVAL_MS);
                 }
-                DrainResult drain = drain(rec, remain, unit);
+                DrainResult drain = drain(rec, remain, unit, handledPopups);
                 totalForward += drain.done;
                 if (drain.stopByPoints) {
                     Log.other("芝麻粒游乐记: 活动积分耗尽, 本轮结束");
@@ -227,7 +234,7 @@ public class SesameDog extends ModelTask {
     // ═══════════════════════════ 前进 ═══════════════════════════
 
     /** 把一条游玩记录刷到服务端上限(或安全上限)。 */
-    private DrainResult drain(Record rec, int remain, int unit) {
+    private DrainResult drain(Record rec, int remain, int unit, Set<String> handledPopups) {
         DrainResult out = new DrainResult();
         for (int i = 0; i < remain; i++) {
             MtopSender.Result r = SesameDogRpcCall.forward(rec.playingId);
@@ -239,10 +246,12 @@ public class SesameDog extends ModelTask {
             if (r.ok) {
                 out.done++;
                 rec.drained++;
-                String state = progressOf(r.body());
+                JSONObject body = r.body();
+                String state = progressOf(body);
                 if (!StringUtil.isEmpty(state)) {
                     out.lastState = state;
                 }
+                handleForwardPopups(body, handledPopups, out);
             } else if (r.isDailyLimit()) {
                 out.reachedLimit = true;
                 rec.full = true;
@@ -264,6 +273,7 @@ public class SesameDog extends ModelTask {
         if (out.done > 0) {
             Log.other("芝麻粒游乐记: " + rec.label() + " 前进 " + out.done + " 次(站点进度 +"
                     + out.done * 5 + ", 活动积分 -" + out.done * unit + ")"
+                    + (out.tasksDone > 0 ? ", 完成弹窗任务 " + out.tasksDone + " 个" : "")
                     + (StringUtil.isEmpty(out.lastState) ? "" : " | " + out.lastState));
         }
         if (!out.reachedLimit && !out.stopByPoints && !out.hardFail && out.done >= remain && remain > 0) {
@@ -271,6 +281,62 @@ public class SesameDog extends ModelTask {
                     + " 次)但服务端未报上限; 该记录真实上限更大, 需要继续请调大「单城市前进次数上限」");
         }
         return out;
+    }
+
+    /** 处理 forward 返回里的任务弹窗/关卡事件，防止卡在弹窗任务上无法继续前进。 */
+    private void handleForwardPopups(JSONObject body, Set<String> handled, DrainResult out) {
+        if (body == null || !autoDoTask.getValue()) {
+            return;
+        }
+        JSONObject event = body.optJSONObject("eventInfo");
+        String eventId = event == null ? "" : event.optString("eventId");
+        if (!StringUtil.isEmpty(eventId)) {
+            Log.runtime(TAG, "芝麻粒游乐记🎴 关卡事件 " + eventId + " " + event.optString("eventType"));
+        }
+        JSONObject popup = body.optJSONObject("taskPopupInfo");
+        if (popup == null) {
+            return;
+        }
+        String taskId = popup.optString("taskId");
+        if (StringUtil.isEmpty(taskId) || !handled.add("task:" + taskId)) {
+            return;
+        }
+        String title = popup.optString("taskTitle");
+        long waitMs = waitMsOf(title);
+        Log.other("芝麻粒游乐记🎯 发现任务弹窗: " + title + "(任务 " + taskId + "), 自动完成");
+        boolean ok = SesameDogRpcCall.completePopupTask(taskId, waitMs);
+        if (ok) {
+            out.tasksDone++;
+            Log.other("芝麻粒游乐记✅ 弹窗任务已完成: " + title + "(" + taskId + ")");
+        } else {
+            Log.other("芝麻粒游乐记⚠️ 弹窗任务未完成: " + title + "(" + taskId + "), 下次前进会重试");
+        }
+    }
+
+    /** 从「浏览商品5秒」这类标题里提取停留时长，解析不到默认按 5 秒处理。 */
+    private static long waitMsOf(String title) {
+        int seconds = 5;
+        if (!StringUtil.isEmpty(title)) {
+            StringBuilder digits = new StringBuilder();
+            for (int i = 0; i < title.length(); i++) {
+                char c = title.charAt(i);
+                if (c >= '0' && c <= '9') {
+                    digits.append(c);
+                } else if (digits.length() > 0) {
+                    break;
+                }
+            }
+            if (digits.length() > 0) {
+                try {
+                    seconds = Integer.parseInt(digits.toString());
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        if (seconds <= 0) {
+            seconds = 5;
+        }
+        return seconds * 1000L + 800L;
     }
 
     private List<Record> listRecords() {
@@ -485,6 +551,7 @@ public class SesameDog extends ModelTask {
     private static final class DrainResult {
 
         int done;
+        int tasksDone;
         boolean reachedLimit;
         boolean stopByPoints;
         boolean hardFail;

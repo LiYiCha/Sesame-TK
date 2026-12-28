@@ -104,6 +104,16 @@ class ExtendHandle {
                 }
                 Log.runtime("AlipayAccountBackup", "[$operation] ${res.message.replace('\n', ' ')}")
                 try {
+                    val replyIntent = Intent("fansirsqi.xposed.sesame.ACCOUNT_BACKUP_RESULT").apply {
+                        setPackage(fansirsqi.xposed.sesame.data.General.MODULE_PACKAGE_NAME)
+                        putExtra("operation", operation)
+                        putExtra("success", res.success)
+                        putExtra("message", res.message)
+                        putExtra("fileName", res.file?.name.orEmpty())
+                    }
+                    context.sendBroadcast(replyIntent)
+                } catch (_: Throwable) {}
+                try {
                     fansirsqi.xposed.sesame.hook.Toast.show(res.message)
                 } catch (_: Throwable) {}
             }

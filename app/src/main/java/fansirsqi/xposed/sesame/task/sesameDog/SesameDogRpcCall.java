@@ -30,6 +30,8 @@ public class SesameDogRpcCall {
     public static final String API_LIST_RECORD = "mtop.alisports.play.sesamedog.listparticipateplayingrecord";
     public static final String API_CHANGE_RECORD = "mtop.alisports.play.sesamedog.changecurplayingrecord";
     public static final String API_QUERY_AWARD = "mtop.alisports.play.sesamedog.queryaward";
+    public static final String API_TASK_PRE_DONE = "mtop.alisports.messi.taskcenter.preDone";
+    public static final String API_TASK_DONE = "mtop.alisports.activity.taskcenter.done";
 
     /** 需要 token 的调用。 */
     public interface TokenCall {
@@ -149,6 +151,33 @@ public class SesameDogRpcCall {
                 }
             }
         });
+    }
+
+    /**
+     * 完成活动内的任务弹窗（如浏览商品等）。
+     * preDone 上报开始 -> 停留指定时长 -> done 上报完成。
+     */
+    public static boolean completePopupTask(String taskId, long waitMs) {
+        if (StringUtil.isEmpty(taskId)) {
+            return false;
+        }
+        try {
+            String body = new JSONObject().put("taskId", taskId).toString();
+            MtopSender.Result pre = MtopSender.send(API_TASK_PRE_DONE, VERSION, body, true, null);
+            Log.runtime(TAG, "任务中心 preDone " + taskId + " -> "
+                    + (pre == null ? "无响应" : pre.brief() + " | " + pre.note));
+            long sleep = Math.max(0L, Math.min(waitMs, 20000L));
+            if (sleep > 0) {
+                Thread.sleep(sleep);
+            }
+            MtopSender.Result done = MtopSender.send(API_TASK_DONE, VERSION, body, true, null);
+            Log.runtime(TAG, "任务中心 done " + taskId + " -> "
+                    + (done == null ? "无响应" : done.brief() + " | " + done.note));
+            return done != null && done.ok;
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, "completePopupTask err:", t);
+            return false;
+        }
     }
 
     // ═══════════════════════════ 公共 ═══════════════════════════

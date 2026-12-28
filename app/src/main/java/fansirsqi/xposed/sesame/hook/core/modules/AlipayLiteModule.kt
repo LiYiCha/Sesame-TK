@@ -6,6 +6,7 @@ import de.robv.android.xposed.XposedHelpers
 import fansirsqi.xposed.sesame.data.General
 import fansirsqi.xposed.sesame.hook.core.HookModule
 import fansirsqi.xposed.sesame.util.DataStore
+import fansirsqi.xposed.sesame.util.Files
 import fansirsqi.xposed.sesame.util.GlobalThreadPools
 import fansirsqi.xposed.sesame.util.Log
 import java.lang.reflect.Modifier
@@ -21,9 +22,26 @@ class AlipayLiteModule : HookModule {
     override fun onPostAppAttach(context: Context, classLoader: ClassLoader) {
         if (context.packageName != General.PACKAGE_NAME) return
         val appCtx = context.applicationContext ?: context
-        // DataStore 读取与反射降级均移至后台线程，避免阻塞宿主冷启动主线程
+        // 若 DataStore 已在内存就绪，同步优先挂载 SP hook，减少冷启动早期读取漏拦
+        if (DataStore.isLoaded() && DataStore.get(KEY_ENABLED, Boolean::class.java) == true) {
+            if (applied.compareAndSet(false, true)) {
+                Log.runtime(TAG, "极速模式开关已开启，正在同步挂载 ($KEY_JISU_PATTERN=T)")
+                hookJisuSwitch(classLoader)
+                GlobalThreadPools.execute {
+                    writeJisuPrefs(appCtx)
+                    invokeMockToLowPhone(classLoader)
+                }
+            }
+            return
+        }
+        // DataStore 尚未就绪时移至后台线程加载并应用，避免阻塞宿主冷启动主线程
         GlobalThreadPools.execute {
-            if (!isEnabled()) return@execute
+            ensureDataStoreReady()
+            if (!isEnabled()) {
+                clearJisuPrefsIfNeeded(appCtx)
+                Log.runtime(TAG, "极速模式未开启，跳过应用")
+                return@execute
+            }
             applyLiteMode(appCtx, classLoader)
         }
     }
@@ -43,14 +61,29 @@ class AlipayLiteModule : HookModule {
             "com.alipay.mobile.launcher.TaskDegradeLowDeviceUtil"
         )
 
+        private fun ensureDataStoreReady() {
+            runCatching {
+                DataStore.init(Files.CONFIG_DIR)
+                if (!DataStore.isLoaded()) {
+                    DataStore.reload()
+                }
+            }.onFailure {
+                Log.runtime(TAG, "极速模式加载 DataStore 失败: ${it.message}")
+            }
+        }
+
         @JvmStatic
         fun isEnabled(): Boolean = runCatching {
+            ensureDataStoreReady()
             DataStore.get(KEY_ENABLED, Boolean::class.java) ?: false
+        }.onFailure {
+            Log.runtime(TAG, "读取极速模式开关失败: ${it.message}")
         }.getOrDefault(false)
 
         @JvmStatic
         fun setEnabled(enabled: Boolean) {
             runCatching {
+                ensureDataStoreReady()
                 DataStore.put(KEY_ENABLED, enabled)
             }.onFailure {
                 Log.debug(TAG, "保存极速模式开关失败: ${it.message}")
@@ -94,7 +127,17 @@ class AlipayLiteModule : HookModule {
                 context.getSharedPreferences(context.packageName + "_preferences", Context.MODE_PRIVATE)
                     .edit()
                     .putString(KEY_JISU_PATTERN, "T")
-                    .apply()
+                    .commit()
+            }
+        }
+
+        private fun clearJisuPrefsIfNeeded(context: Context) {
+            runCatching {
+                val prefs = context.getSharedPreferences(context.packageName + "_preferences", Context.MODE_PRIVATE)
+                if (prefs.getString(KEY_JISU_PATTERN, null) == "T") {
+                    prefs.edit().remove(KEY_JISU_PATTERN).commit()
+                    Log.runtime(TAG, "极速模式已关闭，已清理持久化标记 ($KEY_JISU_PATTERN)")
+                }
             }
         }
 
