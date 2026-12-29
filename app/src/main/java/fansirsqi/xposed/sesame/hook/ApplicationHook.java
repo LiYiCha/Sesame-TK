@@ -247,6 +247,10 @@ public class ApplicationHook implements IXposedHookLoadPackage {
             }
 
             // 移除 ClassChecker.waitForClasses 轮询死循环，避免冷启动类加载锁争用与超时自杀
+        } else if (General.PACKAGE_NAME.equals(packageName)) {
+            try {
+                fansirsqi.xposed.sesame.hook.core.modules.AlipayLiteModule.onSubProcessLoadPackage(classLoader);
+            } catch (Throwable ignored) {}
         }
     }
 

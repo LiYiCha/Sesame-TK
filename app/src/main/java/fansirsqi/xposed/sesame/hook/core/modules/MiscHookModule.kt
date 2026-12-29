@@ -84,6 +84,9 @@ class MiscHookModule : HookModule {
                 return
             }
             Log.debug(TAG, "开始执行延迟的动态 bundle 及 Activity Hook 注册...")
+            runCatching {
+                AlipayLiteModule.onBundlesReady(classLoader)
+            }
 
 
             // 2. Hook CDPBService

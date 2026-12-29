@@ -98,6 +98,8 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     var backups by remember { mutableStateOf<List<AlipayAccountBackup.BackupInfo>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
+    var cancelling by remember { mutableStateOf(false) }
+    var cancelRequestedAtMs by remember { mutableLongStateOf(0L) }
     var hostWaitingOp by remember { mutableStateOf<String?>(null) }
     var hostStartMs by remember { mutableLongStateOf(0L) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
@@ -121,12 +123,16 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
         }
     }
 
-    fun finishHostOperation(success: Boolean, operation: String, message: String) {
+    fun finishHostOperation(success: Boolean, operation: String, message: String, cancelled: Boolean = false) {
         hostWaitingOp = null
         busy = false
+        cancelling = false
+        cancelRequestedAtMs = 0L
         progressFraction = if (success) 1f else null
-        statusIsError = !success
+        statusIsError = !success && !cancelled
         statusTitle = when {
+            cancelled && operation == "RESTORE" -> "已中断取消恢复"
+            cancelled -> "已中断取消备份"
             success && operation == "BACKUP" -> "免 Root 备份完成"
             success && operation == "RESTORE" -> "免 Root 恢复完成"
             operation == "RESTORE" -> "免 Root 恢复失败"
@@ -139,27 +145,58 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     }
 
     fun sendHostBackupBroadcast(operation: String, zipPath: String? = null) {
-        GlobalThreadPools.execute { AlipayAccountBackup.clearStatus() }
         hostStartMs = System.currentTimeMillis()
         elapsedSeconds = 0
         progressFraction = null
+        cancelling = false
+        cancelRequestedAtMs = 0L
         statusIsError = false
         statusTitle = if (operation == "BACKUP") "正在免 Root 备份账号数据..." else "正在免 Root 恢复账号数据..."
-        statusDetail = "已发送指令到支付宝，大文件打包/解压耗时较长，请保持支付宝在后台运行并耐心等待"
+        statusDetail = "已发送指令到支付宝，大文件打包/解压耗时较长，可随时点击中断取消"
         showStatusCard = true
         hostWaitingOp = operation
 
-        val intent = Intent("com.eg.android.AlipayGphone.sesame.accountBackup").apply {
-            putExtra("operation", operation)
-            if (zipPath != null) putExtra("zipPath", zipPath)
+        GlobalThreadPools.execute {
+            AlipayAccountBackup.resetCancelState()
+            AlipayAccountBackup.clearStatus()
+            mainHandler.post {
+                if (hostWaitingOp != operation) return@post
+                val intent = Intent("com.eg.android.AlipayGphone.sesame.accountBackup").apply {
+                    putExtra("operation", operation)
+                    if (zipPath != null) putExtra("zipPath", zipPath)
+                }
+                appContext.sendBroadcast(intent)
+                Log.runtime("AlipayAccountBackup", "已发送免 Root 宿主广播: operation=$operation")
+            }
         }
-        appContext.sendBroadcast(intent)
-        Log.runtime("AlipayAccountBackup", "已发送免 Root 宿主广播: operation=$operation")
+    }
+
+    fun cancelActiveOperation() {
+        if (!busy || cancelling) return
+        cancelling = true
+        cancelRequestedAtMs = System.currentTimeMillis()
+        statusTitle = "正在中断取消..."
+        statusDetail = "正在停止当前操作并清理临时文件..."
+        val isHost = hostWaitingOp != null
+        GlobalThreadPools.execute {
+            AlipayAccountBackup.requestCancel()
+            if (isHost) {
+                mainHandler.post {
+                    val cancelIntent = Intent("com.eg.android.AlipayGphone.sesame.accountBackup").apply {
+                        putExtra("operation", "CANCEL")
+                    }
+                    appContext.sendBroadcast(cancelIntent)
+                }
+            }
+        }
     }
 
     fun runBackup() {
         if (busy) return
         busy = true
+        cancelling = false
+        cancelRequestedAtMs = 0L
+        elapsedSeconds = 0
         statusIsError = false
         progressFraction = null
         statusTitle = "正在备份账号数据..."
@@ -168,8 +205,17 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
         GlobalThreadPools.execute {
             val res = AlipayAccountBackup.backupWithRoot(appContext)
             mainHandler.post {
-                if (res.success) {
+                if (cancelling || res.cancelled) {
                     busy = false
+                    cancelling = false
+                    cancelRequestedAtMs = 0L
+                    statusIsError = false
+                    statusTitle = "已中断取消备份"
+                    statusDetail = if (res.cancelled) res.message else "已中断取消备份"
+                    ToastUtil.showToast(context, "已中断取消备份")
+                } else if (res.success) {
+                    busy = false
+                    cancelling = false
                     progressFraction = 1f
                     statusTitle = "备份完成"
                     statusDetail = res.message
@@ -179,6 +225,7 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                     sendHostBackupBroadcast("BACKUP")
                 } else {
                     busy = false
+                    cancelling = false
                     statusIsError = true
                     statusTitle = "备份失败"
                     statusDetail = res.message
@@ -191,6 +238,9 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     fun runRestore(info: AlipayAccountBackup.BackupInfo) {
         if (busy) return
         busy = true
+        cancelling = false
+        cancelRequestedAtMs = 0L
+        elapsedSeconds = 0
         statusIsError = false
         progressFraction = null
         statusTitle = "正在恢复 ${info.file.name}..."
@@ -199,8 +249,17 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
         GlobalThreadPools.execute {
             val res = AlipayAccountBackup.restoreWithRoot(appContext, info.file)
             mainHandler.post {
-                if (res.success) {
+                if (cancelling || res.cancelled) {
                     busy = false
+                    cancelling = false
+                    cancelRequestedAtMs = 0L
+                    statusIsError = false
+                    statusTitle = "已中断取消恢复"
+                    statusDetail = if (res.cancelled) res.message else "已中断取消恢复"
+                    ToastUtil.showToast(context, "已中断取消恢复")
+                } else if (res.success) {
+                    busy = false
+                    cancelling = false
                     progressFraction = 1f
                     statusTitle = "恢复完成"
                     statusDetail = res.message
@@ -209,6 +268,7 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                     sendHostBackupBroadcast("RESTORE", info.file.absolutePath)
                 } else {
                     busy = false
+                    cancelling = false
                     statusIsError = true
                     statusTitle = "恢复失败"
                     statusDetail = res.message
@@ -225,8 +285,9 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                 val op = intent.getStringExtra("operation") ?: return
                 if (op != hostWaitingOp) return
                 val ok = intent.getBooleanExtra("success", false)
+                val cancelled = intent.getBooleanExtra("cancelled", false)
                 val msg = intent.getStringExtra("message").orEmpty()
-                finishHostOperation(ok, op, msg)
+                finishHostOperation(ok, op, msg, cancelled)
             }
         }
         val filter = IntentFilter("fansirsqi.xposed.sesame.ACCOUNT_BACKUP_RESULT")
@@ -239,18 +300,25 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     LaunchedEffect(hostWaitingOp, hostStartMs) {
         val activeOp = hostWaitingOp ?: return@LaunchedEffect
         while (hostWaitingOp == activeOp) {
-            elapsedSeconds = ((System.currentTimeMillis() - hostStartMs) / 1000L).toInt().coerceAtLeast(0)
+            val now = System.currentTimeMillis()
+            elapsedSeconds = ((now - hostStartMs) / 1000L).toInt().coerceAtLeast(0)
             val st = withContext(Dispatchers.IO) { AlipayAccountBackup.readStatus() }
             if (st != null && st.operation == activeOp && st.updatedAtMs >= hostStartMs - 1500L) {
                 when (st.state) {
                     "RUNNING" -> {
-                        progressFraction = st.progress
-                        val pctText = st.progress?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
-                        statusTitle = if (activeOp == "BACKUP") "正在免 Root 备份$pctText" else "正在免 Root 恢复$pctText"
-                        statusDetail = st.message.ifEmpty { "正在处理核心数据，请耐心等待..." }
+                        if (!cancelling) {
+                            progressFraction = st.progress
+                            val pctText = st.progress?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
+                            statusTitle = if (activeOp == "BACKUP") "正在免 Root 备份$pctText" else "正在免 Root 恢复$pctText"
+                            statusDetail = st.message.ifEmpty { "正在处理核心数据，请耐心等待..." }
+                        }
                     }
                     "SUCCESS" -> {
                         finishHostOperation(true, activeOp, st.message)
+                        break
+                    }
+                    "CANCELLED" -> {
+                        finishHostOperation(false, activeOp, st.message, cancelled = true)
                         break
                     }
                     "FAILED" -> {
@@ -258,6 +326,11 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                         break
                     }
                 }
+            }
+            if (cancelling && cancelRequestedAtMs > 0L && now - cancelRequestedAtMs >= 2000L) {
+                val msg = if (activeOp == "RESTORE") "已中断取消免Root恢复" else "已中断取消免Root备份"
+                finishHostOperation(false, activeOp, msg, cancelled = true)
+                break
             } else if (elapsedSeconds >= 90) {
                 finishHostOperation(
                     false,
@@ -265,10 +338,10 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                     "等待支付宝响应超时（90秒）：请确认支付宝已在后台打开、模块已激活并重启过支付宝"
                 )
                 break
-            } else if (elapsedSeconds >= 5 && progressFraction == null) {
+            } else if (!cancelling && elapsedSeconds >= 3 && progressFraction == null && (st == null || st.state != "RUNNING")) {
                 statusDetail = "正在等待支付宝响应（已等待 ${elapsedSeconds}s）... 请确保支付宝已在后台运行"
             }
-            delay(400L)
+            delay(200L)
         }
     }
 
@@ -356,17 +429,14 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                 ) {
                     BackupStatusCard(
                         busy = busy,
+                        cancelling = cancelling,
                         isError = statusIsError,
                         title = statusTitle,
                         detail = statusDetail,
                         progressFraction = progressFraction,
                         elapsedSeconds = elapsedSeconds,
-                        canCancelWait = hostWaitingOp != null && elapsedSeconds >= 6,
-                        onCancelWait = {
-                            hostWaitingOp = null
-                            busy = false
-                            showStatusCard = false
-                        },
+                        canCancel = busy,
+                        onCancel = { cancelActiveOperation() },
                         onDismiss = { showStatusCard = false }
                     )
                 }
@@ -478,13 +548,14 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
 @Composable
 private fun BackupStatusCard(
     busy: Boolean,
+    cancelling: Boolean,
     isError: Boolean,
     title: String,
     detail: String,
     progressFraction: Float?,
     elapsedSeconds: Int,
-    canCancelWait: Boolean,
-    onCancelWait: () -> Unit,
+    canCancel: Boolean,
+    onCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "backupPulse")
@@ -558,9 +629,15 @@ private fun BackupStatusCard(
                         )
                     }
                 }
-                if (busy && canCancelWait) {
-                    TextButton(onClick = onCancelWait) {
-                        Text("取消等待")
+                if (busy && canCancel) {
+                    TextButton(
+                        onClick = onCancel,
+                        enabled = !cancelling
+                    ) {
+                        Text(
+                            text = if (cancelling) "正在中断..." else "中断取消",
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 } else if (!busy) {
                     IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {

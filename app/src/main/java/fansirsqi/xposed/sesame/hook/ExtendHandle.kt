@@ -87,6 +87,10 @@ class ExtendHandle {
         @JvmStatic
         fun handleAccountBackupOperation(context: Context, intent: Intent) {
             val operation = intent.getStringExtra("operation") ?: return
+            if (operation == "CANCEL") {
+                fansirsqi.xposed.sesame.util.AlipayAccountBackup.requestCancel()
+                return
+            }
             val zipPath = intent.getStringExtra("zipPath")
             GlobalThreadPools.execute {
                 val res = when (operation) {
@@ -108,6 +112,7 @@ class ExtendHandle {
                         setPackage(fansirsqi.xposed.sesame.data.General.MODULE_PACKAGE_NAME)
                         putExtra("operation", operation)
                         putExtra("success", res.success)
+                        putExtra("cancelled", res.cancelled)
                         putExtra("message", res.message)
                         putExtra("fileName", res.file?.name.orEmpty())
                     }

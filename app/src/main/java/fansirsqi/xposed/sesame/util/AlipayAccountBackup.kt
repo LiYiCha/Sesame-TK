@@ -12,6 +12,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -36,7 +38,13 @@ object AlipayAccountBackup {
     private const val BACKUP_FOLDER_NAME = "alipay_backup"
     private const val META_ENTRY_NAME = "backup_meta.json"
     private const val STATUS_FILE_NAME = "backup_status.json"
+    private const val CANCEL_FLAG_FILE_NAME = "backup_cancel.flag"
     private const val IO_BUFFER_SIZE = 64 * 1024
+
+    private val cancelRequested = AtomicBoolean(false)
+    private val activeRootProcess = AtomicReference<Process?>(null)
+
+    private class BackupCancelledException : RuntimeException("操作已中断取消")
 
     private val CORE_RELATIVE_PATHS = listOf(
         "databases/alipayclient.db",
@@ -75,7 +83,8 @@ object AlipayAccountBackup {
     data class OpResult(
         val success: Boolean,
         val message: String,
-        val file: File? = null
+        val file: File? = null,
+        val cancelled: Boolean = false
     )
 
     data class BackupStatus(
@@ -145,6 +154,42 @@ object AlipayAccountBackup {
     }
 
     @JvmStatic
+    fun requestCancel() {
+        cancelRequested.set(true)
+        runCatching { activeRootProcess.getAndSet(null)?.destroyForcibly() }
+        runCatching { File(getBackupDir(), CANCEL_FLAG_FILE_NAME).writeText("1", Charsets.UTF_8) }
+    }
+
+    @JvmStatic
+    fun resetCancelState() {
+        cancelRequested.set(false)
+        runCatching { File(getBackupDir(), CANCEL_FLAG_FILE_NAME).delete() }
+    }
+
+    private fun isCancelRequested(lastDiskCheckMs: LongArray? = null, checkDisk: Boolean = true): Boolean {
+        if (cancelRequested.get()) return true
+        if (!checkDisk) return false
+        val now = System.currentTimeMillis()
+        if (lastDiskCheckMs != null && now - lastDiskCheckMs[0] < 80L) {
+            return false
+        }
+        if (lastDiskCheckMs != null) {
+            lastDiskCheckMs[0] = now
+        }
+        val flagged = runCatching { File(getBackupDir(), CANCEL_FLAG_FILE_NAME).exists() }.getOrDefault(false)
+        if (flagged) {
+            cancelRequested.set(true)
+        }
+        return flagged
+    }
+
+    private fun throwIfCancelled(lastDiskCheckMs: LongArray? = null, checkDisk: Boolean = true) {
+        if (isCancelRequested(lastDiskCheckMs, checkDisk)) {
+            throw BackupCancelledException()
+        }
+    }
+
+    @JvmStatic
     fun getBackupDir(): File {
         val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         return File(File(downloads, Files.CONFIG_DIR_NAME), BACKUP_FOLDER_NAME).apply { mkdirs() }
@@ -179,23 +224,28 @@ object AlipayAccountBackup {
      */
     @JvmStatic
     fun backupFromHostContext(hostContext: Context): OpResult {
+        cancelRequested.set(false)
         val startedAt = System.currentTimeMillis()
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(startedAt))
         val outZip = File(getBackupDir(), "alipay_acct_$timeStamp.zip")
         val tmpZip = File(getBackupDir(), "alipay_acct_$timeStamp.zip.tmp")
         val dataDir = hostContext.applicationInfo.dataDir.let { File(it) }
+        val diskCheckStamp = longArrayOf(0L)
 
         return try {
+            throwIfCancelled(diskCheckStamp)
             writeStatus("BACKUP", "RUNNING", "HOST", 0, 0, "正在扫描支付宝核心账号数据...")
             val filesToPack = mutableListOf<Pair<File, String>>()
             val basePath = dataDir.absolutePath.trimEnd('/') + "/"
             for (rel in CORE_RELATIVE_PATHS) {
+                throwIfCancelled(diskCheckStamp)
                 val target = File(dataDir, rel)
                 if (!target.exists()) continue
                 if (target.isFile) {
                     filesToPack.add(target to target.absolutePath.removePrefix(basePath))
                 } else {
                     target.walkTopDown().filter { it.isFile }.forEach { f ->
+                        throwIfCancelled(diskCheckStamp)
                         filesToPack.add(f to f.absolutePath.removePrefix(basePath))
                     }
                 }
@@ -203,6 +253,7 @@ object AlipayAccountBackup {
             File(dataDir, "shared_prefs").listFiles { f ->
                 f.isFile && f.name.startsWith("AntUsers_v1.0_") && f.name.endsWith(".xml")
             }?.forEach { f ->
+                throwIfCancelled(diskCheckStamp)
                 filesToPack.add(f to f.absolutePath.removePrefix(basePath))
             }
 
@@ -235,10 +286,12 @@ object AlipayAccountBackup {
                 val buf = ByteArray(IO_BUFFER_SIZE)
                 var lastReportAt = 0L
                 for ((idx, pair) in filesToPack.withIndex()) {
+                    throwIfCancelled(diskCheckStamp)
                     val (file, relName) = pair
                     zos.putNextEntry(ZipEntry(relName))
                     FileInputStream(file).use { fis ->
                         while (true) {
+                            throwIfCancelled(diskCheckStamp)
                             val n = fis.read(buf)
                             if (n <= 0) break
                             zos.write(buf, 0, n)
@@ -255,6 +308,7 @@ object AlipayAccountBackup {
                     }
                 }
             }
+            throwIfCancelled(diskCheckStamp)
             if (!tmpZip.renameTo(outZip)) {
                 tmpZip.copyTo(outZip, overwrite = true)
                 tmpZip.delete()
@@ -264,6 +318,13 @@ object AlipayAccountBackup {
             writeStatus("BACKUP", "SUCCESS", "HOST", totalFiles, totalFiles, msg, outZip.name)
             Log.runtime(TAG, msg.replace('\n', ' '))
             OpResult(true, msg, outZip)
+        } catch (_: BackupCancelledException) {
+            val msg = "已中断取消免Root备份"
+            Log.runtime(TAG, msg)
+            runCatching { tmpZip.delete() }
+            runCatching { outZip.delete() }
+            writeStatus("BACKUP", "CANCELLED", "HOST", 0, 0, msg)
+            OpResult(false, msg, cancelled = true)
         } catch (t: Throwable) {
             val msg = "免Root备份失败: ${t.message}"
             Log.runtime(TAG, msg)
@@ -271,6 +332,8 @@ object AlipayAccountBackup {
             runCatching { outZip.delete() }
             writeStatus("BACKUP", "FAILED", "HOST", 0, 0, msg)
             OpResult(false, msg)
+        } finally {
+            resetCancelState()
         }
     }
 
@@ -279,6 +342,7 @@ object AlipayAccountBackup {
      */
     @JvmStatic
     fun restoreFromHostContext(hostContext: Context, backupZip: File): OpResult {
+        cancelRequested.set(false)
         if (!backupZip.isFile) {
             val msg = "备份文件不存在: ${backupZip.name}"
             writeStatus("RESTORE", "FAILED", "HOST", 0, 0, msg, backupZip.name)
@@ -287,9 +351,11 @@ object AlipayAccountBackup {
         val startedAt = System.currentTimeMillis()
         val dataDir = File(hostContext.applicationInfo.dataDir)
         val totalFiles = readBackupMeta(backupZip)?.fileCount ?: 0
+        val diskCheckStamp = longArrayOf(0L)
+        var restoredCount = 0
         return try {
+            throwIfCancelled(diskCheckStamp)
             writeStatus("RESTORE", "RUNNING", "HOST", 0, totalFiles, "正在解压恢复 ${backupZip.name}...", backupZip.name)
-            var restoredCount = 0
             val buf = ByteArray(IO_BUFFER_SIZE)
             var lastReportAt = 0L
             for (sideRel in STALE_SQLITE_SIDE_FILES) {
@@ -297,6 +363,7 @@ object AlipayAccountBackup {
             }
             ZipInputStream(FileInputStream(backupZip)).use { zis ->
                 while (true) {
+                    throwIfCancelled(diskCheckStamp)
                     val entry = zis.nextEntry ?: break
                     if (entry.isDirectory || entry.name == META_ENTRY_NAME) {
                         zis.closeEntry()
@@ -310,6 +377,7 @@ object AlipayAccountBackup {
                     outFile.parentFile?.mkdirs()
                     FileOutputStream(outFile).use { fos ->
                         while (true) {
+                            throwIfCancelled(diskCheckStamp)
                             val n = zis.read(buf)
                             if (n <= 0) break
                             fos.write(buf, 0, n)
@@ -330,11 +398,18 @@ object AlipayAccountBackup {
             writeStatus("RESTORE", "SUCCESS", "HOST", restoredCount, totalFiles.coerceAtLeast(restoredCount), msg, backupZip.name)
             Log.runtime(TAG, msg.replace('\n', ' '))
             OpResult(true, msg, backupZip)
+        } catch (_: BackupCancelledException) {
+            val msg = "已中断取消免Root恢复（已写入 $restoredCount 个文件）"
+            Log.runtime(TAG, msg)
+            writeStatus("RESTORE", "CANCELLED", "HOST", restoredCount, totalFiles, msg, backupZip.name)
+            OpResult(false, msg, cancelled = true)
         } catch (t: Throwable) {
             val msg = "免Root恢复失败: ${t.message}"
             Log.runtime(TAG, msg)
             writeStatus("RESTORE", "FAILED", "HOST", 0, totalFiles, msg, backupZip.name)
             OpResult(false, msg)
+        } finally {
+            resetCancelState()
         }
     }
 
@@ -349,6 +424,7 @@ object AlipayAccountBackup {
      */
     @JvmStatic
     fun backupWithRoot(context: Context): OpResult {
+        resetCancelState()
         if (!hasRootAccess()) {
             return OpResult(false, "未检测到 Root (su) 权限：请在 KernelSU/Magisk 中授予本应用 Root 权限后再备份")
         }
@@ -361,6 +437,7 @@ object AlipayAccountBackup {
         val alipayDataDir = resolveAlipayDataDir(context)
 
         return try {
+            throwIfCancelled(checkDisk = false)
             stageDir.deleteRecursively()
             stageDir.mkdirs()
 
@@ -381,7 +458,8 @@ object AlipayAccountBackup {
                 append("done; ")
                 append("chmod -R a+rX '${stageDir.absolutePath}'")
             }
-            val copyRes = execSu(copyScript, timeoutSec = 180L)
+            val copyRes = execSu(copyScript, timeoutSec = 180L, cancellable = true)
+            throwIfCancelled(checkDisk = false)
             if (copyRes.first != 0) {
                 return OpResult(false, "复制支付宝数据失败: ${copyRes.second.ifBlank { "exit=${copyRes.first}" }}")
             }
@@ -414,10 +492,12 @@ object AlipayAccountBackup {
                 val buf = ByteArray(IO_BUFFER_SIZE)
                 val basePath = stageDir.absolutePath.trimEnd('/') + "/"
                 for (f in collectedFiles) {
+                    throwIfCancelled(checkDisk = false)
                     val relName = f.absolutePath.removePrefix(basePath)
                     zos.putNextEntry(ZipEntry(relName))
                     FileInputStream(f).use { fis ->
                         while (true) {
+                            throwIfCancelled(checkDisk = false)
                             val n = fis.read(buf)
                             if (n <= 0) break
                             zos.write(buf, 0, n)
@@ -426,6 +506,7 @@ object AlipayAccountBackup {
                     zos.closeEntry()
                 }
             }
+            throwIfCancelled(checkDisk = false)
             if (!tmpZip.renameTo(outZip)) {
                 tmpZip.copyTo(outZip, overwrite = true)
                 tmpZip.delete()
@@ -435,12 +516,19 @@ object AlipayAccountBackup {
             val msg = "备份成功\n文件：${outZip.name}\n版本：$alipayVer\n文件数：${collectedFiles.size}（${formatBytes(totalBytes)}）\n耗时：${elapsedMs}ms"
             Log.runtime(TAG, msg.replace('\n', ' '))
             OpResult(true, msg, outZip)
+        } catch (_: BackupCancelledException) {
+            val msg = "已中断取消备份"
+            Log.runtime(TAG, msg)
+            runCatching { tmpZip.delete() }
+            runCatching { outZip.delete() }
+            OpResult(false, msg, cancelled = true)
         } catch (t: Throwable) {
             Log.runtime(TAG, "备份异常: ${t.message}")
             runCatching { tmpZip.delete() }
             runCatching { outZip.delete() }
             OpResult(false, "备份失败: ${t.message}")
         } finally {
+            resetCancelState()
             runCatching { execSu("rm -rf '${stageDir.absolutePath}'") }
             runCatching { stageDir.deleteRecursively() }
         }
@@ -451,6 +539,7 @@ object AlipayAccountBackup {
      */
     @JvmStatic
     fun restoreWithRoot(context: Context, backupZip: File): OpResult {
+        resetCancelState()
         if (!hasRootAccess()) {
             return OpResult(false, "未检测到 Root (su) 权限：请在 KernelSU/Magisk 中授予本应用 Root 权限后再恢复")
         }
@@ -464,6 +553,7 @@ object AlipayAccountBackup {
         val startedAt = System.currentTimeMillis()
         val stageDir = File(context.cacheDir, "alipay_restore_stage_$startedAt")
         return try {
+            throwIfCancelled(checkDisk = false)
             stageDir.deleteRecursively()
             stageDir.mkdirs()
 
@@ -471,6 +561,7 @@ object AlipayAccountBackup {
             val buf = ByteArray(IO_BUFFER_SIZE)
             ZipInputStream(FileInputStream(backupZip)).use { zis ->
                 while (true) {
+                    throwIfCancelled(checkDisk = false)
                     val entry = zis.nextEntry ?: break
                     if (entry.isDirectory || entry.name == META_ENTRY_NAME) {
                         zis.closeEntry()
@@ -485,6 +576,7 @@ object AlipayAccountBackup {
                     outFile.parentFile?.mkdirs()
                     FileOutputStream(outFile).use { fos ->
                         while (true) {
+                            throwIfCancelled(checkDisk = false)
                             val n = zis.read(buf)
                             if (n <= 0) break
                             fos.write(buf, 0, n)
@@ -508,7 +600,8 @@ object AlipayAccountBackup {
                 append("chown -R $uid:$uid '$alipayDataDir/databases' '$alipayDataDir/shared_prefs' '$alipayDataDir/app_SGLib' '$alipayDataDir/files' 2>/dev/null || true; ")
                 append("restorecon -R '$alipayDataDir' 2>/dev/null || true")
             }
-            val execRes = execSu(restoreScript, timeoutSec = 180L)
+            val execRes = execSu(restoreScript, timeoutSec = 180L, cancellable = true)
+            throwIfCancelled(checkDisk = false)
             if (execRes.first != 0) {
                 return OpResult(false, "恢复写入失败: ${execRes.second.ifBlank { "exit=${execRes.first}" }}")
             }
@@ -517,10 +610,15 @@ object AlipayAccountBackup {
             val msg = "恢复成功（${backupZip.name}）\n恢复文件：$restoredCount 个\n目标 UID：$uid\n耗时：${elapsedMs}ms\n现在可以打开支付宝验证登录状态"
             Log.runtime(TAG, msg.replace('\n', ' '))
             OpResult(true, msg, backupZip)
+        } catch (_: BackupCancelledException) {
+            val msg = "已中断取消恢复"
+            Log.runtime(TAG, msg)
+            OpResult(false, msg, cancelled = true)
         } catch (t: Throwable) {
             Log.runtime(TAG, "恢复异常: ${t.message}")
             OpResult(false, "恢复失败: ${t.message}")
         } finally {
+            resetCancelState()
             runCatching { stageDir.deleteRecursively() }
         }
     }
@@ -573,23 +671,43 @@ object AlipayAccountBackup {
         execSu("id").let { it.first == 0 && it.second.contains("uid=0") }
     }.getOrDefault(false)
 
-    private fun execSu(command: String, timeoutSec: Long = 30L): Pair<Int, String> {
+    private fun execSu(command: String, timeoutSec: Long = 30L, cancellable: Boolean = false): Pair<Int, String> {
         val process = ProcessBuilder("su", "-c", command)
             .redirectErrorStream(true)
             .start()
+        if (cancellable) {
+            activeRootProcess.set(process)
+        }
         val outputBuf = StringBuilder()
         val readerThread = Thread {
             runCatching {
                 outputBuf.append(process.inputStream.bufferedReader(Charsets.UTF_8).readText())
             }
         }.apply { isDaemon = true; start() }
-        val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            return -1 to "su 命令超时（${timeoutSec}s）"
+        try {
+            val deadline = System.currentTimeMillis() + timeoutSec * 1000L
+            while (true) {
+                if (cancellable && cancelRequested.get()) {
+                    process.destroyForcibly()
+                    throw BackupCancelledException()
+                }
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) {
+                    process.destroyForcibly()
+                    return -1 to "su 命令超时（${timeoutSec}s）"
+                }
+                val slice = if (cancellable) minOf(remaining, 150L) else remaining
+                if (process.waitFor(slice, TimeUnit.MILLISECONDS)) {
+                    break
+                }
+            }
+            runCatching { readerThread.join(1000L) }
+            return process.exitValue() to outputBuf.toString().trim()
+        } finally {
+            if (cancellable) {
+                activeRootProcess.compareAndSet(process, null)
+            }
         }
-        runCatching { readerThread.join(1000L) }
-        return process.exitValue() to outputBuf.toString().trim()
     }
 
     private fun formatTime(ms: Long): String =
