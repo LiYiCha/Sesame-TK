@@ -116,6 +116,27 @@ public class NewRpcBridge implements RpcBridge {
         }
     }
 
+    private void sleepInterruptibly(long millis) {
+        if (millis <= 0) return;
+        long deadline = System.currentTimeMillis() + millis;
+        while (true) {
+            if (fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler.isStopped()
+                    || Thread.currentThread().isInterrupted()) {
+                return;
+            }
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) return;
+            long slice = Math.min(remaining, 250L);
+            try {
+                fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
+                Thread.sleep(slice);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
     @Override
     public RpcEntity requestObject(RpcEntity rpcEntity, int tryCount, int retryInterval) {
         if (ApplicationHook.isOffline()) {
@@ -166,12 +187,12 @@ public class NewRpcBridge implements RpcBridge {
                                                 String errorCode = String.valueOf(XposedHelpers.callMethod(obj, "get", "error"));
                                                 if ("1009".equals(errorCode)) {
                                                     Toast.show("紧急！！！请完成滑块验证", false);
-                                                    try {
-                                                        Thread.sleep(30000);
-                                                    } catch (InterruptedException e) {
-                                                        Log.printStackTrace(e);
+                                                    sleepInterruptibly(30000L);
+                                                    if (fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler.isStopped()
+                                                            || Thread.currentThread().isInterrupted()) {
+                                                        rpcEntity.setError();
+                                                        return null;
                                                     }
-                                                    //Log.debug("✅ 验证等待结束");
                                                 }
                                             }
                                             
@@ -212,34 +233,26 @@ public class NewRpcBridge implements RpcBridge {
                         Log.printStackTrace(e);
                     }
                     if (retryInterval < 0) {
-                        try {
-                            Thread.sleep(600 + RandomUtil.delay());
-                        } catch (InterruptedException e) {
-                            Log.printStackTrace(e);
-                        }
+                        sleepInterruptibly(600L + RandomUtil.delay());
                     } else if (retryInterval > 0) {
-                        try {
-                            Thread.sleep(retryInterval);
-                        } catch (InterruptedException e) {
-                            Log.printStackTrace(e);
-                        }
+                        sleepInterruptibly(retryInterval);
+                    }
+                    if (fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler.isStopped()
+                            || Thread.currentThread().isInterrupted()) {
+                        return null;
                     }
                 }
                 catch (Throwable t) {
                     Log.error("new rpc request | id: " + rpcEntity.hashCode() + " | method: " + rpcEntity.getRequestMethod() + " err:");
                     Log.printStackTrace(t);
                     if (retryInterval < 0) {
-                        try {
-                            Thread.sleep(600 + RandomUtil.delay());
-                        } catch (InterruptedException e) {
-                            Log.printStackTrace(e);
-                        }
+                        sleepInterruptibly(600L + RandomUtil.delay());
                     } else if (retryInterval > 0) {
-                        try {
-                            Thread.sleep(retryInterval);
-                        } catch (InterruptedException e) {
-                            Log.printStackTrace(e);
-                        }
+                        sleepInterruptibly(retryInterval);
+                    }
+                    if (fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler.isStopped()
+                            || Thread.currentThread().isInterrupted()) {
+                        return null;
                     }
                 }
             } while (count < tryCount);

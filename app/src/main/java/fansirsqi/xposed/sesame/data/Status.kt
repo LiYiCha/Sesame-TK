@@ -12,37 +12,38 @@ import fansirsqi.xposed.sesame.util.maps.UserMap
 import kotlinx.coroutines.*
 import java.util.Calendar
 import java.util.Date
+import java.util.concurrent.ConcurrentHashMap
 
 class Status {
 
     // =========================== forest
-    var waterFriendLogList: MutableMap<String, Int> = HashMap()
-    var cooperateWaterList: MutableSet<String> = HashSet() // 合作浇水
-    var reserveLogList: MutableMap<String, Int> = HashMap()
-    var ancientTreeCityCodeList: MutableSet<String> = HashSet() // 古树
-    var protectBubbleList: MutableSet<String> = HashSet()
+    var waterFriendLogList: MutableMap<String, Int> = ConcurrentHashMap()
+    var cooperateWaterList: MutableSet<String> = ConcurrentHashMap.newKeySet() // 合作浇水
+    var reserveLogList: MutableMap<String, Int> = ConcurrentHashMap()
+    var ancientTreeCityCodeList: MutableSet<String> = ConcurrentHashMap.newKeySet() // 古树
+    var protectBubbleList: MutableSet<String> = ConcurrentHashMap.newKeySet()
     var doubleTimes: Int = 0
     var exchangeEnergyShield: Boolean = false // 活力值兑换能量保护罩
     var exchangeCollectHistoryAnimal7Days: Boolean = false
     var exchangeCollectToFriendTimes7Days: Boolean = false
     var youthPrivilege: Boolean = true
     var studentTask: Boolean = true
-    var vitalityStoreList: MutableMap<String, Int> = HashMap() // 注意命名规范首字母小写
+    var vitalityStoreList: MutableMap<String, Int> = ConcurrentHashMap() // 注意命名规范首字母小写
 
     // =========================== farm
     var answerQuestion: Boolean = false
-    var feedFriendLogList: MutableMap<String, Int> = HashMap()
-    var visitFriendLogList: MutableMap<String, Int> = HashMap()
+    var feedFriendLogList: MutableMap<String, Int> = ConcurrentHashMap()
+    var visitFriendLogList: MutableMap<String, Int> = ConcurrentHashMap()
 
     // 可以存各种今日计数（步数、次数等）
     // 2025/12/4 GSMT 用来存储int类型数据，无需再重复定义
-    var intFlagMap: MutableMap<String, Int> = HashMap()
+    var intFlagMap: MutableMap<String, Int> = ConcurrentHashMap()
 
     /** 临时状态过期时间映射表（用于存储带过期时间的临时状态） */
-    var temporaryStatusExpiryMap: MutableMap<String, Long> = HashMap()
+    var temporaryStatusExpiryMap: MutableMap<String, Long> = ConcurrentHashMap()
 
-    var dailyAnswerList: MutableSet<String> = HashSet()
-    var donationEggList: MutableSet<String> = HashSet()
+    var dailyAnswerList: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    var donationEggList: MutableSet<String> = ConcurrentHashMap.newKeySet()
     var useAccelerateToolCount: Int = 0
 
     /** 小鸡换装 */
@@ -50,21 +51,21 @@ class Status {
     var animalSleep: Boolean = false
 
     // ============================= stall
-    var stallHelpedCountLogList: MutableMap<String, Int> = HashMap()
-    var spreadManureList: MutableSet<String> = HashSet()
-    var stallP2PHelpedList: MutableSet<String> = HashSet()
+    var stallHelpedCountLogList: MutableMap<String, Int> = ConcurrentHashMap()
+    var spreadManureList: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    var stallP2PHelpedList: MutableSet<String> = ConcurrentHashMap.newKeySet()
     var canStallDonate: Boolean = true
 
     // ========================== sport
-    var syncStepList: MutableSet<String> = HashSet()
-    var exchangeList: MutableSet<String> = HashSet()
+    var syncStepList: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    var exchangeList: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** 捐运动币 */
     var donateCharityCoin: Boolean = false
 
     // ======================= other
-    var memberSignInList: MutableSet<String> = HashSet()
-    val flagList: MutableSet<String> = HashSet()
+    var memberSignInList: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val flagList: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** 口碑签到 */
     var kbSignIn: Long = 0
@@ -73,22 +74,22 @@ class Status {
     var saveTime: Long = 0L
 
     /** 新村助力好友，已上限的用户 */
-    var antStallAssistFriend: MutableSet<String> = HashSet()
+    var antStallAssistFriend: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** 新村-罚单已贴完的用户 */
-    var canPasteTicketTime: MutableSet<String> = HashSet()
+    var canPasteTicketTime: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** 绿色经营，收取好友金币已完成用户 */
-    var greenFinancePointFriend: MutableSet<String> = HashSet()
+    var greenFinancePointFriend: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** 绿色经营，评级领奖已完成用户 */
-    var greenFinancePrizesMap: MutableMap<String, Int> = HashMap()
+    var greenFinancePrizesMap: MutableMap<String, Int> = ConcurrentHashMap()
 
     /** 农场助力 */
-    var antOrchardAssistFriend: MutableSet<String> = HashSet()
+    var antOrchardAssistFriend: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** 会员权益 */
-    var memberPointExchangeBenefitLogList: MutableSet<String> = HashSet()
+    var memberPointExchangeBenefitLogList: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     companion object {
         private val TAG = Status::class.java.simpleName
@@ -370,7 +371,8 @@ class Status {
 
         @JvmStatic
         fun setDadaDailySet(dailyAnswerList: MutableSet<String>) {
-            INSTANCE.dailyAnswerList = dailyAnswerList
+            INSTANCE.dailyAnswerList.clear()
+            INSTANCE.dailyAnswerList.addAll(dailyAnswerList)
             save()
         }
 
@@ -447,11 +449,12 @@ class Status {
                     } else if (json.trim().isNotEmpty()) {
                         // 使用 Jackson 更新现有对象
                         JsonUtil.copyMapper().readerForUpdating(INSTANCE).readValue<Status>(json)
+                        ensureConcurrentCollections()
                         // 格式化检查
                         val formatted = JsonUtil.formatJson(INSTANCE)
                         if (formatted != null && formatted != json) {
                             Log.runtime(TAG, "重新格式化 status.json")
-                            Files.write2File(formatted, statusFile)
+                            Files.write2FileAtomic(formatted, statusFile)
                         }
                     } else {
                         Log.error(TAG, "status.json 内容为空，已保留原文件不做重置")
@@ -473,7 +476,7 @@ class Status {
                 unload()
                 INSTANCE.saveTime = System.currentTimeMillis()
                 try {
-                    Files.write2File(JsonUtil.formatJson(INSTANCE), Files.getStatusFile(currentUid)!!)
+                    Files.write2FileAtomic(JsonUtil.formatJson(INSTANCE), Files.getStatusFile(currentUid)!!)
                 } catch (e: Exception) {
                     Log.runtime(TAG, "跨天重置保存失败: ${e.message}")
                 }
@@ -488,11 +491,47 @@ class Status {
         private fun initializeDefaultConfig(statusFile: java.io.File) {
             try {
                 JsonUtil.copyMapper().updateValue(INSTANCE, Status())
+                ensureConcurrentCollections()
                 Log.runtime(TAG, "初始化 status.json")
-                Files.write2File(JsonUtil.formatJson(INSTANCE), statusFile)
+                Files.write2FileAtomic(JsonUtil.formatJson(INSTANCE), statusFile)
             } catch (e: JsonMappingException) {
                 Log.printStackTrace(TAG, e)
                 throw RuntimeException("初始化配置失败", e)
+            }
+        }
+
+        /**
+         * 确保 Jackson 更新或重置后所有集合/字典字段仍为线程安全实现
+         */
+        private fun ensureConcurrentCollections() {
+            for (field in Status::class.java.declaredFields) {
+                if (java.lang.reflect.Modifier.isStatic(field.modifiers)) continue
+                try {
+                    field.isAccessible = true
+                    val value = field.get(INSTANCE) ?: continue
+                    when {
+                        value is MutableMap<*, *> && value !is ConcurrentHashMap<*, *> -> {
+                            val concurrentMap = ConcurrentHashMap<Any, Any>()
+                            for ((k, v) in value) {
+                                if (k != null && v != null) {
+                                    concurrentMap[k] = v
+                                }
+                            }
+                            field.set(INSTANCE, concurrentMap)
+                        }
+                        value is MutableSet<*> && value !is ConcurrentHashMap.KeySetView<*, *> -> {
+                            val concurrentSet = ConcurrentHashMap.newKeySet<Any>()
+                            for (item in value) {
+                                if (item != null) {
+                                    concurrentSet.add(item)
+                                }
+                            }
+                            field.set(INSTANCE, concurrentSet)
+                        }
+                    }
+                } catch (fe: Exception) {
+                    Log.runtime(TAG, "并发集合转换失败 ${field.name}: ${fe.message}")
+                }
             }
         }
 
@@ -519,6 +558,7 @@ class Status {
                 // 2. 借助 Jackson 将其他基本类型与布尔型字段重置为默认值
                 val newStatus = Status()
                 JsonUtil.copyMapper().updateValue(INSTANCE, newStatus)
+                ensureConcurrentCollections()
             } catch (e: Exception) {
                 Log.printStackTrace(TAG, e)
             }
@@ -545,7 +585,7 @@ class Status {
                 if (isDayChanged) {
                     Log.runtime(TAG, "重置 status.json")
                 }
-                Files.write2File(JsonUtil.formatJson(INSTANCE), Files.getStatusFile(currentUid)!!)
+                Files.write2FileAtomic(JsonUtil.formatJson(INSTANCE), Files.getStatusFile(currentUid)!!)
             } catch (e: Exception) {
                 INSTANCE.saveTime = lastSaveTime
                 Log.runtime(TAG, "保存 status.json 失败: ${e.message}")

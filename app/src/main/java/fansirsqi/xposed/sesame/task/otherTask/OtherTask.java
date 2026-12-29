@@ -1,14 +1,14 @@
 package fansirsqi.xposed.sesame.task.otherTask;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import fansirsqi.xposed.sesame.data.Status;
+import fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler;
 import fansirsqi.xposed.sesame.model.BaseModel;
 import fansirsqi.xposed.sesame.model.ModelFields;
 import fansirsqi.xposed.sesame.model.ModelGroup;
@@ -19,16 +19,16 @@ import fansirsqi.xposed.sesame.task.ModelTask;
 import fansirsqi.xposed.sesame.task.TaskCommon;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.RandomUtil;
-import fansirsqi.xposed.sesame.util.TimeUtil;
+import fansirsqi.xposed.sesame.util.ThreadUtil;
 import lombok.Getter;
 
 public class OtherTask extends ModelTask {
     private static final String TAG = "🔥其他任务🔥";
     // 固定大小线程池（根据设备CPU核心数调整，懒创建，stopTask 时销毁）
     private static final int CORE_POOL_SIZE = Math.max(2, Runtime.getRuntime().availableProcessors() - 1);
-    private ExecutorService executor;
+    private volatile ExecutorService executor;
     // 跟踪所有已提交的 Future，stopTask 时统一中断
-    private final List<Future<?>> allFutures = new ArrayList<>();
+    private final List<Future<?>> allFutures = new CopyOnWriteArrayList<>();
 
 
 
@@ -111,117 +111,102 @@ public class OtherTask extends ModelTask {
 
     @Override
     public void runJava() {
-        // 懒创建线程池（被 stopTask 销毁后重新创建）
-        if (executor == null || executor.isShutdown()) {
-            executor = new ThreadPoolExecutor(
-                    CORE_POOL_SIZE,
-                    CORE_POOL_SIZE,
-                    60L, TimeUnit.SECONDS,
-                    new LinkedBlockingQueue<>(100),
-                    new ThreadPoolExecutor.CallerRunsPolicy()
-            );
-        }
-
         executeIntervalInt = Math.max(executeInterval.getValue(), executeIntervalInt);
         allFutures.clear();
 
-        //任务组之间完全并行，互不干扰
         if (executePair.getValue()) {
-            // 任务组1：青春特权兑换、看视频领红包
-            allFutures.add(executor.submit(() -> {
-                try {
-                    executeGroup1();
-                } catch (Throwable t) {
-                    Log.error(TAG + "任务组1--error:" + t.getMessage());
-                    Log.printStackTrace(t);
-                }
-            }));
-            TimeUtil.sleep(RandomUtil.nextLong(5500, 9600));
-            // 任务组2：花呗金、好运卡等
-            allFutures.add(executor.submit(() -> {
-                try {
-                    executeGroup2();
-                } catch (Throwable t) {
-                    Log.error(TAG + "任务组2--error:" + t.getMessage());
-                    Log.printStackTrace(t);
-                }
-            }));
-            TimeUtil.sleep(RandomUtil.nextLong(9500, 15600));
-            // 任务组3：低优先级任务
-            allFutures.add(executor.submit(() -> {
-                try {
-                    executeGroup3();
-                } catch (Throwable t) {
-                    Log.error(TAG + "任务组3--error:" + t.getMessage());
-                    Log.printStackTrace(t);
-                }
-            }));
-        }else {
-            //顺序-------------------------------------------------------
-            // 任务组1：青春特权兑换、看视频领红包
-            Future<?> future1 = executor.submit(() -> {
-                try {
-                    executeGroup1();
-                } catch (Throwable t) {
-                    Log.error(TAG + "任务组1--error:" + t.getMessage());
-                    Log.printStackTrace(t);
-                }
-            });
-            allFutures.add(future1);
-
-            // 任务组2：花呗金、好运卡等
-            Future<?> future2 = executor.submit(() -> {
-                try {
-                    executeGroup2();
-                } catch (Throwable t) {
-                    Log.error(TAG + "任务组2--error:" + t.getMessage());
-                    Log.printStackTrace(t);
-                }
-            });
-            allFutures.add(future2);
-
-            // 任务组3：低优先级任务
-            Future<?> future3 = executor.submit(() -> {
-                try {
-                    executeGroup3();
-                } catch (Throwable t) {
-                    Log.error(TAG + "任务组3--error:" + t.getMessage());
-                    Log.printStackTrace(t);
-                }
-            });
-            allFutures.add(future3);
-
-            // 异步等待任务组完成，不阻塞主线程
-            new Thread(() -> {
-                try {
-                    future1.get(); // 同步等待
-                } catch (Exception e) {
-                    Log.printStackTrace(e);
-                }
-                try {
-                    future2.get(); // 同步等待
-                } catch (Exception e) {
-                    Log.printStackTrace(e);
-                }
-                try {
-                    future3.get(); // 同步等待
-                } catch (Exception e) {
-                    Log.printStackTrace(e);
-                }
-            }).start();
+            // 并行模式：提交到内部线程池并在当前轮次线程同步等待收口
+            ExecutorService exec = executor;
+            if (exec == null || exec.isShutdown()) {
+                ThreadPoolExecutor tpe = new ThreadPoolExecutor(
+                        CORE_POOL_SIZE,
+                        CORE_POOL_SIZE,
+                        60L, TimeUnit.SECONDS,
+                        new LinkedBlockingQueue<>(100),
+                        new ThreadPoolExecutor.CallerRunsPolicy()
+                );
+                tpe.allowCoreThreadTimeOut(true);
+                exec = tpe;
+                executor = exec;
+            }
+            submitGroupSafely(exec, "任务组1", this::executeGroup1);
+            ThreadUtil.sleep(RandomUtil.nextLong(5500, 9600));
+            if (shouldStop()) {
+                cancelFutures();
+                return;
+            }
+            submitGroupSafely(exec, "任务组2", this::executeGroup2);
+            ThreadUtil.sleep(RandomUtil.nextLong(9500, 15600));
+            if (shouldStop()) {
+                cancelFutures();
+                return;
+            }
+            submitGroupSafely(exec, "任务组3", this::executeGroup3);
+            awaitAllFutures();
+        } else {
+            // 顺序模式：直接在统一编排器分配的线程内顺序执行，避免脱管线程
+            if (!shouldStop()) executeGroup1();
+            if (!shouldStop()) executeGroup2();
+            if (!shouldStop()) executeGroup3();
         }
     }
 
-    // 停止所有异步任务，中断执行线程 + 销毁线程池
-    @Override
-    public void stopTask() {
-        // 1. 中断所有已提交的任务
+    private boolean shouldStop() {
+        return TaskScheduler.isStopped() || Thread.currentThread().isInterrupted();
+    }
+
+    private void submitGroupSafely(ExecutorService exec, String label, Runnable action) {
+        if (shouldStop() || exec.isShutdown()) {
+            return;
+        }
+        try {
+            allFutures.add(exec.submit(() -> {
+                try {
+                    action.run();
+                } catch (Throwable t) {
+                    Log.error(TAG + label + "--error:" + t.getMessage());
+                    Log.printStackTrace(t);
+                }
+            }));
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // 停止期间线程池已关闭，直接跳过
+        }
+    }
+
+    private void awaitAllFutures() {
+        for (Future<?> future : allFutures) {
+            if (future == null) continue;
+            if (shouldStop()) {
+                cancelFutures();
+                return;
+            }
+            try {
+                future.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                cancelFutures();
+                return;
+            } catch (Exception e) {
+                Log.printStackTrace(e);
+            }
+        }
+        allFutures.clear();
+    }
+
+    private void cancelFutures() {
         for (Future<?> future : allFutures) {
             if (future != null && !future.isDone()) {
                 future.cancel(true);
             }
         }
         allFutures.clear();
+    }
+
+    // 停止所有异步任务，中断执行线程 + 销毁线程池
+    @Override
+    public void stopTask() {
+        // 1. 中断所有已提交的任务
+        cancelFutures();
 
         // 2. 销毁线程池（shutdownNow 会中断工作线程）
         ExecutorService exec = executor;
@@ -257,7 +242,7 @@ public class OtherTask extends ModelTask {
             try {
                 // 悦动健康
                 if (neverland.getValue()) {
-                    new NeverLand().run(executeIntervalInt, new LinkedHashMap<String, Object>() {{
+                    new NeverLand().run(executeIntervalInt, new java.util.LinkedHashMap<String, Object>() {{
                         put("neverLandJump", neverLandJump.getValue());
                     }});
                 }

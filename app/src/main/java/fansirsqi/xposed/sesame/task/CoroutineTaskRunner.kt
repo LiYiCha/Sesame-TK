@@ -240,11 +240,9 @@ object CoroutineTaskRunner {
 
             if (abortedByControl && runningJobs.isNotEmpty()) {
                 withContext(NonCancellable) {
-                    runningJobs.forEach { (task, job) ->
-                        if (!job.isCompleted) {
-                            job.cancel()
-                            task.stopTaskAndWait(STOP_WAIT_TIMEOUT_MS)
-                        }
+                    runningJobs.values.forEach { it.cancel() }
+                    withTimeoutOrNull(STOP_WAIT_TIMEOUT_MS) {
+                        runningJobs.values.forEach { it.join() }
                     }
                 }
             } else {
@@ -253,11 +251,9 @@ object CoroutineTaskRunner {
         } catch (ce: CancellationException) {
             abortedByControl = true
             withContext(NonCancellable) {
-                runningJobs.forEach { (task, job) ->
-                    if (!job.isCompleted) {
-                        job.cancel()
-                        task.stopTaskAndWait(STOP_WAIT_TIMEOUT_MS)
-                    }
+                runningJobs.values.forEach { it.cancel() }
+                withTimeoutOrNull(STOP_WAIT_TIMEOUT_MS) {
+                    runningJobs.values.forEach { it.join() }
                 }
             }
             throw ce

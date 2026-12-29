@@ -81,9 +81,12 @@ abstract class ModelTask : Model() {
     @Volatile
     private var runGeneration = 0
 
-    /** 当前执行轮次的底层工作线程引用，用于超时或停止时强制中断 */
+    /** 当前执行轮次的底层工作线程引用与完成标记，避免误中断已归还线程池的 IO 线程 */
     @Volatile
     private var activeWorkerThread: Thread? = null
+
+    @Volatile
+    private var activeWorkerDone: java.util.concurrent.atomic.AtomicBoolean? = null
 
     /** 最近一次活动时间（启动/RPC/休眠心跳），用于检测无响应假死 */
     @Volatile
@@ -507,6 +510,7 @@ abstract class ModelTask : Model() {
         stats.recordTaskStart("${getName()}-Round$round")
 
         val workerThread = AtomicReference<Thread?>(null)
+        val workerDone = java.util.concurrent.atomic.AtomicBoolean(false)
         val outcome = CompletableDeferred<Throwable?>()
         // 独立 SupervisorJob：不挂在当前协程下，避免当前协程完成时被未退出的子任务卡住；
         // 取消时由本方法显式 cancel() 并配合持续中断强制终止
@@ -516,6 +520,7 @@ abstract class ModelTask : Model() {
             CoroutineScope(Dispatchers.IO + childJob).launch {
                 val currentThread = Thread.currentThread()
                 workerThread.set(currentThread)
+                activeWorkerDone = workerDone
                 activeWorkerThread = currentThread
                 touchActivity()
                 try {
@@ -526,7 +531,13 @@ abstract class ModelTask : Model() {
                 } catch (t: Throwable) {
                     outcome.complete(t)
                 } finally {
-                    activeWorkerThread = null
+                    workerDone.set(true)
+                    if (activeWorkerThread === currentThread) {
+                        activeWorkerThread = null
+                        activeWorkerDone = null
+                    }
+                    // 清除残留中断标志，避免污染复用的 Dispatchers.IO 线程池线程
+                    Thread.interrupted()
                 }
             }
 
@@ -542,10 +553,10 @@ abstract class ModelTask : Model() {
             // 本轮被取消（用户停止或协程取消），记录为跳过而非失败
             stats.recordSkipped("${getName()}-Round$round")
             Log.runtime(TAG, "任务本轮被取消: ${getName()}-Round$round")
-            // 先向 run() 子协程发取消信号（产生第一次中断），再持续中断直至线程退出
+            // 先向 run() 子协程发取消信号（产生第一次中断），再持续中断直至任务退出
             childJob.cancel()
             withContext(NonCancellable) {
-                forceStopWorker(workerThread.get())
+                forceStopWorker(workerThread.get(), workerDone)
             }
             throw CancellationException("任务已停止: ${getName()}")
         } catch (e: Throwable) {
@@ -561,14 +572,17 @@ abstract class ModelTask : Model() {
      * 每次中断都会让任务体内后续的 Thread.sleep/阻塞调用抛出 InterruptedException，
      * 即使任务吞掉某次中断，也无法跨过下一次中断继续推进。
      */
-    private suspend fun forceStopWorker(worker: Thread?) {
-        if (worker == null || !worker.isAlive) return
+    private suspend fun forceStopWorker(
+        worker: Thread?,
+        workerDone: java.util.concurrent.atomic.AtomicBoolean
+    ) {
+        if (worker == null || workerDone.get() || !worker.isAlive) return
         val deadline = System.currentTimeMillis() + FORCE_STOP_TIMEOUT_MS
-        while (worker.isAlive && System.currentTimeMillis() < deadline) {
+        while (!workerDone.get() && worker.isAlive && System.currentTimeMillis() < deadline) {
             worker.interrupt()
             delay(CANCEL_CHECK_INTERVAL_MS)
         }
-        if (worker.isAlive) {
+        if (!workerDone.get() && worker.isAlive) {
             Log.runtime(TAG, "⚠ 任务线程持续未响应中断，剩余部分将随该线程自行结束: ${getName()}")
         }
     }
@@ -592,15 +606,16 @@ abstract class ModelTask : Model() {
 
     private suspend fun awaitWorkerExit(timeoutMs: Long): Boolean {
         val worker = activeWorkerThread ?: return true
-        if (!worker.isAlive) return true
+        val workerDone = activeWorkerDone ?: return true
+        if (workerDone.get() || !worker.isAlive) return true
         val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(200L)
         withContext(NonCancellable) {
-            while (worker.isAlive && System.currentTimeMillis() < deadline) {
+            while (!workerDone.get() && worker.isAlive && System.currentTimeMillis() < deadline) {
                 worker.interrupt()
                 delay(CANCEL_CHECK_INTERVAL_MS)
             }
         }
-        return !worker.isAlive
+        return workerDone.get() || !worker.isAlive
     }
 
     /**

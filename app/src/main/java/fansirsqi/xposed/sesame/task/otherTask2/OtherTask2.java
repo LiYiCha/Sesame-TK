@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 
 import fansirsqi.xposed.sesame.data.Status;
+import fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler;
 import fansirsqi.xposed.sesame.model.modelFieldExt.EmptyModelField;
 import fansirsqi.xposed.sesame.model.modelFieldExt.IntegerModelField;
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectModelField;
@@ -29,7 +30,7 @@ import lombok.Getter;
 public class OtherTask2 extends ModelTask {
     private static final String TAG = "⚔️其他任务2";
     // 任务执行线程池（懒创建，stopTask 时销毁）
-    private ExecutorService taskExecutor;
+    private volatile ExecutorService taskExecutor;
     // 当前异步任务的 Future，用于 stopTask 时中断线程
     private volatile Future<?> currentFuture;
     // 所有并行子任务的 Future 列表，用于 stopTask 时统一中断
@@ -130,22 +131,15 @@ public class OtherTask2 extends ModelTask {
     public void runJava() {
         // 线程安全检查 - 防止并发执行
         if (!isRunning.compareAndSet(false, true)) {
-            //Log.runtime(TAG, "任务正在执行中，跳过本次调用");
             return;
         }
-        
-        // 懒创建支持并发的线程池（被 stop 销毁后重新创建）
-        if (taskExecutor == null || taskExecutor.isShutdown()) {
-            taskExecutor = Executors.newCachedThreadPool();
-        }
-        allFutures.clear();
-        
-        currentFuture = taskExecutor.submit(() -> {
-            executionLock.lock();
-            try {
-                
-                // 定义任务组
-                List<TaskGroup> taskGroups = new ArrayList<>();
+
+        executionLock.lock();
+        try {
+            allFutures.clear();
+
+            // 定义任务组
+            List<TaskGroup> taskGroups = new ArrayList<>();
 
                 // 第一组：核心任务（会员任务设为并行执行，受 stopTask 统一控制）
                 taskGroups.add(new TaskGroup("核心任务", Arrays.asList(
@@ -254,35 +248,61 @@ public class OtherTask2 extends ModelTask {
                         })
                 )));
 
-                // 执行所有任务组
+                // 执行所有任务组并等待内部并行子任务收口
                 executeTaskGroups(taskGroups);
-                
+                awaitAllFutures();
+
                 Log.runtime(TAG, "其他任务2执行完成");
 
-            } catch (Throwable t) {
-                if (t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException || (t.getCause() instanceof InterruptedException)) {
-                    Log.runtime(TAG, "其他任务2已停止运行");
-                } else {
-                    Log.error(TAG + "运行出错：" + t);
-                    Log.printStackTrace(t);
-                }
-            } finally {
-                isRunning.set(false);
-                executionLock.unlock();
+        } catch (Throwable t) {
+            if (t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException || (t.getCause() instanceof InterruptedException)) {
+                Log.runtime(TAG, "其他任务2已停止运行");
+            } else {
+                Log.error(TAG + "运行出错：" + t);
+                Log.printStackTrace(t);
             }
-        });
+        } finally {
+            allFutures.clear();
+            isRunning.set(false);
+            executionLock.unlock();
+        }
     }
 
-    // 停止当前异步任务，中断执行线程 + 销毁线程池
-    @Override
-    public void stopTask() {
-        // 1. 中断所有正在运行的并行任务
+    private void awaitAllFutures() {
+        for (Future<?> f : allFutures) {
+            if (f == null) continue;
+            if (TaskScheduler.isStopped() || Thread.currentThread().isInterrupted()) {
+                cancelAllFutures();
+                return;
+            }
+            try {
+                f.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                cancelAllFutures();
+                return;
+            } catch (Throwable t) {
+                if (!(t instanceof java.util.concurrent.CancellationException)) {
+                    Log.printStackTrace(t);
+                }
+            }
+        }
+    }
+
+    private void cancelAllFutures() {
         for (Future<?> f : allFutures) {
             if (f != null && !f.isDone()) {
                 f.cancel(true);
             }
         }
         allFutures.clear();
+    }
+
+    // 停止当前异步任务，中断执行线程 + 销毁线程池
+    @Override
+    public void stopTask() {
+        // 1. 中断所有正在运行的并行任务
+        cancelAllFutures();
 
         // 2. 中断当前运行的主任务
         Future<?> future = currentFuture;
@@ -298,8 +318,7 @@ public class OtherTask2 extends ModelTask {
             taskExecutor = null;
         }
 
-        // 4. 重置状态并停止游戏中心后台协程
-        isRunning.set(false);
+        // 4. 停止游戏中心后台协程（isRunning 由 runJava 的 finally 随锁一起复位，避免竞态）
         GameCenterGold.Companion.stopPlayJob();
 
         // 5. 调用父类清理协程
@@ -312,7 +331,7 @@ public class OtherTask2 extends ModelTask {
         int completedGroups = 0;
         
         for (int i = 0; i < totalGroups; i++) {
-            if (Thread.currentThread().isInterrupted()) {
+            if (TaskScheduler.isStopped() || Thread.currentThread().isInterrupted()) {
                 break;
             }
             TaskGroup group = taskGroups.get(i);
@@ -324,26 +343,39 @@ public class OtherTask2 extends ModelTask {
                 int completedTasks = 0;
                 // 执行组内所有任务
                 for (TaskWrapper task : group.getTasks()) {
-                    if (Thread.currentThread().isInterrupted()) {
+                    if (TaskScheduler.isStopped() || Thread.currentThread().isInterrupted()) {
                         break;
                     }
                     try {
                         if (task.isAsync()) {
-                            // 并行异步执行
+                            // 懒创建支持并发的线程池（仅存在并行子任务时创建）
+                            ExecutorService exec = taskExecutor;
+                            if (exec == null || exec.isShutdown()) {
+                                exec = Executors.newCachedThreadPool();
+                                taskExecutor = exec;
+                            }
+                            if (TaskScheduler.isStopped() || Thread.currentThread().isInterrupted() || exec.isShutdown()) {
+                                break;
+                            }
+                            // 并行异步执行（本轮末尾 awaitAllFutures 收口）
                             Log.runtime(TAG, "启动并行任务: " + task.taskName());
-                            Future<?> asyncFuture = taskExecutor.submit(() -> {
-                                try {
-                                    task.task().run();
-                                } catch (Throwable t) {
-                                    if (t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException || (t.getCause() instanceof InterruptedException)) {
-                                        Log.runtime(TAG, "并行任务[" + task.taskName() + "]已停止");
-                                    } else {
-                                        Log.error(TAG, "并行任务[" + task.taskName() + "]异常: " + t.getMessage());
-                                        Log.printStackTrace(t);
+                            try {
+                                Future<?> asyncFuture = exec.submit(() -> {
+                                    try {
+                                        task.task().run();
+                                    } catch (Throwable t) {
+                                        if (t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException || (t.getCause() instanceof InterruptedException)) {
+                                            Log.runtime(TAG, "并行任务[" + task.taskName() + "]已停止");
+                                        } else {
+                                            Log.error(TAG, "并行任务[" + task.taskName() + "]异常: " + t.getMessage());
+                                            Log.printStackTrace(t);
+                                        }
                                     }
-                                }
-                            });
-                            allFutures.add(asyncFuture);
+                                });
+                                allFutures.add(asyncFuture);
+                            } catch (java.util.concurrent.RejectedExecutionException ignored) {
+                                break;
+                            }
                         } else {
                             // 顺序同步执行
                             task.execute();
@@ -361,13 +393,13 @@ public class OtherTask2 extends ModelTask {
                 completedGroups++;
                 //Log.runtime(TAG, "[" + group.getGroupName() + "]执行完成(" + completedTasks + "/" + group.getTasks().size() + "任务) [" + completedGroups + "/" + totalGroups + "组]");
                 
-                // 组间休息
-                try {
-                    Thread.sleep(5000); // 休息时间
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    Log.runtime(TAG, "任务已终止 (任务组间休息被中断)");
-                    break;
+                // 组间休息（最后一组无需再等待）
+                if (i + 1 < totalGroups) {
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(5000L);
+                    if (TaskScheduler.isStopped() || Thread.currentThread().isInterrupted()) {
+                        Log.runtime(TAG, "任务已终止 (任务组间休息被中断)");
+                        break;
+                    }
                 }
                 
             } catch (Exception e) {

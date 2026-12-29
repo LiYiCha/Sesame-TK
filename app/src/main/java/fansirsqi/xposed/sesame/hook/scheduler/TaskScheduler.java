@@ -238,8 +238,8 @@ public class TaskScheduler {
             Log.runtime("⚡ 开始执行");
             lastExecTime = currentTime;
 
-            boolean roundCompleted = fansirsqi.xposed.sesame.task.CoroutineTaskRunner.runMainRoundBlocking(targetUid);
-            if (roundCompleted && !isShuttingDown.get() && !isStopped.get() && !isPaused.get()) {
+            fansirsqi.xposed.sesame.task.CoroutineTaskRunner.runMainRoundBlocking(targetUid);
+            if (!isShuttingDown.get() && !isStopped.get() && !isPaused.get()) {
                 scheduleNextExecution(System.currentTimeMillis());
             }
 
