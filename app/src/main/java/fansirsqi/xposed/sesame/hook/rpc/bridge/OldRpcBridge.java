@@ -115,7 +115,9 @@ public class OldRpcBridge implements RpcBridge {
         for (int count = 0; count < tryCount; count++) {
             try {
                 RpcIntervalLimit.INSTANCE.enterIntervalLimit(method); // 进入 RPC 调用间隔限制
+                fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
                 Object response = invokeRpcCall(method, args); // 调用 RPC 方法
+                fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
                 return processResponse(rpcEntity, response, id, method, args, retryInterval); // 处理响应
             } catch (Throwable t) {
                 handleError(rpcEntity, t, method, id, args); // 处理错误

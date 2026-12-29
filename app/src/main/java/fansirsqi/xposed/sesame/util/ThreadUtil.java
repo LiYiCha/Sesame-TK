@@ -41,7 +41,9 @@ public class ThreadUtil {
             return;
         }
         try {
+            fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
             Thread.sleep(millis);
+            fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
         } catch (InterruptedException e) {
             // 恢复中断状态，让调用方可以检测到中断
             Thread.currentThread().interrupt();

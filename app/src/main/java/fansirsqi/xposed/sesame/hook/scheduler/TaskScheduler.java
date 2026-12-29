@@ -138,6 +138,7 @@ public class TaskScheduler {
 
         try {
             // 立即中断当前正在执行的主任务（cancel(true) 发送中断信号）
+            fansirsqi.xposed.sesame.task.CoroutineTaskRunner.cancelActiveRun();
             Future<?> runningTask = executingTask;
             executingTask = null;
 
@@ -237,13 +238,17 @@ public class TaskScheduler {
             Log.runtime("⚡ 开始执行");
             lastExecTime = currentTime;
 
-            ModelTask.startAllTask(false);
-            scheduleNextExecution(lastExecTime);
+            boolean roundCompleted = fansirsqi.xposed.sesame.task.CoroutineTaskRunner.runMainRoundBlocking(targetUid);
+            if (roundCompleted && !isShuttingDown.get() && !isStopped.get() && !isPaused.get()) {
+                scheduleNextExecution(System.currentTimeMillis());
+            }
 
         } catch (Exception e) {
             Log.runtime(TAG, "❌执行异常");
             Log.printStackTrace(TAG, e);
-            scheduleNextExecution(System.currentTimeMillis());
+            if (!isShuttingDown.get() && !isStopped.get() && !isPaused.get()) {
+                scheduleNextExecution(System.currentTimeMillis());
+            }
         }
     }
 

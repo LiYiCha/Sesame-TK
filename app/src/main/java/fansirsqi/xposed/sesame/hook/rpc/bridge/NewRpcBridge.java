@@ -132,6 +132,7 @@ public class NewRpcBridge implements RpcBridge {
                 count++;
                 try {
                     RpcIntervalLimit.INSTANCE.enterIntervalLimit(rpcEntity.getRequestMethod());
+                    fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
                     newRpcCallMethod.invoke(
                             newRpcInstance, rpcEntity.getRequestMethod(), false, false, "json", parseObjectMethod.invoke(null, rpcEntity.getRpcFullRequestData()), "", null, true, false, 0, false, "", null, null, null, Proxy.newProxyInstance(loader, bridgeCallbackClazzArray, (proxy, innerMethod, args) -> {
                                 if ("equals".equals(innerMethod.getName())) {
@@ -144,6 +145,7 @@ public class NewRpcBridge implements RpcBridge {
                                     return "Proxy for " + bridgeCallbackClazzArray[0].getName();
                                 }
                                 if (args != null && args.length == 1 && "sendJSONResponse".equals(innerMethod.getName())) {
+                                    fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
                                     try {
                                         Object obj = args[0];
                                         rpcEntity.setResponseObject(obj, (String) XposedHelpers.callMethod(obj, "toJSONString"));

@@ -45,6 +45,17 @@ import java.util.concurrent.atomic.AtomicReference
  * @author Sesame-TK Team
  */
 abstract class ModelTask : Model() {
+    /**
+     * 任务单轮执行结果状态，供统一调度器统计与后续依赖判定使用
+     */
+    enum class TaskExecutionOutcome {
+        SUCCESS,
+        FAILED,
+        SKIPPED,
+        CANCELLED,
+        TIMED_OUT
+    }
+
     /** 任务协程作用域 */
     private var taskScope: CoroutineScope? = null
 
@@ -69,6 +80,23 @@ abstract class ModelTask : Model() {
      */
     @Volatile
     private var runGeneration = 0
+
+    /** 当前执行轮次的底层工作线程引用，用于超时或停止时强制中断 */
+    @Volatile
+    private var activeWorkerThread: Thread? = null
+
+    /** 最近一次活动时间（启动/RPC/休眠心跳），用于检测无响应假死 */
+    @Volatile
+    private var lastActivityAtMs: Long = 0L
+
+    fun touchActivity() {
+        lastActivityAtMs = System.currentTimeMillis()
+    }
+
+    fun idleDurationMs(nowMs: Long = System.currentTimeMillis()): Long {
+        val last = lastActivityAtMs
+        return if (last <= 0L) 0L else (nowMs - last).coerceAtLeast(0L)
+    }
 
     /** 当前是否正在执行（供 Java 端读取） */
     fun isTaskRunning(): Boolean = isRunning
@@ -280,9 +308,12 @@ abstract class ModelTask : Model() {
                 val generation = runGeneration
                 try {
                     isRunning = true
+                    touchActivity()
                     addRunCents()
                     setStatusTextExec(getName())
-                    executeMultiRoundTask(rounds)
+                    withContext(activeTaskThreadLocal.asContextElement(this@ModelTask)) {
+                        executeMultiRoundTask(rounds)
+                    }
                 } catch (_: CancellationException) {
                     // 协程取消属于正常控制流程（如停止任务/切换用户），不视为错误
                     Log.runtime(TAG, "任务被取消: ${getName()}")
@@ -298,6 +329,55 @@ abstract class ModelTask : Model() {
                         } catch (t: Throwable) {
                             Log.printStackTrace("保存状态异常", t)
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 供统一编排器调用的单轮执行入口：带互斥保护、活动心跳与精确结果返回。
+     * 不因网络抖动或息屏异常自动暂挂模块，避免后台受限场景误停业务。
+     */
+    suspend fun runRoundForRunner(): TaskExecutionOutcome {
+        if (TaskScheduler.isStopped()) {
+            return TaskExecutionOutcome.CANCELLED
+        }
+        return executionMutex.withLock {
+            if (TaskScheduler.isStopped()) {
+                return@withLock TaskExecutionOutcome.CANCELLED
+            }
+            if (isRunning) {
+                Log.runtime(TAG, "任务 ${getName()} 正在运行，跳过本轮重复调度")
+                return@withLock TaskExecutionOutcome.SKIPPED
+            }
+            if (!isEnable || check() != true) {
+                return@withLock TaskExecutionOutcome.SKIPPED
+            }
+            val generation = runGeneration
+            try {
+                isRunning = true
+                touchActivity()
+                addRunCents()
+                setStatusTextExec(getName())
+                withContext(activeTaskThreadLocal.asContextElement(this@ModelTask)) {
+                    executeMultiRoundTask(1)
+                }
+                TaskExecutionOutcome.SUCCESS
+            } catch (_: CancellationException) {
+                Log.runtime(TAG, "任务被取消: ${getName()}")
+                TaskExecutionOutcome.CANCELLED
+            } catch (e: Throwable) {
+                Log.printStackTrace("runRoundForRunner err: ${getName()}", e)
+                TaskExecutionOutcome.FAILED
+            } finally {
+                if (generation == runGeneration) {
+                    isRunning = false
+                    updateNextExecText(-1)
+                    try {
+                        Status.save(java.util.Calendar.getInstance(), true)
+                    } catch (t: Throwable) {
+                        Log.printStackTrace("保存状态异常", t)
                     }
                 }
             }
@@ -361,9 +441,12 @@ abstract class ModelTask : Model() {
                 childTaskMap.clear()
                 try {
                     isRunning = true
+                    touchActivity()
                     addRunCents()
                     setStatusTextExec(getName())
-                    executeMultiRoundTask(rounds)
+                    withContext(activeTaskThreadLocal.asContextElement(this@ModelTask)) {
+                        executeMultiRoundTask(rounds)
+                    }
                 } catch (_: CancellationException) {
                     Log.runtime(TAG, "任务被取消: ${getName()}")
                 } catch (e: Exception) {
@@ -431,7 +514,10 @@ abstract class ModelTask : Model() {
 
         try {
             CoroutineScope(Dispatchers.IO + childJob).launch {
-                workerThread.set(Thread.currentThread())
+                val currentThread = Thread.currentThread()
+                workerThread.set(currentThread)
+                activeWorkerThread = currentThread
+                touchActivity()
                 try {
                     run()
                     outcome.complete(null)
@@ -439,6 +525,8 @@ abstract class ModelTask : Model() {
                     outcome.complete(e)
                 } catch (t: Throwable) {
                     outcome.complete(t)
+                } finally {
+                    activeWorkerThread = null
                 }
             }
 
@@ -483,6 +571,36 @@ abstract class ModelTask : Model() {
         if (worker.isAlive) {
             Log.runtime(TAG, "⚠ 任务线程持续未响应中断，剩余部分将随该线程自行结束: ${getName()}")
         }
+    }
+
+    /**
+     * 取消本任务并有界等待工作线程退出（全局停止/暂停时使用）
+     */
+    suspend fun stopTaskAndWait(timeoutMs: Long = 3_000L): Boolean {
+        stopTask()
+        return awaitWorkerExit(timeoutMs)
+    }
+
+    /**
+     * 仅中断当前轮次工作线程而不销毁 taskScope，保留已调度的延迟子任务（如蹲点收取）
+     */
+    suspend fun interruptCurrentRoundWorker(timeoutMs: Long = 3_000L): Boolean {
+        runGeneration++
+        isRunning = false
+        return awaitWorkerExit(timeoutMs)
+    }
+
+    private suspend fun awaitWorkerExit(timeoutMs: Long): Boolean {
+        val worker = activeWorkerThread ?: return true
+        if (!worker.isAlive) return true
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(200L)
+        withContext(NonCancellable) {
+            while (worker.isAlive && System.currentTimeMillis() < deadline) {
+                worker.interrupt()
+                delay(CANCEL_CHECK_INTERVAL_MS)
+            }
+        }
+        return !worker.isAlive
     }
 
     /**
@@ -768,6 +886,14 @@ abstract class ModelTask : Model() {
         /** 强制停止工作线程的最长等待时间（毫秒） */
         private const val FORCE_STOP_TIMEOUT_MS = 10_000L
 
+        /** 跨协程/线程传播的当前执行任务，供 RPC 与休眠更新活动心跳 */
+        private val activeTaskThreadLocal = ThreadLocal<ModelTask?>()
+
+        @JvmStatic
+        fun touchCurrentActivity() {
+            activeTaskThreadLocal.get()?.touchActivity()
+        }
+
         /** 全局任务管理器协程作用域 */
         private val globalTaskScope = CoroutineScope(
             Dispatchers.Default + SupervisorJob() + CoroutineName("GlobalTaskManager")
@@ -864,6 +990,7 @@ abstract class ModelTask : Model() {
                 }
             }
             startupJob?.cancel()
+            CoroutineTaskRunner.cancelActiveRun()
 
             for (model in modelArray) {
                 if (model is ModelTask) {

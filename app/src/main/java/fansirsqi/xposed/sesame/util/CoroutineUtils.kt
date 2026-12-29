@@ -1,6 +1,7 @@
 package fansirsqi.xposed.sesame.util
 
 import fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler
+import fansirsqi.xposed.sesame.task.ModelTask
 import kotlinx.coroutines.*
 
 /**
@@ -23,7 +24,9 @@ object CoroutineUtils {
             throw CancellationException("任务已被用户停止，终止延迟等待")
         }
         try {
+            ModelTask.touchCurrentActivity()
             delay(millis)
+            ModelTask.touchCurrentActivity()
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -52,6 +55,7 @@ object CoroutineUtils {
             if (TaskScheduler.isStopped()) {
                 throw CancellationException("任务已被用户停止，终止延迟等待")
             }
+            ModelTask.touchCurrentActivity()
             val step = if (remaining > SLEEP_CHUNK_MS) SLEEP_CHUNK_MS else remaining
             try {
                 runBlocking {

@@ -72,6 +72,18 @@ public class BaseModel extends Model {
             new ListModelField.ListJoinCommaToStringModelField("modelSleepTime", "模块休眠时间(范围|关闭:-1)", ListUtil.newArrayList("0100-0540"));
 
     /**
+     * 单轮任务最大并发数（默认 2）
+     */
+    @Getter
+    public static final IntegerModelField taskMaxConcurrency =
+            new IntegerModelField("taskMaxConcurrency", "任务并发数(1-4)", 2, 1, 4);
+    /**
+     * 单任务连续无活动心跳的超时上限（秒，默认 0 关闭；息屏/后台受限时避免误中断）
+     */
+    @Getter
+    public static final IntegerModelField taskIdleTimeoutSec =
+            new IntegerModelField("taskIdleTimeoutSec", "单任务无响应超时(秒|0关闭)", 0, 0, 1800);
+    /**
      * 定时任务模式选择
      */
     @Getter
@@ -210,6 +222,8 @@ public class BaseModel extends Model {
         saveHotApplyOnly.setHidden(true);
         modelFields.addField(saveHotApplyOnly);
         modelFields.addField(checkInterval);//执行间隔时间
+        modelFields.addField(taskMaxConcurrency);//任务并发数
+        modelFields.addField(taskIdleTimeoutSec);//单任务无响应超时
         modelFields.addField(modelSleepTime);//模块休眠时间范围
         modelFields.addField(execAtTimeList);//定时执行的时间点列表
         modelFields.addField(wakenAtTimeList);//定时唤醒的时间点列表
