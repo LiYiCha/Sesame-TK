@@ -1986,6 +1986,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         flag: String,
         preCondition: JsonPredicate<JSONObject?>?
     ) = withContext(Dispatchers.Default) {
+        val helpFriendCandidates = if (flag != "pk") ConcurrentHashMap<String, Int>() else null
         try {
 //            Log.runtime(TAG, "开始处理$rankingName...")
             val tc = TimeCounter(TAG)
@@ -2039,7 +2040,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
 //            Log.runtime(TAG, "开始处理" + rankingName + "前20位好友...")
             val friendRanking = rankingObject.optJSONArray("friendRanking")
             if (friendRanking != null) {
-                processFriendsEnergyCoroutine(friendRanking, flag, "${rankingName}前20位")
+                processFriendsEnergyCoroutine(friendRanking, flag, "${rankingName}前20位", helpFriendCandidates)
             }
 //            tc.countDebug("处理" + rankingName + "靠前的好友")
             // 分批并行处理后续的（协程版本）
@@ -2086,7 +2087,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                     // 串行执行：等待当前批次完成再处理下一批次
 //                    //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 开始处理...")
                     try {
-                        processFriendsEnergyCoroutine(batch, flag, "批次$currentBatchNum")
+                        processFriendsEnergyCoroutine(batch, flag, "批次$currentBatchNum", helpFriendCandidates)
                         //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 处理完成")
                     } catch (e: CancellationException) {
                         Log.runtime(TAG, "[批次$currentBatchNum/$batches] 被取消")
@@ -2108,7 +2109,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                 val currentBatchNum = ++batchCount
 //                //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 开始处理...")
                 try {
-                    processFriendsEnergyCoroutine(idList, flag, "批次$currentBatchNum")
+                    processFriendsEnergyCoroutine(idList, flag, "批次$currentBatchNum", helpFriendCandidates)
                     //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 处理完成")
                 } catch (e: CancellationException) {
                     Log.runtime(TAG, "[批次$currentBatchNum/$batches] 被取消")
@@ -2123,6 +2124,10 @@ class AntForest : ModelTask(), EnergyCollectCallback {
             throw e // 重新抛出，让协程系统处理
         } catch (e: Exception) {
             Log.printStackTrace(TAG, "collectRankings 异常", e)
+        } finally {
+            if (helpFriendCandidates != null && helpFriendCandidates.isNotEmpty() && !errorWait && isActive) {
+                protectFriendEnergyCandidates(helpFriendCandidates)
+            }
         }
     }
 
@@ -2423,7 +2428,8 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     private suspend fun processFriendsEnergyCoroutine(
         friendSource: Any,
         flag: String,
-        sourceName: String = "好友"
+        sourceName: String = "好友",
+        helpFriendCandidates: ConcurrentHashMap<String, Int>? = null
     ) = withContext(Dispatchers.Default) {
         try {
             if (errorWait) return@withContext
@@ -2484,7 +2490,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                     concurrencyLimiter.acquire()
                     try {
                         // 直接调用内部方法，减少一层包装以提高性能
-                        processEnergyInternal(friendObj, flag)
+                        processEnergyInternal(friendObj, flag, helpFriendCandidates)
                     } catch (e: Exception) {
                         Log.error(TAG+"处理好友异常:"+ e)
                     } finally {
@@ -2517,7 +2523,11 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param flag 标记是普通好友还是PK好友
      */
     @Throws(Exception::class)
-    private fun processEnergyInternal(obj: JSONObject, flag: String?) {
+    private fun processEnergyInternal(
+        obj: JSONObject,
+        flag: String?,
+        helpFriendCandidates: ConcurrentHashMap<String, Int>? = null
+    ) {
         if (errorWait) return
         val userId = obj.getString("userId")
         if (userId == selfId) return  // 跳过自己
@@ -2567,7 +2577,11 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                         userHomeObj = queryFriendHome(userId, null)
                     }
                     if (userHomeObj != null) {
-                        protectFriendEnergy(userHomeObj)
+                        if (helpFriendCandidates != null) {
+                            recordHelpFriendCandidate(userHomeObj, helpFriendCandidates)
+                        } else {
+                            protectFriendEnergy(userHomeObj)
+                        }
                     }
                 }
             }
@@ -2635,6 +2649,63 @@ class AntForest : ModelTask(), EnergyCollectCallback {
             }
         } catch (e: Exception) {
             Log.printStackTrace(e)
+        }
+    }
+
+    /** 记录可复活能量候选好友，待本轮扫描结束后按能量降序复活 */
+    private fun recordHelpFriendCandidate(
+        userHomeObj: JSONObject,
+        candidates: ConcurrentHashMap<String, Int>
+    ) {
+        try {
+            val wateringBubbles = userHomeObj.optJSONArray("wateringBubbles") ?: return
+            val userEnergy = userHomeObj.optJSONObject("userEnergy") ?: return
+            val userId = userEnergy.optString("userId", "")
+            if (userId.isEmpty() || userId == selfId) return
+            var bestEnergy = -1
+            for (j in 0..<wateringBubbles.length()) {
+                val wateringBubble = wateringBubbles.optJSONObject(j) ?: continue
+                if ("fuhuo" != wateringBubble.optString("bizType")) continue
+                if (wateringBubble.optJSONObject("extInfo")?.optInt("restTimes", 0) == 0) {
+                    Status.protectBubbleToday(selfId)
+                    return
+                }
+                if (!wateringBubble.optBoolean("canProtect")) continue
+                val fullEnergy = wateringBubble.optInt("fullEnergy", 0)
+                if (fullEnergy > bestEnergy) {
+                    bestEnergy = fullEnergy
+                }
+            }
+            if (bestEnergy >= 0) {
+                candidates.merge(userId, bestEnergy) { oldVal, newVal -> maxOf(oldVal, newVal) }
+            }
+        } catch (e: Exception) {
+            Log.printStackTrace(e)
+        }
+    }
+
+    /** 按可复活能量降序执行复活（最多取前 20 位候选并重查最新主页） */
+    private fun protectFriendEnergyCandidates(candidates: ConcurrentHashMap<String, Int>) {
+        if (candidates.isEmpty() || !Status.canProtectBubbleToday(selfId) || errorWait) return
+        val sorted = candidates.entries
+            .sortedByDescending { it.value }
+            .take(HELP_FRIEND_COLLECT_CANDIDATE_LIMIT)
+        for ((userId, _) in sorted) {
+            if (!Status.canProtectBubbleToday(selfId) || errorWait || Thread.currentThread().isInterrupted) break
+            try {
+                val latestHome = queryFriendHome(userId, null)
+                if (latestHome == null) {
+                    GlobalThreadPools.sleepCompat(300)
+                    continue
+                }
+                protectFriendEnergy(latestHome)
+                val bubbles = latestHome.optJSONArray("wateringBubbles")
+                if (bubbles == null || bubbles.length() == 0) {
+                    GlobalThreadPools.sleepCompat(300)
+                }
+            } catch (e: Exception) {
+                Log.printStackTrace(e)
+            }
         }
     }
 
@@ -5105,6 +5176,9 @@ class AntForest : ModelTask(), EnergyCollectCallback {
 
         /** 背包缺卡后暂缓重复检查时长（毫秒） */
         private const val PROP_MISS_COOLDOWN_MS = 10 * 60_000L
+
+        /** 单轮复活能量降序候选上限 */
+        private const val HELP_FRIEND_COLLECT_CANDIDATE_LIMIT = 20
         @JvmField
         var giveEnergyRainList: SelectModelField? = null //能量雨赠送列表
         var medicalHealthOption: SelectModelField? = null //医疗健康选项

@@ -18,6 +18,12 @@ public class AntDodoRpcCall {
                 "[{}]");
     }
 
+    /** 领取物种开奖能量 */
+    public static String provideEnergy(String userId) {
+        return RequestManager.requestString("alipay.antdodo.rpc.provideEnergy",
+                "[{\"source\":\"ANTDODO_COMBO_REVEAL_ENERGY\",\"userId\":\"" + userId + "\"}]");
+    }
+
     /** 刮卡 */
     public static String scratchCard(String animalId, String bookId, String cardInstanceId) {
         return RequestManager.requestString("alipay.antdodo.rpc.h5.scratchCard",

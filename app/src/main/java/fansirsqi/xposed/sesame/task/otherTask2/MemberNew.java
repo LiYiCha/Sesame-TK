@@ -100,7 +100,9 @@ public class MemberNew extends BaseCommTask {
             Log.runtime(TAG, "距离上次执行间隔，还需等待" + remainingTime + "分钟，跳过本次调用");
             return;
         }
-        if (Status.hasTemporaryStatusValid("MemberNew_1009")) {
+        boolean mainCooling = Status.hasTemporaryStatusValid("MemberNew_1009");
+        boolean boxCooling = Status.hasTemporaryStatusValid("MemberNew_Box_1009");
+        if (mainCooling && boxCooling && Status.hasFlagToday(GAME60S_FLAG)) {
             long remainingTime = Status.getTemporaryStatusRemainingMinutes("MemberNew_1009");
             Log.runtime(TAG, "服务器限流冷却中，还需等待" + remainingTime + "分钟，跳过本次调用");
             return;
@@ -122,8 +124,8 @@ public class MemberNew extends BaseCommTask {
             hasEmptyTask = true;
             
             boolean initSuccess = false;
-            // 1. 初始化会员中心
-            if (!Status.hasTemporaryStatusValid("MemberNew_1009") && initMemberCenterSafe() && !hasError1009) {
+            // 1. 初始化会员中心（主任务冷却时不阻塞独立的宝箱/浮球与游戏试玩）
+            if (!mainCooling && initMemberCenterSafe() && !hasError1009) {
                 initSuccess = true;
                 // 2. 处理签到
                 if (handleSignInSafe() && !hasError1009) {
@@ -135,10 +137,18 @@ public class MemberNew extends BaseCommTask {
                     handleTaskListsSafe();
                 } else {
                     handBox();
+                    handleGame60sSafe();
                 }
             } else {
-                // 会员任务限流冷却时，仍可独立尝试首页宝箱/视频浮球
+                if (mainCooling) {
+                    long remainingTime = Status.getTemporaryStatusRemainingMinutes("MemberNew_1009");
+                    Log.runtime(TAG, "主任务限流冷却中（剩余" + remainingTime + "分钟），仅尝试独立宝箱/浮球与试玩任务");
+                }
+                // 会员任务限流冷却时，仍独立尝试首页宝箱/视频浮球与未完成的试玩任务
                 handBox();
+                if (!hasError1009) {
+                    handleGame60sSafe();
+                }
             }
             
             if (initSuccess && !hasError1009) {
@@ -154,6 +164,11 @@ public class MemberNew extends BaseCommTask {
             if (hasError1009) {
                 cooldownTime = COOLDOWN_ERROR_MS;
                 cooldownReason = "触发1009错误";
+            } else if (mainCooling) {
+                Long mainExpiry = Status.getTemporaryStatusExpiry("MemberNew_1009");
+                long remainMs = mainExpiry != null ? mainExpiry - System.currentTimeMillis() : COOLDOWN_ERROR_MS;
+                cooldownTime = Math.min(COOLDOWN_ERROR_MS, Math.max(remainMs, 5 * 60_000L));
+                cooldownReason = "主任务限流冷却中";
             } else if (hasEmptyTask && !hasCompletedTask) {
                 cooldownTime = COOLDOWN_ERROR_MS;
                 cooldownReason = "任务列表为空";

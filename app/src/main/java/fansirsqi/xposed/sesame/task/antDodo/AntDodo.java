@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import fansirsqi.xposed.sesame.data.Status;
 import fansirsqi.xposed.sesame.entity.AlipayUser;
 import fansirsqi.xposed.sesame.model.ModelFields;
 import fansirsqi.xposed.sesame.model.ModelGroup;
@@ -64,6 +65,7 @@ public class AntDodo extends ModelTask {
 
     private BooleanModelField autoGenerateBook;
     private BooleanModelField scratchCard;
+    private BooleanModelField comboRevealEnergy;
     @Override
     public ModelFields getFields() {
         ModelFields modelFields = new ModelFields();
@@ -78,6 +80,7 @@ public class AntDodo extends ModelTask {
         modelFields.addField(usePropUNIVERSALCARDType = new ChoiceModelField("usePropUNIVERSALCARDType", "万能卡 | 使用方式", UniversalCardUseType.EXCLUDE_CURRENT, UniversalCardUseType.nickNames));
         modelFields.addField(autoGenerateBook = new BooleanModelField("autoGenerateBook", "自动合成图鉴", false));
         modelFields.addField(scratchCard = new BooleanModelField("scratchCard", "自动刮卡", false));
+        modelFields.addField(comboRevealEnergy = new BooleanModelField("comboRevealEnergy", "开奖能量 | 开启", false));
         return modelFields;
     }
     @Override
@@ -90,8 +93,11 @@ public class AntDodo extends ModelTask {
             if (collectToFriend.getValue()) {
                 collectToFriend();
             }
-            if(autoGenerateBook.getValue()){
+            if (autoGenerateBook.getValue()) {
                 autoGenerateBook();//自动 兑换
+            }
+            if (comboRevealEnergy != null && comboRevealEnergy.getValue()) {
+                claimComboRevealEnergy();
             }
         } catch (Throwable t) {
             Log.printStackTrace(TAG,"start Dodo.run err:", t);
@@ -112,6 +118,48 @@ public class AntDodo extends ModelTask {
         long endTimeStep = TimeUtil.timeToStamp(endDate);
         return timeStep < endTimeStep && (endTimeStep - timeStep) < 691200000L;
     }
+    /**
+     * 领取物种开奖能量：首页 combination.revealStatus 为 CLAIMABLE 时调用 provideEnergy。
+     */
+    private void claimComboRevealEnergy() {
+        if (Status.hasFlagToday("dodo::comboRevealEnergy")) {
+            return;
+        }
+        try {
+            JSONObject jo = new JSONObject(AntDodoRpcCall.homePage());
+            if (!ResChecker.checkRes(TAG, jo)) {
+                return;
+            }
+            JSONObject data = jo.optJSONObject("data");
+            JSONObject combination = data == null ? null : data.optJSONObject("combination");
+            if (combination == null || !"CLAIMABLE".equals(combination.optString("revealStatus"))) {
+                return;
+            }
+            String userId = UserMap.getCurrentUid();
+            if (userId == null || userId.isEmpty()) {
+                return;
+            }
+            JSONObject claimJo = new JSONObject(AntDodoRpcCall.provideEnergy(userId));
+            String resultDesc = claimJo.optString("resultDesc", "");
+            String resultCode = claimJo.optString("resultCode", "");
+            if (resultDesc.contains("已领") || resultDesc.contains("重复")
+                    || resultCode.contains("ALREADY") || resultCode.contains("RECEIVED")) {
+                Status.setFlagToday("dodo::comboRevealEnergy");
+                return;
+            }
+            if (ResChecker.checkRes(TAG, claimJo)) {
+                JSONObject result = claimJo.optJSONObject("data");
+                int energyValue = result == null ? 0 : result.optInt("energyValue", 0);
+                if (energyValue > 0) {
+                    Log.forest("神奇物种🦕开奖能量获得" + energyValue + "g能量");
+                }
+                Status.setFlagToday("dodo::comboRevealEnergy");
+            }
+        } catch (Throwable t) {
+            Log.printStackTrace(TAG, "claimComboRevealEnergy err:", t);
+        }
+    }
+
     private void collect() {
         try {
             JSONObject jo = new JSONObject(AntDodoRpcCall.queryAnimalStatus());
