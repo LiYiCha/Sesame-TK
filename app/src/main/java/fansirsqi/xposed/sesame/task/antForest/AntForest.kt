@@ -123,6 +123,13 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     @Volatile
     private var robExpandCardEndTime: Long = 0
 
+    /** 背包缺卡后的短时退避截止时间，避免收集每个好友时重复查询背包与首页 */
+    @Volatile
+    private var stealthCardMissUntilMs: Long = 0
+
+    @Volatile
+    private var robExpandCardMissUntilMs: Long = 0
+
     /** lzw add begin */
     @Volatile
     private var monday = false
@@ -1077,6 +1084,8 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         taskCount.set(0) // 重置任务计数
         // 每日重置时清空频率限制记录，让所有好友都有新的机会
         ForestUtil.clearAllFrequencyLimits()
+        stealthCardMissUntilMs = 0L
+        robExpandCardMissUntilMs = 0L
         Log.runtime(TAG, "任务计数器已重置")
     }
 
@@ -3538,9 +3547,9 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                 )
 
             val needrobExpand =
-                robExpandCard!!.value != ApplyPropType.CLOSE && robExpandCardEndTime < now
+                robExpandCard!!.value != ApplyPropType.CLOSE && robExpandCardEndTime < now && now >= robExpandCardMissUntilMs
             val needStealth =
-                stealthCard!!.value != ApplyPropType.CLOSE && stealthEndTime < now
+                stealthCard!!.value != ApplyPropType.CLOSE && stealthEndTime < now && now >= stealthCardMissUntilMs
 
             // 保护罩判断
             val needShield =
@@ -3551,9 +3560,16 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                 (energyBombCardType!!.value != ApplyPropType.CLOSE) && shieldCard!!.value == ApplyPropType.CLOSE
                         && shouldRenewEnergyBomb(energyBombCardEndTime, now)
 
-            val needBubbleBoostCard = bubbleBoostCard!!.value != ApplyPropType.CLOSE
+            val needBubbleBoostCard =
+                bubbleBoostCard!!.value != ApplyPropType.CLOSE && hasPendingBubbleBoostTime(now)
 
-            if (needDouble || needStealth || needShield || needEnergyBombCard || needrobExpand || needBubbleBoostCard) {
+            if (needBubbleBoostCard) {
+                useCardBoot(bubbleBoostTime!!.value, "加速卡") {
+                    this.useBubbleBoostCard()
+                }
+            }
+
+            if (needDouble || needStealth || needShield || needEnergyBombCard || needrobExpand) {
                 Log.runtime(
                     TAG, "道具使用检查: needDouble=" + needDouble + ", needrobExpand=" + needrobExpand +
                             ", needStealth=" + needStealth + ", needShield=" + needShield +
@@ -3561,19 +3577,20 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                 )
                 synchronized(doubleCardLockObj) {
                     val bagObject = queryPropList()
-                    // Log.runtime(TAG, "bagObject=" + (bagObject == null ? "null" : bagObject.toString()));
-                    if (needDouble) useDoubleCard(bagObject!!) // 使用双击卡
+                    if (bagObject == null) {
+                        Log.runtime(TAG, "背包查询返回空，跳过本次道具使用检查")
+                        return
+                    }
+                    if (needDouble) useDoubleCard(bagObject) // 使用双击卡
 
-                    if (needrobExpand) userobExpandCard() // 使用1.1倍能量卡
+                    if (needrobExpand && !userobExpandCard(bagObject)) {
+                        robExpandCardMissUntilMs = System.currentTimeMillis() + PROP_MISS_COOLDOWN_MS
+                    }
 
-                    if (needStealth) useStealthCard(bagObject) // 使用隐身卡
+                    if (needStealth && !useStealthCard(bagObject)) {
+                        stealthCardMissUntilMs = System.currentTimeMillis() + PROP_MISS_COOLDOWN_MS
+                    }
 
-                    if (needBubbleBoostCard) useCardBoot(
-                        bubbleBoostTime!!.value,
-                        "加速卡"
-                    ) {
-                        this.useBubbleBoostCard()
-                    } // 使用加速卡
                     if (needShield) {
                         Log.runtime(TAG, "尝试使用保护罩")
                         useShieldCard(bagObject)
@@ -3589,6 +3606,19 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         } catch (e: Exception) {
             Log.printStackTrace(e)
         }
+    }
+
+    private fun hasPendingBubbleBoostTime(now: Long): Boolean {
+        val times = bubbleBoostTime?.value ?: return false
+        for (targetTimeStr in times) {
+            if ("-1" == targetTimeStr) return false
+            val targetTimeCalendar = TimeUtil.getTodayCalendarByTimeStr(targetTimeStr) ?: continue
+            val targetTime = targetTimeCalendar.timeInMillis
+            if (now <= targetTime && !hasChildTask("TAGET|$targetTime")) {
+                return true
+            }
+        }
+        return false
     }
 
     fun useCardBoot(targetTimeValue: MutableList<String?>, propName: String?, func: Runnable) {
@@ -4500,7 +4530,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      *
      * @param bagObject 背包的JSON对象
      */
-    private fun useStealthCard(bagObject: JSONObject?) {
+    private fun useStealthCard(bagObject: JSONObject?): Boolean {
         val config = PropConfig(
             "隐身卡",
             arrayOf<String>("LIMIT_TIME_STEALTH_CARD", "STEALTH_CARD"),
@@ -4508,7 +4538,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
             { this.exchangeStealthCard() },
             { time: Long? -> stealthEndTime = time!! + TimeFormatter.ONE_DAY_MS }
         )
-        usePropTemplate(bagObject, config, stealthCardConstant!!.value)
+        return usePropTemplate(bagObject, config, stealthCardConstant!!.value)
     }
 
 
@@ -4727,19 +4757,23 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 使用1.1倍能量卡道具
      * 功能：增加能量收取倍数，收取好友能量时获得1.1倍效果
      */
-    private fun userobExpandCard(bag: JSONObject? = queryPropList()) {
+    private fun userobExpandCard(bag: JSONObject? = queryPropList()): Boolean {
+        var used = false
         try {
             var jo = findPropBag(bag, "VITALITY_ROB_EXPAND_CARD_1.1_3DAYS")
             if (jo != null && usePropBag(jo)) {
                 robExpandCardEndTime = System.currentTimeMillis() + 1000 * 60 * 5
+                used = true
             }
             jo = findPropBag(bag, "SHAMO_ROB_EXPAND_CARD_1.5_1DAYS")
             if (jo != null && usePropBag(jo)) {
                 robExpandCardEndTime = System.currentTimeMillis() + 1000 * 60 * 5
+                used = true
             }
         } catch (th: Throwable) {
-            Log.printStackTrace(TAG, "useBubbleBoostCard err", th)
+            Log.printStackTrace(TAG, "userobExpandCard err", th)
         }
+        return used
     }
 
     private suspend fun useEnergyRainChanceCard() {
@@ -4976,11 +5010,11 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param config       道具配置
      * @param constantMode 是否开启永动机模式
      */
-    private fun usePropTemplate(bagObject: JSONObject?, config: PropConfig, constantMode: Boolean) {
+    private fun usePropTemplate(bagObject: JSONObject?, config: PropConfig, constantMode: Boolean): Boolean {
         try {
             if (config.condition != null && !config.condition.get()!!) {
                 Log.runtime(TAG, "不满足使用" + config.propName + "的条件")
-                return
+                return false
             }
             Log.runtime(TAG, "尝试使用" + config.propName + "...")
             // 按优先级查找道具
@@ -5006,19 +5040,22 @@ class AntForest : ModelTask(), EnergyCollectCallback {
                     val propType = propObj.optString("propType")
                     if ("ENERGY_DOUBLE_CLICK" == propType && !hasDoubleCardTime()) {
                         Log.runtime(TAG, "跳过双击卡[$propType]，当前不在指定使用时间段内")
-                        return
+                        return false
                     }
                 }
                 Log.runtime(TAG, "找到" + config.propName + "，准备使用: " + propObj)
                 if (usePropBag(propObj)) {
                     config.endTimeUpdater?.accept(System.currentTimeMillis())
+                    return true
                 }
+                return false
             } else {
                 Log.runtime(TAG, "背包中未找到任何可用的" + config.propName)
-                updateSelfHomePage()
+                return false
             }
         } catch (th: Throwable) {
             handleException("use" + config.propName, th)
+            return false
         }
     }
 
@@ -5065,6 +5102,9 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         // 保持向后兼容
         /** 保护罩续写阈值（HHmm），例如 2359 表示 23小时59分  */
         private const val SHIELD_RENEW_THRESHOLD_HHMM = 2359
+
+        /** 背包缺卡后暂缓重复检查时长（毫秒） */
+        private const val PROP_MISS_COOLDOWN_MS = 10 * 60_000L
         @JvmField
         var giveEnergyRainList: SelectModelField? = null //能量雨赠送列表
         var medicalHealthOption: SelectModelField? = null //医疗健康选项

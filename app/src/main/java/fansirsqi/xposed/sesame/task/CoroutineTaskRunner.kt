@@ -9,15 +9,8 @@ import fansirsqi.xposed.sesame.model.Model
 import fansirsqi.xposed.sesame.task.ModelTask.TaskExecutionOutcome
 import fansirsqi.xposed.sesame.task.ancientTree.AncientTree
 import fansirsqi.xposed.sesame.task.antCooperate.AntCooperate
-import fansirsqi.xposed.sesame.task.antDodo.AntDodo
-import fansirsqi.xposed.sesame.task.antFarm.AntFarm
 import fansirsqi.xposed.sesame.task.antForest.AntForest
-import fansirsqi.xposed.sesame.task.antMember.AntMember
-import fansirsqi.xposed.sesame.task.antOcean.AntOcean
-import fansirsqi.xposed.sesame.task.antOrchard.AntOrchard
 import fansirsqi.xposed.sesame.task.antSports.AntSports
-import fansirsqi.xposed.sesame.task.otherTask.OtherTask
-import fansirsqi.xposed.sesame.task.otherTask2.OtherTask2
 import fansirsqi.xposed.sesame.task.reserve.Reserve
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.maps.UserMap
@@ -30,9 +23,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,20 +34,20 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 统一协程任务编排器：
- * 1. 按模块依赖划分为有序批次，前序批次完成后再启动后续依赖模块
- * 2. 通过 Semaphore 限制最大并发数，独立任务可跨批补位利用空闲槽位
- * 3. 基于活动心跳执行无响应超时保护，并串联停止/暂停/离线/切号闸门
+ * 1. 按独立业务线并行启动（仅保留森林前置软顺序：运动 -> 森林 -> 古树/合种/保护地），避免慢任务或息屏阻塞其他模块
+ * 2. 错峰 120ms 启动各业务线，可选并发上限（默认 0 不限）
+ * 3. 串联停止/暂停/离线/切号闸门、可选心跳超时及轮次汇总
  */
 object CoroutineTaskRunner {
 
     private const val TAG = "CoroutineTaskRunner"
-    private const val DEFAULT_MAX_CONCURRENCY = 2
-    private const val MIN_CONCURRENCY = 1
-    private const val MAX_CONCURRENCY = 4
+    private const val MAX_CONCURRENCY_LIMIT = 16
     private const val DEFAULT_IDLE_TIMEOUT_SEC = 0
     private const val ROUND_WAKELOCK_TIMEOUT_MS = 15 * 60_000L
     private const val STOP_WAIT_TIMEOUT_MS = 3_000L
     private const val MONITOR_SLICE_MS = 1_000L
+    private const val LAUNCH_STAGGER_MS = 120L
+    private const val SPORTS_SOFT_WAIT_MS = 30_000L
 
     private val activeRunJob = AtomicReference<Job?>(null)
 
@@ -89,66 +82,45 @@ object CoroutineTaskRunner {
         activeRunJob.getAndSet(null)?.cancel()
     }
 
-    internal data class BatchPlan(
-        val batches: List<List<ModelTask>>,
-        val independentTasks: Set<ModelTask>
-    )
+    internal data class LanePlan(
+        val sportsTask: ModelTask?,
+        val forestTask: ModelTask?,
+        val forestConsumers: List<ModelTask>,
+        val parallelTasks: List<ModelTask>
+    ) {
+        val totalCount: Int
+            get() = (if (sportsTask != null) 1 else 0) +
+                (if (forestTask != null) 1 else 0) +
+                forestConsumers.size +
+                parallelTasks.size
+    }
 
-    internal fun buildBatchPlan(
+    internal fun buildLanePlan(
         tasks: List<ModelTask>,
         energyOnlyMode: Boolean
-    ): BatchPlan {
+    ): LanePlan {
         val enabledTasks = tasks.filter { it.isEnable == true }
         if (enabledTasks.isEmpty()) {
-            return BatchPlan(emptyList(), emptySet())
+            return LanePlan(null, null, emptyList(), emptyList())
         }
-
         if (energyOnlyMode) {
-            val forestOnly = enabledTasks.filterIsInstance<AntForest>()
-            return BatchPlan(
-                batches = if (forestOnly.isEmpty()) emptyList() else listOf(forestOnly),
-                independentTasks = emptySet()
+            return LanePlan(
+                sportsTask = null,
+                forestTask = enabledTasks.firstOrNull { it is AntForest },
+                forestConsumers = emptyList(),
+                parallelTasks = emptyList()
             )
         }
-
-        val remaining = enabledTasks.toMutableList()
-        fun takeBatch(predicate: (ModelTask) -> Boolean): List<ModelTask> {
-            val matched = remaining.filter(predicate)
-            if (matched.isNotEmpty()) {
-                remaining.removeAll(matched)
-            }
-            return matched
+        val sports = enabledTasks.firstOrNull { it is AntSports }
+        val forest = enabledTasks.firstOrNull { it is AntForest }
+        val consumers = enabledTasks.filter { it is AncientTree || it is AntCooperate || it is Reserve }
+        val reserved = buildSet<ModelTask> {
+            if (sports != null) add(sports)
+            if (forest != null) add(forest)
+            addAll(consumers)
         }
-
-        val batches = buildList<List<ModelTask>> {
-            // 1. 运动优先同步步数及森林道具兑换
-            takeBatch { it is AntSports }.takeIf { it.isNotEmpty() }?.let(::add)
-            // 2. 蚂蚁森林收能量（后续古树/合种/保护地共享能量前置）
-            takeBatch { it is AntForest }.takeIf { it.isNotEmpty() }?.let(::add)
-            // 3. 森林能量关联消费模块
-            takeBatch { it is AncientTree || it is AntCooperate || it is Reserve }
-                .takeIf { it.isNotEmpty() }?.let(::add)
-            // 4. 海洋模块
-            takeBatch { it is AntOcean }.takeIf { it.isNotEmpty() }?.let(::add)
-            // 5. 农场与庄园模块
-            takeBatch { it is AntOrchard || it is AntFarm }.takeIf { it.isNotEmpty() }?.let(::add)
-            // 6. 会员积分与权益任务
-            takeBatch { it is AntMember }.takeIf { it.isNotEmpty() }?.let(::add)
-            // 7. 神奇物种（依赖森林/会员部分补兑链路）
-            takeBatch { it is AntDodo }.takeIf { it.isNotEmpty() }?.let(::add)
-            // 8. 其余相互独立的任务模块（可跨批补位占用空闲槽位）
-            if (remaining.isNotEmpty()) {
-                add(remaining.toList())
-            }
-        }
-
-        val independentSet = if (batches.isNotEmpty() && remaining.isNotEmpty()) {
-            // OtherTask/OtherTask2 内部会运行金豆/会员/炼金子任务，不提前跨批插队
-            batches.last().filter { it in remaining && it !is OtherTask && it !is OtherTask2 }.toSet()
-        } else {
-            emptySet()
-        }
-        return BatchPlan(batches, independentSet)
+        val parallel = enabledTasks.filter { it !in reserved }
+        return LanePlan(sports, forest, consumers, parallel)
     }
 
     suspend fun runRound(ownerUserId: String?): Boolean = coroutineScope {
@@ -157,15 +129,15 @@ object CoroutineTaskRunner {
         val energyOnlyMode = TaskCommon.IS_ENERGY_TIME == true
 
         val allTasks = Model.modelArray.filterIsInstance<ModelTask>()
-        val plan = buildBatchPlan(allTasks, energyOnlyMode)
-        if (plan.batches.isEmpty()) {
+        val plan = buildLanePlan(allTasks, energyOnlyMode)
+        if (plan.totalCount == 0) {
             Log.runtime(TAG, if (energyOnlyMode) "⏸ 当前为只收能量时间且未启用蚂蚁森林，跳过本轮" else "ℹ 本轮无已启用任务")
             return@coroutineScope !shouldAbort(ownerUserId)
         }
 
-        val maxConcurrency = resolveMaxConcurrency()
+        val maxConcurrency = resolveParallelLimit()
         val idleTimeoutMs = resolveIdleTimeoutMs()
-        val limiter = Semaphore(maxConcurrency)
+        val limiter = if (maxConcurrency > 0) Semaphore(maxConcurrency) else null
 
         val successCount = AtomicInteger(0)
         val failedCount = AtomicInteger(0)
@@ -173,87 +145,82 @@ object CoroutineTaskRunner {
         val cancelledCount = AtomicInteger(0)
         val timedOutCount = AtomicInteger(0)
 
-        val totalTasks = plan.batches.sumOf { it.size }
         if (energyOnlyMode) {
             Log.runtime(TAG, "⏸ 当前为只收能量时间【${BaseModel.energyTime.value}】，本轮仅保留蚂蚁森林")
         }
-        Log.runtime(TAG, "🚀 开始轮次编排: 共 $totalTasks 个任务，${plan.batches.size} 个批次，并发上限 $maxConcurrency")
+        val limitText = if (maxConcurrency > 0) "上限 $maxConcurrency" else "不限"
+        Log.runtime(TAG, "🚀 开始轮次编排: 共 ${plan.totalCount} 个任务，并发$limitText")
 
-        val pending = plan.batches.flatten().toMutableSet()
-        val runningJobs = mutableMapOf<ModelTask, Job>()
-        var batchIndex = 0
+        val allJobs = mutableListOf<Job>()
         var abortedByControl = false
         val wakeLease = acquireRoundWakeLock()
 
         try {
-            while (batchIndex < plan.batches.size) {
+            // 1. 森林业务线：运动 -> (最多软等 30s) -> 森林 -> 古树/合种/保护地
+            if (plan.sportsTask != null || plan.forestTask != null || plan.forestConsumers.isNotEmpty()) {
+                allJobs += async {
+                    var sportsJob: Job? = null
+                    if (plan.sportsTask != null && !shouldAbort(ownerUserId)) {
+                        sportsJob = launchGuardedTask(
+                            plan.sportsTask, ownerUserId, limiter, idleTimeoutMs,
+                            successCount, failedCount, skippedCount, cancelledCount, timedOutCount
+                        )
+                    }
+                    if (plan.forestTask != null) {
+                        if (sportsJob != null) {
+                            withTimeoutOrNull(SPORTS_SOFT_WAIT_MS) { sportsJob.join() }
+                        }
+                        if (!shouldAbort(ownerUserId)) {
+                            val forestJob = launchGuardedTask(
+                                plan.forestTask, ownerUserId, limiter, idleTimeoutMs,
+                                successCount, failedCount, skippedCount, cancelledCount, timedOutCount
+                            )
+                            forestJob.join()
+                        }
+                    }
+                    if (plan.forestConsumers.isNotEmpty() && !shouldAbort(ownerUserId)) {
+                        val consumerJobs = plan.forestConsumers.map { consumer ->
+                            launchGuardedTask(
+                                consumer, ownerUserId, limiter, idleTimeoutMs,
+                                successCount, failedCount, skippedCount, cancelledCount, timedOutCount
+                            )
+                        }
+                        consumerJobs.forEach { it.join() }
+                    }
+                    sportsJob?.join()
+                }
+            }
+
+            // 2. 其余模块全部立即错峰启动，绝不被森林或单个慢任务饿死
+            for (task in plan.parallelTasks) {
                 currentCoroutineContext().ensureActive()
                 if (shouldAbort(ownerUserId)) {
                     abortedByControl = true
                     break
                 }
-
-                runningJobs.entries.removeAll { it.value.isCompleted }
-                while (batchIndex < plan.batches.size &&
-                    plan.batches[batchIndex].none { it in pending || it in runningJobs }
-                ) {
-                    batchIndex++
-                }
-                if (batchIndex >= plan.batches.size) break
-
-                for (readyBatchIdx in batchIndex until plan.batches.size) {
-                    val freeSlots = maxConcurrency - runningJobs.size
-                    if (freeSlots <= 0) break
-                    val candidates = plan.batches[readyBatchIdx].filter { task ->
-                        task in pending && (readyBatchIdx == batchIndex || task in plan.independentTasks)
-                    }.take(freeSlots)
-
-                    for (task in candidates) {
-                        if (shouldAbort(ownerUserId)) {
-                            abortedByControl = true
-                            break
-                        }
-                        pending.remove(task)
-                        val job = launchGuardedTask(
-                            task = task,
-                            ownerUserId = ownerUserId,
-                            limiter = limiter,
-                            idleTimeoutMs = idleTimeoutMs,
-                            successCount = successCount,
-                            failedCount = failedCount,
-                            skippedCount = skippedCount,
-                            cancelledCount = cancelledCount,
-                            timedOutCount = timedOutCount
-                        )
-                        runningJobs[task] = job
-                    }
-                    if (abortedByControl) break
-                }
-
-                if (abortedByControl) break
-                if (runningJobs.isNotEmpty()) {
-                    select<Unit> {
-                        runningJobs.values.forEach { job -> job.onJoin {} }
-                    }
-                }
+                delay(LAUNCH_STAGGER_MS)
+                allJobs += launchGuardedTask(
+                    task, ownerUserId, limiter, idleTimeoutMs,
+                    successCount, failedCount, skippedCount, cancelledCount, timedOutCount
+                )
             }
 
-            if (abortedByControl && runningJobs.isNotEmpty()) {
+            if (abortedByControl && allJobs.isNotEmpty()) {
                 withContext(NonCancellable) {
-                    runningJobs.values.forEach { it.cancel() }
+                    allJobs.forEach { it.cancel() }
                     withTimeoutOrNull(STOP_WAIT_TIMEOUT_MS) {
-                        runningJobs.values.forEach { it.join() }
+                        allJobs.forEach { it.join() }
                     }
                 }
             } else {
-                runningJobs.values.forEach { it.join() }
+                allJobs.forEach { it.join() }
             }
         } catch (ce: CancellationException) {
             abortedByControl = true
             withContext(NonCancellable) {
-                runningJobs.values.forEach { it.cancel() }
+                allJobs.forEach { it.cancel() }
                 withTimeoutOrNull(STOP_WAIT_TIMEOUT_MS) {
-                    runningJobs.values.forEach { it.join() }
+                    allJobs.forEach { it.join() }
                 }
             }
             throw ce
@@ -273,7 +240,7 @@ object CoroutineTaskRunner {
     private fun CoroutineScope.launchGuardedTask(
         task: ModelTask,
         ownerUserId: String?,
-        limiter: Semaphore,
+        limiter: Semaphore?,
         idleTimeoutMs: Long,
         successCount: AtomicInteger,
         failedCount: AtomicInteger,
@@ -287,8 +254,10 @@ object CoroutineTaskRunner {
         val taskName = task.getName() ?: task.javaClass.simpleName
         val startAt = monotonicMillis()
         try {
-            limiter.acquire()
-            slotHeld = true
+            if (limiter != null) {
+                limiter.acquire()
+                slotHeld = true
+            }
 
             if (shouldAbort(ownerUserId)) {
                 cancelledCount.incrementAndGet()
@@ -338,7 +307,7 @@ object CoroutineTaskRunner {
                     }
                 }
             }
-            if (slotHeld) {
+            if (slotHeld && limiter != null) {
                 limiter.release()
                 slotHeld = false
             }
@@ -398,10 +367,10 @@ object CoroutineTaskRunner {
 
     private fun monotonicMillis(): Long = System.nanoTime() / 1_000_000L
 
-    private fun resolveMaxConcurrency(): Int = runCatching {
-        (BaseModel.taskMaxConcurrency.value ?: DEFAULT_MAX_CONCURRENCY)
-            .coerceIn(MIN_CONCURRENCY, MAX_CONCURRENCY)
-    }.getOrDefault(DEFAULT_MAX_CONCURRENCY)
+    private fun resolveParallelLimit(): Int = runCatching {
+        val raw = BaseModel.taskParallelLimit.value ?: 0
+        if (raw <= 0) 0 else raw.coerceIn(1, MAX_CONCURRENCY_LIMIT)
+    }.getOrDefault(0)
 
     private fun resolveIdleTimeoutMs(): Long = runCatching {
         val sec = BaseModel.taskIdleTimeoutSec.value ?: DEFAULT_IDLE_TIMEOUT_SEC

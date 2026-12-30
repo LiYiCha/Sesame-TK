@@ -72,11 +72,17 @@ public class BaseModel extends Model {
             new ListModelField.ListJoinCommaToStringModelField("modelSleepTime", "模块休眠时间(范围|关闭:-1)", ListUtil.newArrayList("0100-0540"));
 
     /**
-     * 单轮任务最大并发数（默认 2）
+     * 兼容旧配置保留字段（隐藏），避免老配置文件加载失败
      */
     @Getter
     public static final IntegerModelField taskMaxConcurrency =
-            new IntegerModelField("taskMaxConcurrency", "任务并发数(1-4)", 2, 1, 4);
+            new IntegerModelField("taskMaxConcurrency", "任务并发数(旧)", 2, 1, 4);
+    /**
+     * 单轮同时执行的模块上限（0=不限，各业务线独立并行避免慢任务阻塞其他模块）
+     */
+    @Getter
+    public static final IntegerModelField taskParallelLimit =
+            new IntegerModelField("taskParallelLimit", "并发模块上限(0不限)", 0, 0, 16);
     /**
      * 单任务连续无活动心跳的超时上限（秒，默认 0 关闭；息屏/后台受限时避免误中断）
      */
@@ -222,7 +228,9 @@ public class BaseModel extends Model {
         saveHotApplyOnly.setHidden(true);
         modelFields.addField(saveHotApplyOnly);
         modelFields.addField(checkInterval);//执行间隔时间
-        modelFields.addField(taskMaxConcurrency);//任务并发数
+        taskMaxConcurrency.setHidden(true);
+        modelFields.addField(taskMaxConcurrency);//旧字段兼容保留
+        modelFields.addField(taskParallelLimit);//并发模块上限(0不限)
         modelFields.addField(taskIdleTimeoutSec);//单任务无响应超时
         modelFields.addField(modelSleepTime);//模块休眠时间范围
         modelFields.addField(execAtTimeList);//定时执行的时间点列表
