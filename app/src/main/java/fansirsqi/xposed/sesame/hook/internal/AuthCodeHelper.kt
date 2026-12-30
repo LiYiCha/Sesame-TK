@@ -41,8 +41,15 @@ object AuthCodeHelper {
      * @param appId 应用ID
      * @return code，失败返回null
      */
+    @JvmStatic
     fun getAuthCode(
         appId: String
+    ): String? = getAuthCodeWithScope(appId, "auth_base")
+
+    @JvmStatic
+    fun getAuthCodeWithScope(
+        appId: String,
+        scope: String
     ): String? {
         try {
             val loader = classLoader
@@ -69,7 +76,7 @@ object AuthCodeHelper {
             callMethod(authSkipRequestModel, "setAppId", appId)
             callMethod(authSkipRequestModel, "setCurrentPageUrl", "https://${appId}.hybrid.alipay-eco.com/index.html")
             callMethod(authSkipRequestModel, "setFromSystem", "mobilegw_android")
-            callMethod(authSkipRequestModel, "setScopeNicks", listOf("auth_base"))
+            callMethod(authSkipRequestModel, "setScopeNicks", listOf(scope))
             callMethod(authSkipRequestModel, "setState", "QnJpbmcgc21hbGwgYW5kIGJlYXV0aWZ1bCBjaGFuZ2VzIHRvIHRoZSB3b3JsZA==")
             callMethod(authSkipRequestModel, "setIsvAppId", "")
             callMethod(authSkipRequestModel, "setExtInfo", HashMap<String, String>())

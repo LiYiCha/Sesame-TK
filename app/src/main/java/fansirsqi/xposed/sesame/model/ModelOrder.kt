@@ -13,6 +13,7 @@ import fansirsqi.xposed.sesame.task.antSports.AntSports
 import fansirsqi.xposed.sesame.task.antStall.AntStall
 import fansirsqi.xposed.sesame.task.exchange.FlashSaleModule
 import fansirsqi.xposed.sesame.task.greenFinance.GreenFinance
+import fansirsqi.xposed.sesame.task.jingTanBlessing.JingTanBlessingTask
 import fansirsqi.xposed.sesame.task.other.OtherTask0
 import fansirsqi.xposed.sesame.task.otherTask.OtherTask
 import fansirsqi.xposed.sesame.task.otherTask2.OtherTask2
@@ -70,6 +71,8 @@ object ModelOrder {
                 //体育游乐记
                 PlantingFlowers ::class.java,
                 //种花大作战
+                JingTanBlessingTask ::class.java,
+                //鲸探祈福
                 AnswerAI ::class.java //AI答题
 
 
