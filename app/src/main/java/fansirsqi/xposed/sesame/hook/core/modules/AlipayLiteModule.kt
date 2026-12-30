@@ -50,13 +50,7 @@ class AlipayLiteModule : HookModule {
     private fun handleAttachWithState(appCtx: Context, classLoader: ClassLoader, enabled: Boolean) {
         if (!enabled) {
             restoreLowEndPrefsIfNeeded(appCtx, classLoader)
-            if (disabledLogged.compareAndSet(false, true)) {
-                Log.runtime(TAG, "极速模式未开启，跳过应用")
-            }
             return
-        }
-        if (startLogged.compareAndSet(false, true)) {
-            Log.runtime(TAG, "极速模式开关已开启，正在应用 ($KEY_JISU_PATTERN=T)")
         }
         installMethodHooks(classLoader)
         installOnCreateHookIfNeeded()
@@ -100,14 +94,19 @@ class AlipayLiteModule : HookModule {
 
         private val hookedTargets: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
         private val missingTargets: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+        private val loggedErrors: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
         private val onCreateHooked = AtomicBoolean(false)
         private val subProcessHooked = AtomicBoolean(false)
         private val mockApplied = AtomicBoolean(false)
-        private val startLogged = AtomicBoolean(false)
-        private val disabledLogged = AtomicBoolean(false)
 
         @Volatile
         private var cachedAppContext: Context? = null
+
+        private fun logErrorOnce(key: String, message: String) {
+            if (loggedErrors.add(key)) {
+                Log.runtime(TAG, message)
+            }
+        }
 
         private fun ensureDataStoreReady() {
             runCatching {
@@ -116,7 +115,7 @@ class AlipayLiteModule : HookModule {
                     DataStore.reload()
                 }
             }.onFailure {
-                Log.runtime(TAG, "极速模式加载 DataStore 失败: ${it.message}")
+                logErrorOnce("datastore_init", "极速模式加载 DataStore 失败: ${it.message}")
             }
         }
 
@@ -125,7 +124,7 @@ class AlipayLiteModule : HookModule {
             ensureDataStoreReady()
             DataStore.get(KEY_ENABLED, Boolean::class.java) ?: false
         }.onFailure {
-            Log.runtime(TAG, "读取极速模式开关失败: ${it.message}")
+            logErrorOnce("read_switch", "读取极速模式开关失败: ${it.message}")
         }.getOrDefault(false)
 
         @JvmStatic
@@ -183,12 +182,8 @@ class AlipayLiteModule : HookModule {
                     if (method.name != spec.methodName) continue
                     if (method.parameterCount != 0) continue
                     if (method.returnType != spec.returnType) continue
-                    val hitLogged = AtomicBoolean(false)
                     XposedBridge.hookMethod(method, object : XC_MethodHook() {
                         override fun beforeHookedMethod(param: MethodHookParam) {
-                            if (hitLogged.compareAndSet(false, true)) {
-                                Log.runtime(TAG, "命中 ${spec.className}.${spec.methodName} -> ${spec.value}")
-                            }
                             param.result = spec.value
                         }
                     })
@@ -196,13 +191,12 @@ class AlipayLiteModule : HookModule {
                 }
                 if (count > 0) {
                     hookedTargets.add(key)
-                    Log.runtime(TAG, "已挂载 ${spec.className}.${spec.methodName} x$count")
                 } else if (missingTargets.add(key)) {
-                    Log.runtime(TAG, "未找到方法: ${spec.className}.${spec.methodName}")
+                    logErrorOnce("missing:$key", "未找到方法: ${spec.className}.${spec.methodName}")
                 }
             }.onFailure {
                 if (it !is ClassNotFoundException || (logMissingClass && missingTargets.add(key))) {
-                    Log.runtime(TAG, "挂载 ${spec.className}.${spec.methodName} 失败: ${it.message}")
+                    logErrorOnce("hook_fail:$key", "挂载 ${spec.className}.${spec.methodName} 失败: ${it.message}")
                 }
             }
         }
@@ -216,13 +210,8 @@ class AlipayLiteModule : HookModule {
                 for (method in clazz.declaredMethods) {
                     if (method.name != "updateJiSuPatternSwitch") continue
                     if (method.parameterCount != 1 || method.parameterTypes[0] != java.lang.Boolean.TYPE) continue
-                    val hitLogged = AtomicBoolean(false)
                     XposedBridge.hookMethod(method, object : XC_MethodHook() {
                         override fun beforeHookedMethod(param: MethodHookParam) {
-                            val orig = param.args[0]
-                            if (hitLogged.compareAndSet(false, true)) {
-                                Log.runtime(TAG, "拦截 updateJiSuPatternSwitch($orig) -> 强制 true")
-                            }
                             param.args[0] = true
                         }
                     })
@@ -230,11 +219,10 @@ class AlipayLiteModule : HookModule {
                 }
                 if (count > 0) {
                     hookedTargets.add(key)
-                    Log.runtime(TAG, "已挂载 TaskGradeController.updateJiSuPatternSwitch x$count")
                 }
             }.onFailure {
                 if (it !is ClassNotFoundException || (logMissingClass && missingTargets.add(key))) {
-                    Log.runtime(TAG, "挂载 updateJiSuPatternSwitch 失败: ${it.message}")
+                    logErrorOnce("hook_fail:$key", "挂载 updateJiSuPatternSwitch 失败: ${it.message}")
                 }
             }
         }
@@ -280,13 +268,8 @@ class AlipayLiteModule : HookModule {
                 val appCtx = context.applicationContext ?: context
                 val prefs = resolveDefaultPrefs(appCtx, classLoader) ?: return
 
-                var pinnedJisu = false
                 if (prefs.getString(KEY_JISU_PATTERN, null) != FLAG_ON) {
                     prefs.edit().putString(KEY_JISU_PATTERN, FLAG_ON).apply()
-                    pinnedJisu = true
-                }
-                if (pinnedJisu) {
-                    Log.runtime(TAG, "已写入极速模式标记 $KEY_JISU_PATTERN=T")
                 }
 
                 var mockDone = false
@@ -305,7 +288,6 @@ class AlipayLiteModule : HookModule {
                             spMethod.isAccessible = true
                             spMethod.invoke(null, prefs)
                             mockDone = true
-                            Log.runtime(TAG, "已调用 $CLS_LOW_DEVICE.mockToLowPhone(SharedPreferences)")
                         } else {
                             val noArgMethod = lowDeviceClass.declaredMethods.firstOrNull {
                                 it.name == "mockToLowPhone" &&
@@ -316,15 +298,14 @@ class AlipayLiteModule : HookModule {
                                 noArgMethod.isAccessible = true
                                 noArgMethod.invoke(null)
                                 mockDone = true
-                                Log.runtime(TAG, "已调用 $CLS_LOW_DEVICE.mockToLowPhone()")
                             } else {
                                 mockDone = true
-                                Log.runtime(TAG, "未找到 TaskDegradeLowDeviceUtil.mockToLowPhone 匹配签名")
+                                logErrorOnce("mock_missing", "未找到 TaskDegradeLowDeviceUtil.mockToLowPhone 匹配签名")
                             }
                         }
                     }.onFailure {
                         if (it !is ClassNotFoundException) {
-                            Log.runtime(TAG, "调用 mockToLowPhone 失败: ${it.message}")
+                            logErrorOnce("mock_fail", "调用 mockToLowPhone 失败: ${it.message}")
                         }
                     }
                 }
@@ -349,7 +330,6 @@ class AlipayLiteModule : HookModule {
                     .remove(KEY_UV_RATE)
                     .remove(KEY_PLAYER_SCORE)
                     .apply()
-                Log.runtime(TAG, "极速模式已关闭，已还原低端机持久化标记")
             }
         }
     }
