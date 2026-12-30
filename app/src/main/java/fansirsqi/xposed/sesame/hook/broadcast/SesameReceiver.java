@@ -129,6 +129,10 @@ public class SesameReceiver extends BroadcastReceiver {
                     // 目标应用进程内免 Root 账号备份/恢复广播
                     ExtendHandle.handleAccountBackupOperation(context, intent);
                     break;
+                case "com.eg.android.AlipayGphone.sesame.accountSwitch":
+                    // 目标应用进程内手动读取/切换登录账号广播
+                    ExtendHandle.handleAccountSwitchOperation(context, intent);
+                    break;
                 case "com.eg.android.AlipayGphone.sesame.rerun":
                     // 处理重新运行或继续运行逻辑
                     String actionType = intent.getStringExtra("actionType");
@@ -240,6 +244,7 @@ public class SesameReceiver extends BroadcastReceiver {
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.memberOperation"); // 统一会员/秒杀操作
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.themeOperation"); // 主题操作（导出/删除/更新，IPC广播）
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.accountBackup"); // 账号数据备份/恢复（IPC广播）
+        intentFilter.addAction("com.eg.android.AlipayGphone.sesame.accountSwitch"); // 手动账号切换（IPC广播）
         intentFilter.addAction(RpcScheduleManager.ACTION_SYNC); // 同步定时RPC任务
         return intentFilter;
     }

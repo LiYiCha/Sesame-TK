@@ -116,6 +116,10 @@ object CaptchaHook {
                 "show",
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (fansirsqi.xposed.sesame.hook.core.FeatureFlagBridge.isSlideCaptchaEnabled()) {
+                            Log.debug(TAG, "已开启自动拼图验证，跳过隐藏验证码对话框")
+                            return
+                        }
                         // 阻止验证码对话框显示
                         param.result = null
                         Log.debug(TAG, "✅ [UI层拦截] 已阻止验证码对话框显示")

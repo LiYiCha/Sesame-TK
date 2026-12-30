@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -119,6 +120,18 @@ fun ExtensionListScreen(viewModel: ExtensionViewModel) {
                     description = "备份与恢复账号登录数据",
                     onClick = {
                         context.startActivity(Intent(context, AlipayBackupActivity::class.java))
+                    }
+                )
+            }
+
+            // 手动切换登录账号入口
+            item(key = "alipay_account_switch_entry") {
+                ExtensionEntryCard(
+                    icon = Icons.Outlined.SwapHoriz,
+                    title = "手动切换账号",
+                    description = "读取支付宝已保存账号并手动切换",
+                    onClick = {
+                        context.startActivity(Intent(context, AlipayAccountSwitchActivity::class.java))
                     }
                 )
             }

@@ -125,6 +125,57 @@ class ExtendHandle {
         }
 
         /**
+         * 目标应用进程内手动读取/切换登录账号广播处理（仅手动触发，无自动切号）
+         */
+        @JvmStatic
+        fun handleAccountSwitchOperation(context: Context, intent: Intent) {
+            val operation = intent.getStringExtra("operation") ?: return
+            GlobalThreadPools.execute {
+                try {
+                    val replyIntent = Intent("fansirsqi.xposed.sesame.ACCOUNT_SWITCH_RESULT").apply {
+                        setPackage(fansirsqi.xposed.sesame.data.General.MODULE_PACKAGE_NAME)
+                        putExtra("operation", operation)
+                    }
+                    when (operation) {
+                        "LIST" -> {
+                            val list = fansirsqi.xposed.sesame.hook.account.AlipayAccountSwitchBridge.accounts()
+                            val arr = JSONArray()
+                            for (acc in list) {
+                                arr.put(JSONObject().apply {
+                                    put("uid", acc.uid)
+                                    put("loginId", acc.loginId)
+                                    put("label", acc.label)
+                                    put("maskedUid", acc.maskedUid)
+                                    put("isCurrent", acc.isCurrent)
+                                })
+                            }
+                            replyIntent.putExtra("success", true)
+                            replyIntent.putExtra("currentUid", fansirsqi.xposed.sesame.hook.account.AlipayAccountSwitchBridge.currentUid().orEmpty())
+                            replyIntent.putExtra("accountsJson", arr.toString())
+                            replyIntent.putExtra("message", if (list.isEmpty()) "未读取到已登录账号" else "已读取 ${list.size} 个账号")
+                        }
+                        "SWITCH" -> {
+                            val targetUid = intent.getStringExtra("uid").orEmpty()
+                            val loginId = intent.getStringExtra("loginId").orEmpty()
+                            val res = fansirsqi.xposed.sesame.hook.account.AlipayAccountSwitchBridge.switchTo(targetUid, loginId)
+                            replyIntent.putExtra("success", res.success)
+                            replyIntent.putExtra("needRelogin", res.needRelogin)
+                            replyIntent.putExtra("currentUid", res.currentUid.orEmpty())
+                            replyIntent.putExtra("message", res.message)
+                            try {
+                                fansirsqi.xposed.sesame.hook.Toast.show(res.message)
+                            } catch (_: Throwable) {}
+                        }
+                        else -> return@execute
+                    }
+                    context.sendBroadcast(replyIntent)
+                } catch (t: Throwable) {
+                    Log.error("AccountSwitch", "[$operation] 异常: ${t.message}")
+                }
+            }
+        }
+
+        /**
          * 统一处理会员/秒杀类操作（同步商品列表/查询权益详情/同步秒杀任务）
          *
          * 用 extra "operation" 区分具体操作，参数解析、判空、异常统一收口于此。

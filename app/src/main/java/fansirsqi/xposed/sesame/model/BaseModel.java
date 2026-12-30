@@ -2,6 +2,9 @@ package fansirsqi.xposed.sesame.model;
 
 
 import fansirsqi.xposed.sesame.hook.CaptchaHook;
+import fansirsqi.xposed.sesame.hook.account.AccountLimitHook;
+import fansirsqi.xposed.sesame.hook.captcha.PuzzleCaptchaHook;
+import fansirsqi.xposed.sesame.hook.core.FeatureFlagBridge;
 import fansirsqi.xposed.sesame.hook.skin.SkinHook;
 import fansirsqi.xposed.sesame.hook.theme.ThemeHookV2;
 import fansirsqi.xposed.sesame.hook.theme.ThemeManager;
@@ -126,6 +129,18 @@ public class BaseModel extends Model {
     public static final BooleanModelField enableCaptchaUIHook = new BooleanModelField("enableCaptchaUIHook", "🛡️拒绝访问VPN弹窗拦截", false);
 
     /**
+     * 高版本拼图滑块自动验证（默认关闭，开启后自动识别缺口并派发触摸滑动）
+     */
+    @Getter
+    public static final BooleanModelField enableAutoPuzzleCaptcha = new BooleanModelField("enableAutoPuzzleCaptcha", "自动验证(拼图与滑块)", false);
+
+    /**
+     * 解除支付宝本地登录账号数量上限（超过5个账号不被裁剪，默认关闭）
+     */
+    @Getter
+    public static final BooleanModelField enableUnlockAccountLimit = new BooleanModelField("enableUnlockAccountLimit", "解除登录账号数限制", false);
+
+    /**
      * 皮肤模块开关
      */
     @Getter
@@ -190,6 +205,25 @@ public class BaseModel extends Model {
 
     @Override
     public void boot(ClassLoader classLoader) {
+        // 同步跨进程 Hook 开关并按需挂载
+        try {
+            FeatureFlagBridge.syncFromModel(
+                    enableAutoPuzzleCaptcha.value,
+                    enableUnlockAccountLimit.value
+            );
+            if (classLoader != null) {
+                if (enableAutoPuzzleCaptcha.value) {
+                    PuzzleCaptchaHook.install(classLoader);
+                }
+                if (enableUnlockAccountLimit.value) {
+                    AccountLimitHook.install(classLoader);
+                }
+            }
+        } catch (Throwable t) {
+            Log.error(TAG, "❌ Hook 开关同步失败");
+            Log.printStackTrace(TAG, t);
+        }
+
         // 配置已加载，更新验证码Hook状态
         try {
             CaptchaHook.INSTANCE.updateHooks(
@@ -246,6 +280,8 @@ public class BaseModel extends Model {
         modelFields.addField(sendHookDataUrl);//Hook数据转发地址
         modelFields.addField(batteryPerm);//是否申请支付宝的后台运行权限
         modelFields.addField(enableCaptchaUIHook);//验证码UI层拦截
+        modelFields.addField(enableAutoPuzzleCaptcha);//高版本自动拼图滑块验证
+        modelFields.addField(enableUnlockAccountLimit);//解除登录账号数量上限
 //        modelFields.addField(enableCaptchaRPCHook);//验证码RPC层拦截
         modelFields.addField(recordLog);//是否记录日志
         modelFields.addField(testLog);//调试日志

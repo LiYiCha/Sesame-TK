@@ -113,6 +113,11 @@
             android:resizeableActivity="true" />
         <activity
             android:configChanges="uiMode|screenSize"
+            android:name="fansirsqi.xposed.sesame.ui.extension.AlipayAccountSwitchActivity"
+            android:exported="false"
+            android:resizeableActivity="true" />
+        <activity
+            android:configChanges="uiMode|screenSize"
             android:name="fansirsqi.xposed.sesame.ui.skin.SkinActivity"
             android:exported="true"
             android:resizeableActivity="true" />
