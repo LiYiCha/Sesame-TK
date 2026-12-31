@@ -60,7 +60,8 @@ final class PuzzleOccludedContourMatcher {
                     float total=0;int support=0;
                     for(Point p:points){float hit=0;int cx=p.x+dx,cy=p.y+dy;
                         for(int yy=cy-2;yy<=cy+2;yy++)for(int xx=cx-2;xx<=cx+2;xx++){
-                            int j=yy*w+xx; if(j<0||j>=mag.length||mag[j]<45)continue;
+                            if(xx<0||xx>=w||yy<0||yy>=h)continue;
+                            int j=yy*w+xx; if(mag[j]<45)continue;
                             float dot=Math.abs(p.gx*gx[j]+p.gy*gy[j]);if(dot>=.90f)hit=Math.max(hit,dot*Math.min(1,mag[j]/70));
                         }
                         total+=hit;if(hit>=.8f)support++;

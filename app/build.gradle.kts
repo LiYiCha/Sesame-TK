@@ -56,8 +56,9 @@ android {
         }
 
         testOptions {
+            unitTests.isReturnDefaultValues = true
             unitTests.all {
-                it.enabled = false
+                it.enabled = true
             }
         }
     }
@@ -233,4 +234,6 @@ dependencies {
     implementation(libs.documentfile)
 
     coreLibraryDesugaring(libs.desugar)
+
+    testImplementation("junit:junit:4.13.2")
 }
