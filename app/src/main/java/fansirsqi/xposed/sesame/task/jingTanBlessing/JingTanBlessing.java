@@ -102,12 +102,6 @@ public class JingTanBlessing {
     private static final int FRIEND_RANK_MAX_PAGES = 20;
 
     /**
-     * 静心室法器（queryCottageRoom.cottageMediationRoom.artifactList）：实际次数按
-     * queryBlessArtifactInfo 的 interactionRule.goodWillTimes 奖励档与 curTimes 计算到下一档的差值。
-     */
-    
-
-    /**
      * getTaskReward 对已领奖任务也会返回 bizStatusCode=10000（rewardStatus=HAS_RECEIVED + 旧的 receiveTime），
      * 只有 rewardList[].receiveTime 落在当前时间附近才视为本轮真正领到了奖励。
      */

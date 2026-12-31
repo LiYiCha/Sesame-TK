@@ -14,6 +14,7 @@ import java.util.Objects;
 import fansirsqi.xposed.sesame.data.General;
 import fansirsqi.xposed.sesame.hook.ExtendHandle;
 import fansirsqi.xposed.sesame.hook.config.ConfigApplyManager;
+import fansirsqi.xposed.sesame.hook.ipc.HostIpcContract;
 import fansirsqi.xposed.sesame.hook.lifecycle.LifecycleManager;
 import fansirsqi.xposed.sesame.hook.rpc.debug.DebugRpc;
 import fansirsqi.xposed.sesame.hook.rpc.debug.RpcScheduleManager;
@@ -125,11 +126,11 @@ public class SesameReceiver extends BroadcastReceiver {
                     // 统一的主题操作广播
                     ExtendHandle.handleThemeOperation(intent);
                     break;
-                case "com.eg.android.AlipayGphone.sesame.accountBackup":
+                case HostIpcContract.ACTION_ACCOUNT_BACKUP:
                     // 目标应用进程内免 Root 账号备份/恢复广播
                     ExtendHandle.handleAccountBackupOperation(context, intent);
                     break;
-                case "com.eg.android.AlipayGphone.sesame.accountSwitch":
+                case HostIpcContract.ACTION_ACCOUNT_SWITCH:
                     // 目标应用进程内手动读取/切换登录账号广播
                     ExtendHandle.handleAccountSwitchOperation(context, intent);
                     break;
@@ -243,8 +244,8 @@ public class SesameReceiver extends BroadcastReceiver {
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.exactAlarm"); // 精确唤醒任务
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.memberOperation"); // 统一会员/秒杀操作
         intentFilter.addAction("com.eg.android.AlipayGphone.sesame.themeOperation"); // 主题操作（导出/删除/更新，IPC广播）
-        intentFilter.addAction("com.eg.android.AlipayGphone.sesame.accountBackup"); // 账号数据备份/恢复（IPC广播）
-        intentFilter.addAction("com.eg.android.AlipayGphone.sesame.accountSwitch"); // 手动账号切换（IPC广播）
+        intentFilter.addAction(HostIpcContract.ACTION_ACCOUNT_BACKUP); // 账号数据备份/恢复（IPC广播）
+        intentFilter.addAction(HostIpcContract.ACTION_ACCOUNT_SWITCH); // 手动账号切换（IPC广播）
         intentFilter.addAction(RpcScheduleManager.ACTION_SYNC); // 同步定时RPC任务
         return intentFilter;
     }

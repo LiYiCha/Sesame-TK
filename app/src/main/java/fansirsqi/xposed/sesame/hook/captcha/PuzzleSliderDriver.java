@@ -113,7 +113,7 @@ final class PuzzleSliderDriver {
             try {
                 staticSlide.setAccessible(true);
                 staticSlide.invoke(null, view);
-                Log.error(TAG, "模式B: ThreadPoolFrame 不可用，已调用静态滑动入口 a(view), v="
+                Log.debug(TAG, "模式B: ThreadPoolFrame 不可用，已调用静态滑动入口 a(view), v="
                         + duration + "ms");
                 return true;
             } catch (Throwable t) {
@@ -313,10 +313,4 @@ final class PuzzleSliderDriver {
             return false;
         }
     }
-
-    /**
-     * 安排一次自动提交：先做去重与次数限制，再等待验证视图就绪后提交。
-     *
-     * @return true 表示本次调用已接管（等待中或已提交），false 表示保留原提示处理
-     */
 }

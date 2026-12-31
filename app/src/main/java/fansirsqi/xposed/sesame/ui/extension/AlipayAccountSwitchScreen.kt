@@ -101,6 +101,7 @@ fun AlipayAccountSwitchScreen(onBack: () -> Unit) {
             appContext.sendBroadcast(intent)
         } catch (t: Throwable) {
             waitingOp = null
+            waitingNonce = null
             statusIsError = true
             statusMessage = "发送请求失败: ${t.message}"
         }
@@ -141,8 +142,10 @@ fun AlipayAccountSwitchScreen(onBack: () -> Unit) {
                     statusIsError = !ok
                     statusMessage = msg.ifEmpty { "已读取 ${parsed.size} 个账号" }
                     waitingOp = null
+                    waitingNonce = null
                 } else if (op == "SWITCH") {
                     waitingOp = null
+                    waitingNonce = null
                     statusIsError = !ok
                     statusMessage = msg.ifEmpty { if (ok) "切换成功" else "切换失败" }
                     ToastUtil.showToast(appContext, statusMessage)
@@ -166,6 +169,7 @@ fun AlipayAccountSwitchScreen(onBack: () -> Unit) {
         while (waitingOp == active) {
             if (System.currentTimeMillis() - waitingStartMs >= timeoutMs) {
                 waitingOp = null
+                waitingNonce = null
                 statusIsError = true
                 statusMessage = "等待支付宝响应超时：请确认支付宝已在后台运行、模块已激活并重启过支付宝"
                 break

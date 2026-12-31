@@ -104,8 +104,6 @@ final class PuzzleReflection {
         return null;
     }
 
-    /** 2. CaptchaDialogUtil.a(Context, Map, View)：替换为后台验证。 */
-
     static boolean hasMethod(Class<?> clazz, String name) {
         for (Method method : clazz.getDeclaredMethods()) {
             if (name.equals(method.getName())) {
@@ -114,8 +112,6 @@ final class PuzzleReflection {
         }
         return false;
     }
-
-    /** dry-run 用：打印类字段与方法，便于确认真实结构。 */
 
     static boolean matchesType(Field field, Class<?> primitive, Class<?> boxed) {
         return field != null && (field.getType() == primitive || field.getType() == boxed);
@@ -179,8 +175,6 @@ final class PuzzleReflection {
         }
         return null;
     }
-
-    /** 验证结果统一日志 + Toast 提示。 */
 
     static void invokeIfExists(Object target, String methodName) {
         if (target == null) {

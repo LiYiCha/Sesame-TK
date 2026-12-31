@@ -127,6 +127,7 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
 
     fun finishHostOperation(success: Boolean, operation: String, message: String, cancelled: Boolean = false) {
         hostWaitingOp = null
+        hostWaitingNonce = null
         busy = false
         cancelling = false
         cancelRequestedAtMs = 0L
@@ -185,6 +186,7 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
         statusTitle = "正在中断取消..."
         statusDetail = "正在停止当前操作并清理临时文件..."
         val isHost = hostWaitingOp != null
+        val cancelNonce = hostWaitingNonce
         GlobalThreadPools.execute {
             AlipayAccountBackup.requestCancel()
             if (isHost) {
@@ -192,7 +194,7 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
                     val cancelIntent = HostIpcContract.newHostIntent(
                         HostIpcContract.ACTION_ACCOUNT_BACKUP,
                         "CANCEL",
-                        hostWaitingNonce
+                        cancelNonce
                     )
                     appContext.sendBroadcast(cancelIntent)
                 }

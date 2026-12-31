@@ -44,7 +44,7 @@ object HostIpcContract {
 
     @JvmStatic
     fun matchesNonce(expectedNonce: String?, replyIntent: Intent): Boolean {
-        if (expectedNonce.isNullOrEmpty()) return true
+        if (expectedNonce.isNullOrEmpty()) return false
         val actual = replyIntent.getStringExtra(EXTRA_NONCE)
         return expectedNonce == actual
     }
