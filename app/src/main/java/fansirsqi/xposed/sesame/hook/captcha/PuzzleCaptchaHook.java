@@ -95,15 +95,9 @@ public final class PuzzleCaptchaHook {
     private static final String[] TIP_KEYWORDS = {
             "访问被拒绝", "人气太旺", "设置功能存在风险"
     };
-    /** 未知版本的兜底文案；实际字面量通过运行时学习得到。 */
-    private static final String TIP_VERIFY = "请进行验证";
-    private static final String PREFS_NAME = "captcha_tips";
-    private static final String KEY_TIPS = "verify_tips";
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
-    private static volatile String sVerifyTips;
-    private static volatile boolean sTipsLoaded;
     /** 页面路径的“请手动完成”提示节流，避免被动扫描反复失败时刷屏。 */
     private static long sLastPageManualAt;
     private static final long PAGE_MANUAL_REPORT_INTERVAL_MS = 60_000L;
@@ -235,14 +229,14 @@ public final class PuzzleCaptchaHook {
                     return;
                 }
                 String tips = PuzzleReflection.asString(map.get("tips"));
-                if (!isVerifyTips(tips)) {
+                if (!PuzzleTipsStore.isVerifyTips(tips)) {
                     return;
                 }
                 View view = PuzzleReflection.readViewField(dialog);
                 if (view == null) {
                     return;
                 }
-                learnVerifyTips(tips);
+                PuzzleTipsStore.learnVerifyTips(tips);
                 Log.debug(TAG, "检测到验证提示，模式A准备字段直提: " + tips);
             }
 
@@ -284,7 +278,7 @@ public final class PuzzleCaptchaHook {
             return;
         }
         if (view != null && sViewDumped.compareAndSet(false, true)) {
-            dumpStructure(view.getClass());
+            PuzzleDiagnostics.dumpStructure(view.getClass());
         }
         // 保重点：模式A（字段直提）优先；不可用或没通过再走拼图手势方案；最后才提示手动完成。
         if (handleDialogShownLegacy(dialog, tips, view)) {
@@ -305,7 +299,7 @@ public final class PuzzleCaptchaHook {
             Log.debug(TAG, "当前版本 10.7.76~10.7.88 无自动验证模式，直接手势兜底");
             return PuzzleSliderDriver.fallbackSwipe(view, "当前版本无自动验证模式");
         }
-        if (view != null && (isVerifyTips(tips) || PuzzleSliderDriver.detectSliderMode(view) != PuzzleSliderDriver.SliderMode.UNKNOWN)) {
+        if (view != null && (PuzzleTipsStore.isVerifyTips(tips) || PuzzleSliderDriver.detectSliderMode(view) != PuzzleSliderDriver.SliderMode.UNKNOWN)) {
             // 提示文案变化时，只要视图结构可识别（u/t/C 或 n/m/v）同样自动提交。
             // show() 返回时视图往往尚未布局完成，先等待就绪再提交。
             return scheduleDirectSubmit(dialog, view);
@@ -745,7 +739,7 @@ public final class PuzzleCaptchaHook {
                         return;
                     }
                     Context context = AppContext.getContext();
-                    if (!hasUsableCreation(sDialogUtilClass)) {
+                    if (!PuzzleDialogUtilFactory.hasUsableCreation(sDialogUtilClass, AppContext.getContext(), sResumedActivity.get())) {
                         // 保留原验证页面时同样不能提前回报失败。
                         Log.debug(TAG, "CaptchaDialogUtil 无可构造方式，保留原验证页面");
                         return;
@@ -783,265 +777,14 @@ public final class PuzzleCaptchaHook {
     }
 
     /**
-     * 动态构造 CaptchaDialogUtil。
-     * 不同支付宝版本构造器不一致，按 (Context...) → 无参 → 静态工厂 的顺序尝试，
-     * 全部失败时打印可用构造器，便于按真实签名继续适配。
-     */
-    private static Object createDialogUtil(Class<?> utilClass, Context context) throws Throwable {
-        Throwable last = null;
-        Object[] contextCandidates = {context, sResumedActivity.get()};
-        for (Constructor<?> constructor : utilClass.getDeclaredConstructors()) {
-            Class<?>[] types = constructor.getParameterTypes();
-            if (types.length == 0) {
-                continue;
-            }
-            Object firstArg = matchContextArg(types[0], contextCandidates);
-            if (firstArg == null) {
-                continue;
-            }
-            Object[] args = new Object[types.length];
-            args[0] = firstArg;
-            for (int i = 1; i < types.length; i++) {
-                args[i] = defaultValue(types[i]);
-            }
-            try {
-                constructor.setAccessible(true);
-                return constructor.newInstance(args);
-            } catch (Throwable t) {
-                last = t;
-            }
-        }
-        for (Constructor<?> constructor : utilClass.getDeclaredConstructors()) {
-            if (constructor.getParameterTypes().length != 0) {
-                continue;
-            }
-            try {
-                constructor.setAccessible(true);
-                return constructor.newInstance();
-            } catch (Throwable t) {
-                last = t;
-            }
-        }
-        for (Method method : utilClass.getDeclaredMethods()) {
-            if (!Modifier.isStatic(method.getModifiers())
-                    || !utilClass.isAssignableFrom(method.getReturnType())) {
-                continue;
-            }
-            Class<?>[] types = method.getParameterTypes();
-            try {
-                method.setAccessible(true);
-                if (types.length == 0) {
-                    return method.invoke(null);
-                }
-                if (types.length == 1) {
-                    Object firstArg = matchContextArg(types[0], contextCandidates);
-                    if (firstArg != null) {
-                        return method.invoke(null, firstArg);
-                    }
-                }
-            } catch (Throwable t) {
-                last = t;
-            }
-        }
-        logConstructors(utilClass);
-        if (last != null) {
-            throw last;
-        }
-        throw new NoSuchMethodException(utilClass.getName() + " 无可用的构造器或静态工厂");
-    }
-
-    /** 预判是否存在可满足的构造方式，避免先阻断页面再失败。 */
-    private static boolean hasUsableCreation(Class<?> utilClass) {
-        if (utilClass == null) {
-            return false;
-        }
-        for (Constructor<?> constructor : utilClass.getDeclaredConstructors()) {
-            if (constructor.getParameterTypes().length == 0) {
-                return true;
-            }
-        }
-        Object[] contextCandidates = {AppContext.getContext(), sResumedActivity.get()};
-        for (Constructor<?> constructor : utilClass.getDeclaredConstructors()) {
-            Class<?>[] types = constructor.getParameterTypes();
-            if (types.length >= 1 && matchContextArg(types[0], contextCandidates) != null) {
-                return true;
-            }
-        }
-        for (Method method : utilClass.getDeclaredMethods()) {
-            if (!Modifier.isStatic(method.getModifiers())
-                    || !utilClass.isAssignableFrom(method.getReturnType())) {
-                continue;
-            }
-            Class<?>[] types = method.getParameterTypes();
-            if (types.length == 0) {
-                return true;
-            }
-            if (types.length == 1 && matchContextArg(types[0], contextCandidates) != null) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Object matchContextArg(Class<?> type, Object[] candidates) {
-        for (Object candidate : candidates) {
-            if (candidate != null && type.isInstance(candidate)) {
-                return candidate;
-            }
-        }
-        return null;
-    }
-
-    private static Object defaultValue(Class<?> type) {
-        if (!type.isPrimitive()) {
-            return null;
-        }
-        if (type == Boolean.TYPE) {
-            return false;
-        }
-        if (type == Character.TYPE) {
-            return '\0';
-        }
-        if (type == Byte.TYPE) {
-            return (byte) 0;
-        }
-        if (type == Short.TYPE) {
-            return (short) 0;
-        }
-        if (type == Integer.TYPE) {
-            return 0;
-        }
-        if (type == Long.TYPE) {
-            return 0L;
-        }
-        if (type == Float.TYPE) {
-            return 0f;
-        }
-        if (type == Double.TYPE) {
-            return 0d;
-        }
-        return null;
-    }
-
-    private static void logConstructors(Class<?> clazz) {
-        for (Constructor<?> constructor : clazz.getDeclaredConstructors()) {
-            StringBuilder builder = new StringBuilder(clazz.getName()).append("(");
-            Class<?>[] types = constructor.getParameterTypes();
-            for (int i = 0; i < types.length; i++) {
-                if (i > 0) {
-                    builder.append(", ");
-                }
-                builder.append(types[i].getName());
-            }
-            builder.append(")");
-            Log.debug(TAG, "可用构造器: " + builder);
-        }
-    }
-
-    /**
      * dry-run 测试入口：
      * 只构造 CaptchaDialogUtil、读取视图字段、检查方法是否存在，
      * 不调用视图 k()，不写视图标签，也不调用 notifyPageResult。
      */
     public static void dryRun() {
-        if (!FeatureFlagBridge.isSlideCaptchaEnabled()) {
-            Log.debug(TAG, "dry-run 跳过：滑动验证开关未开启");
-            return;
-        }
         Class<?> utilClass = sDialogUtilClass != null
                 ? sDialogUtilClass : resolveFirst(DIALOG_UTIL_CLASSES);
-        if (utilClass == null) {
-            Log.debug(TAG, "dry-run 跳过：未找到 CaptchaDialogUtil");
-            return;
-        }
-        Context context = AppContext.getContext();
-        if (context == null) {
-            Log.debug(TAG, "dry-run 跳过：context 为空");
-            return;
-        }
-        Log.debug(TAG, "dry-run 开始: " + utilClass.getName());
-        Log.debug(TAG, "dry-run 类型: interface=" + utilClass.isInterface()
-                + ", abstract=" + Modifier.isAbstract(utilClass.getModifiers()));
-        dumpStructure(utilClass);
-        Class<?> dialogClass = resolveFirst(CAPTCHA_DIALOG_CLASSES);
-        if (dialogClass != null) {
-            dumpStructure(dialogClass);
-        }
-        if (utilClass.isInterface() || Modifier.isAbstract(utilClass.getModifiers())) {
-            Log.debug(TAG, "dry-run 结束: CaptchaDialogUtil 为抽象类/接口，改用 CaptchaDialog.show 接管");
-            return;
-        }
-        logConstructors(utilClass);
-        try {
-            Object util = createDialogUtil(utilClass, context);
-            View view = PuzzleReflection.readViewField(util);
-            StringBuilder builder = new StringBuilder("dry-run 成功: util=")
-                    .append(util.getClass().getSimpleName())
-                    .append(", 视图e=")
-                    .append(view == null ? "null" : view.getClass().getSimpleName())
-                    .append(", util方法[u=").append(PuzzleReflection.hasMethod(utilClass, "u"))
-                    .append(", t=").append(PuzzleReflection.hasMethod(utilClass, "t"))
-                    .append(", w=").append(PuzzleReflection.hasMethod(utilClass, "w"))
-                    .append(", o=").append(PuzzleReflection.hasMethod(utilClass, "o"))
-                    .append("]");
-            if (view != null) {
-                Class<?> viewClass = view.getClass();
-                builder.append(", view方法[k=").append(PuzzleReflection.hasMethod(viewClass, "k"))
-                        .append(", w=").append(PuzzleReflection.hasMethod(viewClass, "w"))
-                        .append(", o=").append(PuzzleReflection.hasMethod(viewClass, "o"))
-                        .append("]");
-            }
-            Log.debug(TAG, builder.toString());
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG + "#dry-run 失败", t);
-        }
-    }
-
-    private static void dumpStructure(Class<?> clazz) {
-        try {
-            StringBuilder fields = new StringBuilder();
-            int fieldCount = 0;
-            Class<?> current = clazz;
-            while (current != null && current != Object.class) {
-                for (Field field : current.getDeclaredFields()) {
-                    if (field.isSynthetic() || fieldCount >= 40) {
-                        continue;
-                    }
-                    if (fieldCount > 0) {
-                        fields.append(", ");
-                    }
-                    fields.append(field.getName()).append(':')
-                            .append(field.getType().getSimpleName());
-                    fieldCount++;
-                }
-                current = current.getSuperclass();
-            }
-            Log.debug(TAG, clazz.getSimpleName() + " 字段: " + fields);
-
-            StringBuilder methods = new StringBuilder();
-            int methodCount = 0;
-            for (Method method : clazz.getDeclaredMethods()) {
-                if (method.isSynthetic() || methodCount >= 60) {
-                    continue;
-                }
-                if (methodCount > 0) {
-                    methods.append(", ");
-                }
-                methods.append(method.getName()).append('(');
-                Class<?>[] types = method.getParameterTypes();
-                for (int i = 0; i < types.length; i++) {
-                    if (i > 0) {
-                        methods.append(',');
-                    }
-                    methods.append(types[i].getSimpleName());
-                }
-                methods.append(")->").append(method.getReturnType().getSimpleName());
-                methodCount++;
-            }
-            Log.debug(TAG, clazz.getSimpleName() + " 方法: " + methods);
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG + "#打印类结构失败", t);
-        }
+        PuzzleDiagnostics.dryRun(utilClass, resolveFirst(CAPTCHA_DIALOG_CLASSES), sResumedActivity.get());
     }
 
     /**
@@ -1059,7 +802,7 @@ public final class PuzzleCaptchaHook {
             return false;
         }
         try {
-            Object util = createDialogUtil(utilClass, context);
+            Object util = PuzzleDialogUtilFactory.createDialogUtil(utilClass, context, sResumedActivity.get());
 
             PuzzleReflection.invokeWithMap(util, "u", map);
             if (extra != null) {
@@ -1112,9 +855,9 @@ public final class PuzzleCaptchaHook {
      */
     private static boolean handleTips(Object target, Map<?, ?> map, View view) {
         String tips = PuzzleReflection.asString(map.get("tips"));
-        if (isVerifyTips(tips)) {
+        if (PuzzleTipsStore.isVerifyTips(tips)) {
             if (view != null && view.getVisibility() == View.VISIBLE) {
-                learnVerifyTips(tips);
+                PuzzleTipsStore.learnVerifyTips(tips);
                 return true;
             }
             // 视图结构与该版本自动验证逻辑不匹配：保留弹窗，交给用户手动完成验证。
@@ -1357,60 +1100,9 @@ public final class PuzzleCaptchaHook {
         String tips = PuzzleReflection.asString(map.get("tips"));
         boolean repeat = "captcha_repeat".equals(actionType) || "captcha_no_repeat".equals(actionType);
         if (repeat && tips != null) {
-            learnVerifyTips(tips);
+            PuzzleTipsStore.learnVerifyTips(tips);
         }
-        return repeat && isVerifyTips(tips);
-    }
-
-    /**
-     * 动态还原 tips 字面量：
-     * 验证文案随版本变化且可能被混淆，这里从宿主真实验证页学习文案并持久化。
-     */
-    private static boolean isVerifyTips(String tips) {
-        if (tips == null || tips.isEmpty()) {
-            return false;
-        }
-        String learned = getLearnedVerifyTips();
-        if (learned != null && !learned.isEmpty()
-                && (learned.equals(tips) || tips.contains(learned))) {
-            return true;
-        }
-        // 学习值未命中时继续按“包含验证”判断，兼容文案变更并触发重新学习。
-        return tips.contains(TIP_VERIFY) || tips.contains("验证");
-    }
-
-    private static void learnVerifyTips(String tips) {
-        if (tips == null || tips.isEmpty() || !tips.contains("验证")) {
-            return;
-        }
-        if (tips.equals(getLearnedVerifyTips())) {
-            return;
-        }
-        sVerifyTips = tips;
-        Context context = AppContext.getContext();
-        if (context != null) {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(KEY_TIPS, tips)
-                    .apply();
-        }
-        Log.debug(TAG, "动态学习验证提示文案: " + tips);
-    }
-
-    private static String getLearnedVerifyTips() {
-        if (!sTipsLoaded) {
-            synchronized (PuzzleCaptchaHook.class) {
-                if (!sTipsLoaded) {
-                    Context context = AppContext.getContext();
-                    if (context != null) {
-                        sVerifyTips = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                                .getString(KEY_TIPS, null);
-                    }
-                    sTipsLoaded = true;
-                }
-            }
-        }
-        return sVerifyTips;
+        return repeat && PuzzleTipsStore.isVerifyTips(tips);
     }
 
     /** 前台判定：判断当前是否存在前台 Activity。 */
