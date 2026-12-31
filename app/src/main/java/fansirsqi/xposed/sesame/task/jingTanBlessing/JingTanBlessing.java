@@ -73,8 +73,9 @@ public class JingTanBlessing {
     // 祈福任务 / 静心室不做当天标记限流：每轮都检测任务列表，有任务就做，没有就跳过
 
     /** 「我的家园」数据就绪检测：手动点“我的家园”约需 6 秒加载完数据，这里轮询探测最多等 15 秒。 */
-    private static final long HOME_READY_TIMEOUT_MS = 15000L;
-    private static final long HOME_READY_INTERVAL_MS = 1000L;
+    /**
+     * 首页加载完成后“我的家园”数据可能需要数秒才就绪；超时上限与检测间隔由 JingTanPondTask 维护。
+     */
 
     /**
      * 去拜访好友：点水面次数从 queryGuestCottageOutside 的 pondInfo.interactionRule.finishPlayTime 读取
@@ -238,11 +239,11 @@ public class JingTanBlessing {
         Log.runtime("鲸探祈福🎏通道就绪，总善念=" + totalGoodwill);
 
         // 新号首次进入需先选守护兽（NPC），否则家园新用户引导与后续状态不完整。
-        ensureNpcChosen();
+        JingTanUserProfileHelper.ensureNpcChosen();
 
         // 「我的家园」数据加载检测：手动点“我的家园”要 6 秒左右数据才加载完，
         // 轮询 queryCottageOutside 直到拿到池塘 nftId，再执行依赖家园数据的任务。
-        pondNftId = waitHomeReadyNftId();
+        pondNftId = JingTanPondTask.waitHomeReadyNftId();
 
         // 支付宝好友列表授权：queryCottageOutsideAsync.alipayFriendAuth=false 时自动补授权，
         // 否则好友榜/去拜访拿不到完整支付宝好友。
@@ -259,7 +260,7 @@ public class JingTanBlessing {
         }
         if (Boolean.TRUE.equals(doPond.getValue())) {
             try {
-                doPond();
+                pondNftId = JingTanPondTask.doPond(pondNftId);
             } catch (Throwable t) {
                 Log.error(TAG, "doPond err:");
                 Log.printStackTrace(TAG, t);
@@ -313,7 +314,7 @@ public class JingTanBlessing {
         }
         // 玩藏品(blessPlayArtifact)在 12-28 中午前 record 日志中 29 次全部失败，按未实现先停用。
         try {
-            doHangStick();
+            JingTanRoomTask.doHangStick();
         } catch (Throwable t) {
             Log.printStackTrace(TAG, t);
         }
@@ -919,193 +920,14 @@ public class JingTanBlessing {
         }
     }
 
-    // ---------- 放生池（对自己：喂鱼 / 放生） ----------
-
-    /**
-     * 放生池：先查 queryBlessArtifactInfo 拿池塘 nftId、feedFishInfo、freeFishInfo：
-     * <ul>
-     *   <li>喂鱼：feedFishDetailDTOList 中 interactType=FEED_FISH 且 feedNumLeft>0 的档位逐个喂
-     *       （blessFeedFish：nftId / foodType / interactType=FEED_FISH / source=""），
-     *       每次用响应里的 feedFishInfo 更新剩余次数；</li>
-     *   <li>放生：freeFishInfo 未 bFull 且 freeNum < freeNumLimit 时调 blessFreeFish
-     *       （nftId / interactType=FREE_FISH / source=""），同样用响应更新。</li>
-     * </ul>
-     */
-    private void doPond() {
-        String nftId = pondNftId;
-        if (nftId == null || nftId.isEmpty()) {
-            // 前面就绪检测没拿到，再探测一次
-            nftId = waitHomeReadyNftId();
-            pondNftId = nftId;
-        }
-        if (nftId.isEmpty()) {
-            Log.runtime("鲸探祈福🐟未获取到池塘 nftId，放生池跳过");
-            return;
-        }
-        String infoResp = JingTanBlessingRpcCall.queryBlessArtifactInfo(nftId);
-        if (!JingTanHelpers.isBizSuccess(infoResp)) {
-            Log.runtime("鲸探祈福🐟放生池信息查询失败");
-            return;
-        }
-        JSONObject info;
-        try {
-            JSONObject jo = new JSONObject(infoResp);
-            info = jo.optJSONObject("blessArtifactInfo");
-            if (info == null) {
-                info = jo;
-            }
-        } catch (Throwable t) {
-            Log.runtime("鲸探祈福🐟放生池信息解析失败");
-            return;
-        }
-        JSONObject feedInfo = info.optJSONObject("feedFishInfo");
-        JSONObject freeInfo = info.optJSONObject("freeFishInfo");
-
-        // 喂鱼：有剩余次数就喂，响应里的 feedFishInfo 更新剩余次数
-        // 抓包确认喂鱼分两类：COMMON_FEED_FISH（commonFedNum/commonFeedLimit，每日 5 次，鱼食 BIG/MIDDLE/SMALL）
-        // 与 FEED_FISH（farmFedNum/farmFeedLimit，每日 3 次）；请求要带对应的 interactType + foodType，
-        // 每次成功响应 goodwillIncr=10（善念+10）。
-        int fed = 0;
-        for (int i = 0; i < 20; i++) {
-            if (Thread.currentThread().isInterrupted()) {
-                break;
-            }
-            JSONObject item = JingTanHelpers.nextFeedItem(feedInfo);
-            if (item == null) {
-                break;
-            }
-            String interactType = item.optString("interactType", "COMMON_FEED_FISH");
-            String foodType = item.optString("feedType", "");
-            if (foodType.isEmpty()) {
-                break;
-            }
-            String r = JingTanBlessingRpcCall.blessFeedFish(nftId, interactType, foodType);
-            JSONObject jo = JingTanHelpers.parseObj(r);
-            if (jo == null || !JingTanHelpers.isBizSuccess(jo)) {
-                Log.runtime("鲸探祈福🐟喂鱼失败[" + interactType + "/" + foodType + "]（可能 jsonUa 未就绪）");
-                break;
-            }
-            fed++;
-            int incr = jo.optInt("goodwillIncr", 0);
-            JSONObject nf = jo.optJSONObject("feedFishInfo");
-            if (nf != null) {
-                feedInfo = nf;
-            }
-            Log.other("鲸探祈福🐟喂鱼成功[" + foodType + "]善念+" + incr
-                    + "（common " + feedInfo.optInt("commonFedNum", 0) + "/" + feedInfo.optInt("commonFeedLimit", 0)
-                    + "，farm " + feedInfo.optInt("farmFedNum", 0) + "/" + feedInfo.optInt("farmFeedLimit", 0) + "）");
-            if (nf == null) {
-                break;
-            }
-            TimeUtil.sleep(800);
-        }
-        if (fed == 0) {
-            Log.runtime("鲸探祈福🐟今日无可喂鱼次数或喂鱼未成功，跳过喂鱼");
-        }
-
-        // 放生锦鲤：2026-12-29 手动抓包成功（blessFreeFish 入参 nftId + propId + jsonUa，善念+20）。
-        // propId 从背包 QIFU_ARTIFACT_FISH 动态取，不写死；freeFishInfo 判定今日是否还能放生。
-        if (JingTanHelpers.canFreeFish(freeInfo) && freeInfo.optInt("freePropNum", 0) > 0) {
-            String[] fish = queryAvailableFishProp();
-            String propId = fish[0];
-            String fishName = fish[1];
-            if (propId.isEmpty()) {
-                Log.runtime("鲸探祈福🐟放生池可放生但背包无可放生锦鲤道具，跳过放生");
-            } else {
-                String fr = JingTanBlessingRpcCall.blessFreeFish(nftId, propId);
-                JSONObject fj = JingTanHelpers.parseObj(fr);
-                if (JingTanHelpers.isBizSuccess(fj)) {
-                    int incr = fj.optInt("goodwillIncr", 0);
-                    Log.other("鲸探祈福🐟放生" + (fishName.isEmpty() ? "" : "[" + fishName + "]")
-                            + "成功善念+" + incr);
-                } else {
-                    Log.runtime("鲸探祈福🐟放生锦鲤失败: " + JingTanHelpers.clipValue(fr));
-                }
-            }
-        } else {
-            Log.debug("鲸探祈福🐟今日已放生或无可放生次数，跳过放生");
-        }
-    }
-
-    /**
-     * 从放生池背包取可用于放生的锦鲤 propId：
-     * 抓包响应 backpackAssetPage.backpackAssetList[] 中 assetType=ARTIFACT_FISH、
-     * backpackButton.clickStatus=true 且有库存的条目，assetId 即 blessFreeFish 的 propId。
-     * 返回 {assetId, assetName}，assetName 用于放生日志展示。
-     */
-    private String[] queryAvailableFishProp() {
-        try {
-            String resp = JingTanBlessingRpcCall.pageQueryBlessBackpack();
-            JSONObject jo = JingTanHelpers.parseObj(resp);
-            if (!JingTanHelpers.isBizSuccess(jo)) {
-                Log.debug("鲸探祈福🐟放生背包查询失败: " + JingTanHelpers.clipValue(resp));
-                return new String[]{"", ""};
-            }
-            JSONObject page = jo.optJSONObject("backpackAssetPage");
-            JSONArray list = page != null ? page.optJSONArray("backpackAssetList") : null;
-            if (list == null) {
-                return new String[]{"", ""};
-            }
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject it = list.optJSONObject(i);
-                if (it == null || it.optInt("assetQuantity", 0) <= 0) {
-                    continue;
-                }
-                if (!"ARTIFACT_FISH".equals(it.optString("assetType", ""))) {
-                    continue;
-                }
-                JSONObject btn = it.optJSONObject("backpackButton");
-                if (btn != null && !btn.optBoolean("clickStatus", true)) {
-                    continue;
-                }
-                String assetId = it.optString("assetId", "");
-                if (!assetId.isEmpty()) {
-                    return new String[]{assetId, it.optString("assetName", "")};
-                }
-            }
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG, t);
-        }
-        return new String[]{"", ""};
-    }
-
-
-
-
-    /**
-     * 等待「我的家园」数据就绪：手动点“我的家园”约需 6 秒才加载完数据，
-     * 这里轮询 queryCottageOutside，直到响应成功且带 growInfo.nftId（池塘 nftId）。
-     * 每秒检测一次，最多等 {@value #HOME_READY_TIMEOUT_MS} 毫秒；超时返回空串。
-     */
-    private String waitHomeReadyNftId() {
-        long deadline = System.currentTimeMillis() + HOME_READY_TIMEOUT_MS;
-        int attempt = 0;
-        while (true) {
-            if (Thread.currentThread().isInterrupted()) {
-                return "";
-            }
-            attempt++;
-            String resp = JingTanBlessingRpcCall.queryCottageOutside();
-            String nftId = JingTanHelpers.parsePondNftId(resp);
-            if (!nftId.isEmpty()) {
-                Log.debug("鲸探祈福🏠我的家园数据就绪(第" + attempt + "次检测)，池塘nftId=" + nftId);
-                return nftId;
-            }
-            if (System.currentTimeMillis() >= deadline) {
-                Log.runtime("鲸探祈福🏠我的家园数据等待超时（" + attempt + "次检测），家园相关任务跳过");
-                return "";
-            }
-            TimeUtil.sleep(HOME_READY_INTERVAL_MS);
-        }
-    }
-
+    // ---------- 放生池（已抽离至 JingTanPondTask） ----------
 
     /** 取池塘 nftId：优先用本轮就绪检测缓存，没有则探测一次。 */
     private String queryPondNftId() {
         if (pondNftId != null && !pondNftId.isEmpty()) {
             return pondNftId;
         }
-        pondNftId = waitHomeReadyNftId();
+        pondNftId = JingTanPondTask.waitHomeReadyNftId();
         return pondNftId;
     }
 
@@ -1178,118 +1000,7 @@ public class JingTanBlessing {
      * 使用服务端下发的 newUserBlock.npcConfig 第一项（npcType/npcName 均不写死）调 chooseNpcActor，
      * 成功后该标记变 true。
      */
-    private void ensureNpcChosen() {
-        try {
-            String resp = JingTanBlessingRpcCall.queryCottageOutside();
-            JSONObject jo = JingTanHelpers.parseObj(resp);
-            if (!JingTanHelpers.isBizSuccess(jo)) {
-                Log.debug("鲸探祈福🧭选角状态查询失败: " + JingTanHelpers.clipValue(resp));
-                return;
-            }
-            JSONObject block = jo.optJSONObject("newUserBlock");
-            if (block == null) {
-                Log.debug("鲸探祈福🧭无新号引导信息，跳过选角检测");
-                return;
-            }
-            if (block.optBoolean("hasChooseNpc", true)) {
-                Log.debug("鲸探祈福🧭已选择守护兽");
-                return;
-            }
-            JSONArray configs = block.optJSONArray("npcConfig");
-            if (configs == null || configs.length() == 0) {
-                Log.runtime("鲸探祈福🧭新号未选择守护兽，但服务端未返回可选守护兽(npcConfig为空)，跳过");
-                return;
-            }
-            // 按支付宝账号性别选择候选：女选第二个（与抓包默认第一个不同的那个），
-            // 男/未知/未公开选第一个（lian_debug 抓包选的就是 npcConfig 第一项）。
-            String gender = querySelfGender();
-            int index = ("f".equals(gender) && configs.length() > 1) ? 1 : 0;
-            JSONObject chosen = configs.optJSONObject(index);
-            String npcType = chosen != null ? chosen.optString("npcType", "") : "";
-            if (npcType.isEmpty()) {
-                Log.runtime("鲸探祈福🧭新号未选择守护兽，服务端npcConfig第" + (index + 1) + "项缺少npcType，跳过");
-                return;
-            }
-            String npcName = chosen.optString("npcName", npcType);
-            String genderLabel = "f".equals(gender) ? "女" : ("m".equals(gender) ? "男" : "未知/未公开");
-            Log.runtime("鲸探祈福🧭新号未选择守护兽，账号性别=" + genderLabel
-                    + "，自动选择候选[" + npcName + "](" + npcType + ")");
-            String r = JingTanBlessingRpcCall.chooseNpcActor(npcType);
-            if (JingTanHelpers.isBizSuccess(r)) {
-                Log.other("鲸探祈福🧭选择守护兽[" + npcName + "]成功");
-            } else {
-                Log.runtime("鲸探祈福🧭选择守护兽[" + npcName + "]失败: " + JingTanHelpers.clipValue(r));
-            }
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG, t);
-        }
-    }
-
-    /**
-     * 读取当前支付宝登录账号登记的性别：返回 "m"=男、"f"=女、空=未知/未公开。
-     * 优先读 ApplicationHook.getUserObject() 返回的 MyAccountInfoModel.gender
-     * （已反编译确认：com.alipay.mobile.personalbase.model.MyAccountInfoModel 存在 public String gender；
-     * SocialSdkContactService.getMyAccountInfoModelByLocal 返回该类型）；
-     * 取不到时再尝试 AuthService UserInfo 的 gender/sex，最后用 alipay.mobile.relation.getProfileV2 查自己资料。
-     */
-    private static String querySelfGender() {
-        try {
-            String g = JingTanHelpers.readGenderFromObject(ApplicationHook.getUserObject());
-            if (!g.isEmpty()) {
-                return g;
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            Object ui = getSelfAuthUserInfo();
-            String g = JingTanHelpers.readGenderFromObject(ui);
-            if (!g.isEmpty()) {
-                return g;
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            String selfUid = UserMap.currentUid;
-            if (selfUid != null && !selfUid.isEmpty()) {
-                ClassLoader cl = ApplicationHook.getClassLoader();
-                Object rpcService = ApplicationHook.getServiceObject(
-                        "com.alipay.mobile.framework.service.common.RpcService");
-                Class<?> socialClass = XposedHelpers.findClassIfExists(
-                        "com.alipay.mobilerelation.rpc.ScocialInfoQueryRpc", cl);
-                if (rpcService != null && socialClass != null) {
-                    Object social = XposedHelpers.callMethod(rpcService, "getRpcProxy", socialClass);
-                    Class<?> reqClass = XposedHelpers.findClass(
-                            "com.alipay.mobilerelation.rpc.protobuf.profilemessage.Request", cl);
-                    Object req = XposedHelpers.newInstance(reqClass);
-                    XposedHelpers.setObjectField(req, "targetUserId", selfUid);
-                    String loginId = JingTanHelpers.readStringField(getSelfAuthUserInfo(), "getLogonId");
-                    if (!loginId.isEmpty()) {
-                        XposedHelpers.setObjectField(req, "alipayAccount", loginId);
-                    }
-                    Object result = XposedHelpers.callMethod(social, "getProfileV2", req);
-                    Object baseInfo = result == null ? null : XposedHelpers.getObjectField(result, "baseInfo");
-                    if (baseInfo != null) {
-                        String g = JingTanHelpers.readGenderFromObject(baseInfo);
-                        if (!g.isEmpty()) {
-                            return g;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return "";
-    }
-
-    private static Object getSelfAuthUserInfo() {
-        try {
-            Object auth = ApplicationHook.getServiceObject(
-                    "com.alipay.mobile.framework.service.ext.security.AuthService");
-            return auth == null ? null : XposedHelpers.callMethod(auth, "getUserInfo");
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
+    // ---------- 选角与账号性别读取（已抽离至 JingTanUserProfileHelper） ----------
 
 
 
@@ -1755,210 +1466,6 @@ public class JingTanBlessing {
         return arr;
     }
 
-    // ---------- 挂签 ----------
-
-    private void doHangStick() {
-        // 挂签 hangBlessStick 入参未实现（12-28 中午前 record 全部失败），先停用不发请求。
-        Log.debug("鲸探祈福🎏挂签功能未实现，跳过");
-    }
-
-    // ==================== 静心室（敲一敲、盘一盘、烧香） ====================
-
-    /**
-     * 静心室任务编排：从 queryCottageRoom 的 cottageMediationRoom.artifactList 取法器
-     * （MUYU 敲一敲、ROSARY 盘一盘，含各自 nftId），逐个 queryBlessArtifactInfo 取
-     * blessArtifactInfo.interactionRule（curGoodwill/goodwillLimit/curTimes/goodWillTimes），
-     * 已到上限或无下一奖励档则跳过；否则按 goodWillTimes 下一档差值一次 playTimes 完成：
-     * 按 H5 抓包先调 blessPlayArtifact(type=HEARTBEAT, playTimes=差值, goodwillScore=1)（跨过奖励档时
-     * H5 传 goodwillScore=1，响应 goodwillIncr=1），成功后再调 blessPlayArtifact(type=END_UP, playTimes=0)
-     * 收尾。
-     * 另根据 cottageCenter.hasBurnIncense / burnIncenseStartTime~EndTime 调 blessBurnIncense 烧香（+3 善念）。
-     * 冥想（startMeditation/completedMeditation）gyr/jia 抓包均无请求记录，暂不执行。
-     */
-    private boolean doMeditation() {
-        String roomResp = JingTanBlessingRpcCall.queryCottageRoom();
-        if (!JingTanHelpers.isBizSuccess(roomResp)) {
-            Log.runtime("鲸探祈福🎐静心室信息查询失败: " + JingTanHelpers.clipValue(roomResp));
-            return false;
-        }
-        JSONObject jo = JingTanHelpers.parseObj(roomResp);
-        // 聚宝阁供位领取善念（jia 12-28 实测成功，恢复启用）
-        int treasureClaimed = doTreasureRoomClaim(jo);
-        // 烧香（小屋正厅，queryCottageRoom.cottageCenter 下发今日是否已烧香与可烧香时段）
-        boolean burned = doBurnIncense(jo);
-        JSONObject room = jo != null ? jo.optJSONObject("cottageMediationRoom") : null;
-        JSONArray artifacts = room != null ? room.optJSONArray("artifactList") : null;
-        if (artifacts == null || artifacts.length() == 0) {
-            Log.runtime("鲸探祈福🎐静心室无可用法器，跳过");
-            return burned || treasureClaimed > 0;
-        }
-        int ok = 0;
-        // 敲木鱼/转念珠 blessPlayArtifact 在 12-28 中午前 record 中全部失败/未完成，按未实现先停用。
-        boolean enableArtifactInteract = false;
-        for (int i = 0; enableArtifactInteract && i < artifacts.length(); i++) {
-            JSONObject it = artifacts.optJSONObject(i);
-            if (it == null) {
-                continue;
-            }
-            String type = it.optString("artifactType", "");
-            String nftId = it.optString("nftId", "");
-            String name = "MUYU".equals(type) ? "敲一敲" : ("ROSARY".equals(type) ? "盘一盘" : type);
-            if (type.isEmpty() || nftId.isEmpty()) {
-                Log.debug("鲸探祈福🎐" + name + "缺少 nftId 跳过");
-                continue;
-            }
-            String infoResp = JingTanBlessingRpcCall.queryBlessArtifactInfo(type, nftId);
-            if (!JingTanHelpers.isBizSuccess(infoResp)) {
-                Log.debug("鲸探祈福🎐" + name + "信息查询失败: " + JingTanHelpers.clipValue(infoResp));
-                continue;
-            }
-            // 抓包：queryBlessArtifactInfo 的 curGoodwill/goodwillLimit/curTimes/goodWillTimes
-            // 都在 blessArtifactInfo.interactionRule 里（不在顶层）；到上限后 blessPlayArtifact
-            // 仍返回 10000 但 goodwillIncr=0，需提前判断跳过。
-            JSONObject info = JingTanHelpers.parseObj(infoResp);
-            JSONObject infoObj = info != null ? info.optJSONObject("blessArtifactInfo") : null;
-            JSONObject rule = infoObj != null ? infoObj.optJSONObject("interactionRule") : null;
-            if (rule == null && info != null) {
-                rule = info.optJSONObject("interactionRule");
-            }
-            int curGoodwill = rule != null ? rule.optInt("curGoodwill", -1) : -1;
-            int goodwillLimit = rule != null ? rule.optInt("goodwillLimit", -1) : -1;
-            int curTimes = rule != null ? rule.optInt("curTimes", 0) : 0;
-            if (curGoodwill >= 0 && goodwillLimit > 0 && curGoodwill >= goodwillLimit) {
-                Log.runtime("鲸探祈福🎐" + name + "今日善念已达上限(" + curGoodwill + "/" + goodwillLimit
-                        + "，已互动" + curTimes + "次)，跳过");
-                continue;
-            }
-            // 按 goodWillTimes 奖励档算到下一档还差几次（如念珠 curTimes=21、下一档 28 → 再转 7 次）
-            int playTimes = JingTanHelpers.nextMilestoneDelta(rule, type);
-            if (playTimes <= 0) {
-                Log.runtime("鲸探祈福🎐" + name + "已过全部奖励档(curTimes=" + curTimes
-                        + ")，无下一善念奖励，跳过");
-                continue;
-            }
-            // 对齐 H5 抓包（gyr 22:46 念珠）：先 HEARTBEAT 上报本次转动次数（跨档时 goodwillScore=1，
-            // 响应即带 goodwillIncr/curTimes/curGoodwill），再用 END_UP playTimes=0 收尾。
-            int seq = (int) (Math.random() * Integer.MAX_VALUE);
-            // 稳定 APK 逻辑：playMillisecond = playTimes * 635
-            int playMs = playTimes * 635;
-            String r = JingTanBlessingRpcCall.blessPlayArtifact(
-                    nftId, playTimes, 1, playMs, "HEARTBEAT", seq);
-            if (JingTanHelpers.isBizSuccess(r)) {
-                JSONObject rj = JingTanHelpers.parseObj(r);
-                int incr = rj != null ? rj.optInt("goodwillIncr", 0) : 0;
-                int cur = rj != null ? rj.optInt("curGoodwill", -1) : -1;
-                int lim = rj != null ? rj.optInt("goodwillLimit", -1) : -1;
-                int times = rj != null ? rj.optInt("curTimes", -1) : -1;
-                if (incr > 0) {
-                    ok++;
-                    Log.other("鲸探祈福🎐" + name + "完成(" + playTimes + "次)，善念+" + incr
-                            + "（" + cur + "/" + lim + "，累计" + times + "次）");
-                } else {
-                    Log.runtime("鲸探祈福🎐" + name + "无善念增量（" + cur + "/" + lim
-                            + "，累计" + times + "次，已达今日上限或未到奖励档）");
-                }
-                TimeUtil.sleep(500);
-                int endMs = 800 + (int) (Math.random() * 1200);
-                String endResp = JingTanBlessingRpcCall.blessPlayArtifact(
-                        nftId, 0, 0, endMs, "END_UP", (int) (Math.random() * Integer.MAX_VALUE));
-                if (!JingTanHelpers.isBizSuccess(endResp)) {
-                    Log.debug("鲸探祈福🎐" + name + "END_UP收尾失败: " + JingTanHelpers.clipValue(endResp));
-                }
-            } else {
-                Log.debug("鲸探祈福🎐" + name + "互动失败: " + JingTanHelpers.clipValue(r));
-            }
-            TimeUtil.sleep(1500);
-        }
-        if (ok == 0) {
-            Log.debug("鲸探祈福🎐静心室法器互动未实现，已跳过（仅烧香）");
-        }
-        return ok > 0 || burned || treasureClaimed > 0;
-    }
-
-    /**
-     * 聚宝阁供位领取善念（12-28 19:41 手动抓包）：
-     * queryCottageRoom.cottageTreasureRoom.treasureShelves[].shelfSlots[] 中 unclaimedGoodwill>0 的
-     * {shelfId,slotIndex} 组成 claimSlotList 调 batchClaimSlotsGoodWill，无需 jsonUa，成功响应 goodwillIncr=1。
-     */
-    private int doTreasureRoomClaim(JSONObject roomResp) {
-        if (roomResp == null) {
-            return 0;
-        }
-        JSONObject treasure = roomResp.optJSONObject("cottageTreasureRoom");
-        JSONArray shelves = treasure != null ? treasure.optJSONArray("treasureShelves") : null;
-        if (shelves == null || shelves.length() == 0) {
-            return 0;
-        }
-        JSONArray claimList = new JSONArray();
-        try {
-            for (int i = 0; i < shelves.length(); i++) {
-                JSONObject shelf = shelves.optJSONObject(i);
-                if (shelf == null) {
-                    continue;
-                }
-                String shelfId = shelf.optString("shelfId", "");
-                JSONArray slots = shelf.optJSONArray("shelfSlots");
-                if (slots == null || shelfId.isEmpty()) {
-                    continue;
-                }
-                for (int j = 0; j < slots.length(); j++) {
-                    JSONObject slot = slots.optJSONObject(j);
-                    if (slot == null || slot.optInt("unclaimedGoodwill", 0) <= 0) {
-                        continue;
-                    }
-                    claimList.put(new JSONObject()
-                            .put("shelfId", shelfId)
-                            .put("slotIndex", slot.optInt("slotIndex", 0)));
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        if (claimList.length() == 0) {
-            return 0;
-        }
-        String resp = JingTanBlessingRpcCall.batchClaimSlotsGoodWill(claimList);
-        if (!JingTanHelpers.isBizSuccess(resp)) {
-            Log.debug("鲸探祈福🏺聚宝阁供位领取失败: " + JingTanHelpers.clipValue(resp));
-            return 0;
-        }
-        int incr = JingTanHelpers.parseObj(resp) != null ? JingTanHelpers.parseObj(resp).optInt("goodwillIncr", 0) : 0;
-        Log.other("鲸探祈福🏺聚宝阁供位领取" + claimList.length() + "个，善念+" + incr);
-        return incr > 0 ? incr : 1;
-    }
-
-    /**
-     * 烧香：queryCottageRoom.cottageCenter.hasBurnIncense 表示今日是否已烧香，
-     * burnIncenseStartTime~burnIncenseEndTime 为可烧香时段（抓包 7~24 点）。
-     * blessBurnIncense 入参仅通用字段，成功响应 goodwillIncr=3。
-     */
-    private boolean doBurnIncense(JSONObject roomResp) {
-        if (roomResp == null) {
-            return false;
-        }
-        JSONObject center = roomResp.optJSONObject("cottageCenter");
-        if (center == null) {
-            return false;
-        }
-        if (center.optBoolean("hasBurnIncense", false)) {
-            Log.runtime("鲸探祈福🏠今日已烧香，跳过");
-            return false;
-        }
-        int start = center.optInt("burnIncenseStartTime", 0);
-        int end = center.optInt("burnIncenseEndTime", 24);
-        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-        if (hour < start || hour >= end) {
-            Log.runtime("鲸探祈福🏠当前不在烧香时段(" + start + "-" + end + "点)，跳过");
-            return false;
-        }
-        String r = JingTanBlessingRpcCall.blessBurnIncense();
-        if (JingTanHelpers.isBizSuccess(r)) {
-            JSONObject rj = JingTanHelpers.parseObj(r);
-            int incr = rj != null ? rj.optInt("goodwillIncr", 0) : 0;
-            Log.other("鲸探祈福🏠烧香成功，善念+" + incr);
-            return true;
-        }
-        Log.debug("鲸探祈福🏠烧香失败: " + JingTanHelpers.clipValue(r));
-        return false;
-    }
+    // ---------- 挂签与静心室（已抽离至 JingTanRoomTask） ----------
 
 }
