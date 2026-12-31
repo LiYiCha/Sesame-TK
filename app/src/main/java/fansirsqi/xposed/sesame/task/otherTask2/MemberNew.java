@@ -1467,8 +1467,8 @@ public class MemberNew extends BaseCommTask {
         if (currentTaskInfo == null && currentVideoTaskInfo == null && bizNo.isEmpty()) {
             return;
         }
-        String resolvedAdType = MemberNewParsers.resolveFloatingBallAdType(json, root,
-                currentTaskInfo != null ? currentTaskInfo : currentVideoTaskInfo);
+        String resolvedAdType = fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.resolveAdType(
+                json, root, currentTaskInfo != null ? currentTaskInfo : currentVideoTaskInfo);
 
         // 处理开宝箱或视频浮球触发（video 入口也返回 MULTIPLE_TIMER_TASK/currentTaskInfo，严禁混走宝箱分支）
         String playType = root.optString("playType", json.optString("playType"));

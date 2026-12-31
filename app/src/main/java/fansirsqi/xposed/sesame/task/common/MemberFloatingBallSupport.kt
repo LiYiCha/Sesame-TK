@@ -64,4 +64,37 @@ object MemberFloatingBallSupport {
             collectCandidate(ballInfo, target, seenKeys)
         }
     }
+
+    /**
+     * 按服务端字段解析浮球广告任务类型（对齐显式 adType / adTaskType / playType / openGuessPrice）。
+     */
+    @JvmStatic
+    fun resolveAdType(
+        rootJo: JSONObject?,
+        dataJo: JSONObject?,
+        activeTaskInfo: JSONObject?
+    ): String {
+        val explicit = sequenceOf(
+            activeTaskInfo?.optString("adType"),
+            activeTaskInfo?.optString("adTaskType"),
+            dataJo?.optString("adType"),
+            dataJo?.optString("adTaskType"),
+            rootJo?.optString("adType"),
+            rootJo?.optString("adTaskType")
+        ).firstOrNull { !it.isNullOrBlank() }
+        if (!explicit.isNullOrBlank()) return explicit.trim()
+        val playType = dataJo?.optString("playType").orEmpty()
+            .ifEmpty { rootJo?.optString("playType").orEmpty() }
+        return when (playType.lowercase()) {
+            "treasure" -> "AD_MIXED_TASK"
+            "video" -> "AD_VIDEO_TASK"
+            else -> if (dataJo?.optBoolean("openGuessPrice", false) == true ||
+                rootJo?.optBoolean("openGuessPrice", false) == true
+            ) {
+                "AD_MIXED_TASK"
+            } else {
+                "AD_VIDEO_TASK"
+            }
+        }
+    }
 }

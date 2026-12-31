@@ -99,14 +99,7 @@ class AntFarm : ModelTask() {
     /**
      * 将服务端的饲喂状态代码转换为可读中文
      */
-    private fun toFeedStatusName(status: String?): String {
-        return when (status) {
-            AnimalFeedStatus.HUNGRY.name -> "饥饿"
-            AnimalFeedStatus.EATING.name -> "进食中"
-            AnimalFeedStatus.SLEEPY.name -> "睡觉中"
-            else -> status ?: "未知"
-        }
-    }
+    private fun toFeedStatusName(status: String?): String = AntFarmHelpers.toFeedStatusName(status)
 
     override fun getName(): String {
         return "蚂蚁庄园"
@@ -2194,24 +2187,7 @@ class AntFarm : ModelTask() {
     /**
     解析游戏奖励信息
      */
-    private fun parseGameAward(jo: JSONObject): String {
-        val award = StringBuilder()
-        val awardInfos = jo.optJSONArray("awardInfos")
-        if (awardInfos != null) {
-            for (i in 0 until awardInfos.length()) {
-                val info = awardInfos.getJSONObject(i)
-                if (award.isNotEmpty()) award.append(",")
-                award.append(info.optString("awardName")).append("*").append(info.optInt("awardCount"))
-            }
-        }
-        // 统一处理饲料奖励
-        val foodCount = jo.optString("receiveFoodCount", "")
-        if (foodCount.isNotEmpty()) {
-            if (award.isNotEmpty()) award.append(";")
-            award.append("饲料*").append(foodCount)
-        }
-        return award.toString()
-    }
+    private fun parseGameAward(jo: JSONObject): String = AntFarmHelpers.parseGameAward(jo)
 
     /**
      * 处理飞行赛和揍小鸡的额外次数任务

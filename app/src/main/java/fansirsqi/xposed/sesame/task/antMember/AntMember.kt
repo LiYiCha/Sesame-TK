@@ -2640,29 +2640,9 @@ class AntMember : ModelTask() {
         rootJo: JSONObject,
         dataJo: JSONObject?,
         activeTaskInfo: JSONObject?
-    ): String {
-        val explicit = sequenceOf(
-            activeTaskInfo?.optString("adType"),
-            activeTaskInfo?.optString("adTaskType"),
-            dataJo?.optString("adType"),
-            dataJo?.optString("adTaskType"),
-            rootJo.optString("adType"),
-            rootJo.optString("adTaskType")
-        ).firstOrNull { !it.isNullOrBlank() }
-        if (!explicit.isNullOrBlank()) return explicit
-        val playType = (dataJo?.optString("playType").orEmpty()).ifEmpty { rootJo.optString("playType") }
-        return when (playType.lowercase()) {
-            "treasure" -> "AD_MIXED_TASK"
-            "video" -> "AD_VIDEO_TASK"
-            else -> if (dataJo?.optBoolean("openGuessPrice", false) == true ||
-                rootJo.optBoolean("openGuessPrice", false)
-            ) {
-                "AD_MIXED_TASK"
-            } else {
-                "AD_VIDEO_TASK"
-            }
-        }
-    }
+    ): String = fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.resolveAdType(
+        rootJo, dataJo, activeTaskInfo
+    )
 
     /**
      * 签到浮窗 V2: 查询并触发签到浮窗（区分 video 与 treasure，避免视频浮球落入宝箱分支触发 PARAM_ILLEGAL）

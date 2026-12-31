@@ -358,46 +358,14 @@ class AntSports : ModelTask() {
     /**
      * @brief 尝试调用静态方法，兼容多个方法名（用于处理混淆）
      */
-    private fun tryCallStaticMethod(clazz: Class<*>, vararg methodNames: String): Any? {
-        for (methodName in methodNames) {
-            try {
-                return XposedHelpers.callStaticMethod(clazz, methodName)
-            } catch (ignored: Throwable) {
-            }
-        }
-        return null
-    }
+    private fun tryCallStaticMethod(clazz: Class<*>, vararg methodNames: String): Any? =
+        AntSportsReflectHelper.tryCallStaticMethod(clazz, *methodNames)
 
     /**
      * @brief 尝试调用上传步数方法，兼容混淆后的方法名
      */
-    private fun tryCallUploadStep(rpcManager: Any, step: Int): Boolean? {
-        // 尝试 uploadStep 方法名（未混淆）
-        try {
-            @Suppress("UNCHECKED_CAST")
-            return XposedHelpers.callMethod(
-                rpcManager,
-                "uploadStep",
-                step,
-                java.lang.Boolean.FALSE,
-                "system"
-            ) as Boolean
-        } catch (ignored: Throwable) {
-        }
-        // 尝试 a 方法名（混淆后）
-        try {
-            @Suppress("UNCHECKED_CAST")
-            return XposedHelpers.callMethod(
-                rpcManager,
-                "a",
-                step,
-                java.lang.Boolean.FALSE,
-                "system"
-            ) as Boolean
-        } catch (ignored: Throwable) {
-        }
-        return null
-    }
+    private fun tryCallUploadStep(rpcManager: Any, step: Int): Boolean? =
+        AntSportsReflectHelper.tryCallUploadStep(rpcManager, step)
 
     /**
      * 步数同步任务
