@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
-import fansirsqi.xposed.sesame.newutil.MMKVUtil
+import fansirsqi.xposed.sesame.util.MMKVUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 

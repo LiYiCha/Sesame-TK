@@ -58,7 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import fansirsqi.xposed.sesame.newutil.defaultBlacklist
+import fansirsqi.xposed.sesame.util.defaultBlacklist
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.TaskBlacklist
 import fansirsqi.xposed.sesame.util.ToastUtil

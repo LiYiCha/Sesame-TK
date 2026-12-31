@@ -7,7 +7,7 @@ import android.util.Log
 import fansirsqi.xposed.sesame.BuildConfig
 import fansirsqi.xposed.sesame.R
 import fansirsqi.xposed.sesame.util.DataStore
-import fansirsqi.xposed.sesame.newutil.MMKVUtil
+import fansirsqi.xposed.sesame.util.MMKVUtil
 import fansirsqi.xposed.sesame.util.Files
 import java.util.UUID
 

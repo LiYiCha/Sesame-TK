@@ -108,9 +108,11 @@ class ExtendHandle {
                 }
                 Log.runtime("AlipayAccountBackup", "[$operation] ${res.message.replace('\n', ' ')}")
                 try {
-                    val replyIntent = Intent("fansirsqi.xposed.sesame.ACCOUNT_BACKUP_RESULT").apply {
-                        setPackage(fansirsqi.xposed.sesame.data.General.MODULE_PACKAGE_NAME)
-                        putExtra("operation", operation)
+                    val replyIntent = fansirsqi.xposed.sesame.hook.ipc.HostIpcContract.newReplyIntent(
+                        fansirsqi.xposed.sesame.hook.ipc.HostIpcContract.ACTION_ACCOUNT_BACKUP_RESULT,
+                        operation,
+                        intent
+                    ).apply {
                         putExtra("success", res.success)
                         putExtra("cancelled", res.cancelled)
                         putExtra("message", res.message)
@@ -132,10 +134,11 @@ class ExtendHandle {
             val operation = intent.getStringExtra("operation") ?: return
             GlobalThreadPools.execute {
                 try {
-                    val replyIntent = Intent("fansirsqi.xposed.sesame.ACCOUNT_SWITCH_RESULT").apply {
-                        setPackage(fansirsqi.xposed.sesame.data.General.MODULE_PACKAGE_NAME)
-                        putExtra("operation", operation)
-                    }
+                    val replyIntent = fansirsqi.xposed.sesame.hook.ipc.HostIpcContract.newReplyIntent(
+                        fansirsqi.xposed.sesame.hook.ipc.HostIpcContract.ACTION_ACCOUNT_SWITCH_RESULT,
+                        operation,
+                        intent
+                    )
                     when (operation) {
                         "LIST" -> {
                             val list = fansirsqi.xposed.sesame.hook.account.AlipayAccountSwitchBridge.accounts()

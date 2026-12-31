@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import fansirsqi.xposed.sesame.hook.ipc.HostIpcContract
 import fansirsqi.xposed.sesame.util.AlipayAccountBackup
 import fansirsqi.xposed.sesame.util.GlobalThreadPools
 import fansirsqi.xposed.sesame.util.Log
@@ -101,6 +102,7 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
     var cancelling by remember { mutableStateOf(false) }
     var cancelRequestedAtMs by remember { mutableLongStateOf(0L) }
     var hostWaitingOp by remember { mutableStateOf<String?>(null) }
+    var hostWaitingNonce by remember { mutableStateOf<String?>(null) }
     var hostStartMs by remember { mutableLongStateOf(0L) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var statusTitle by remember { mutableStateOf("") }
@@ -154,15 +156,20 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
         statusTitle = if (operation == "BACKUP") "正在免 Root 备份账号数据..." else "正在免 Root 恢复账号数据..."
         statusDetail = "已发送指令到支付宝，大文件打包/解压耗时较长，可随时点击中断取消"
         showStatusCard = true
+        val nonce = HostIpcContract.newNonce()
         hostWaitingOp = operation
+        hostWaitingNonce = nonce
 
         GlobalThreadPools.execute {
             AlipayAccountBackup.resetCancelState()
             AlipayAccountBackup.clearStatus()
             mainHandler.post {
-                if (hostWaitingOp != operation) return@post
-                val intent = Intent("com.eg.android.AlipayGphone.sesame.accountBackup").apply {
-                    putExtra("operation", operation)
+                if (hostWaitingOp != operation || hostWaitingNonce != nonce) return@post
+                val intent = HostIpcContract.newHostIntent(
+                    HostIpcContract.ACTION_ACCOUNT_BACKUP,
+                    operation,
+                    nonce
+                ).apply {
                     if (zipPath != null) putExtra("zipPath", zipPath)
                 }
                 appContext.sendBroadcast(intent)
@@ -182,9 +189,11 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
             AlipayAccountBackup.requestCancel()
             if (isHost) {
                 mainHandler.post {
-                    val cancelIntent = Intent("com.eg.android.AlipayGphone.sesame.accountBackup").apply {
-                        putExtra("operation", "CANCEL")
-                    }
+                    val cancelIntent = HostIpcContract.newHostIntent(
+                        HostIpcContract.ACTION_ACCOUNT_BACKUP,
+                        "CANCEL",
+                        hostWaitingNonce
+                    )
                     appContext.sendBroadcast(cancelIntent)
                 }
             }
@@ -282,15 +291,16 @@ fun AlipayBackupScreen(onBack: () -> Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 if (intent == null || hostWaitingOp == null) return
-                val op = intent.getStringExtra("operation") ?: return
+                val op = intent.getStringExtra(HostIpcContract.EXTRA_OPERATION) ?: return
                 if (op != hostWaitingOp) return
+                if (!HostIpcContract.matchesNonce(hostWaitingNonce, intent)) return
                 val ok = intent.getBooleanExtra("success", false)
                 val cancelled = intent.getBooleanExtra("cancelled", false)
                 val msg = intent.getStringExtra("message").orEmpty()
                 finishHostOperation(ok, op, msg, cancelled)
             }
         }
-        val filter = IntentFilter("fansirsqi.xposed.sesame.ACCOUNT_BACKUP_RESULT")
+        val filter = IntentFilter(HostIpcContract.ACTION_ACCOUNT_BACKUP_RESULT)
         ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         onDispose {
             runCatching { appContext.unregisterReceiver(receiver) }

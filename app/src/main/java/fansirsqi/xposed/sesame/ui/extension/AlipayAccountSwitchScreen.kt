@@ -53,7 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import fansirsqi.xposed.sesame.data.General
+import fansirsqi.xposed.sesame.hook.ipc.HostIpcContract
 import fansirsqi.xposed.sesame.util.ToastUtil
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -74,19 +74,24 @@ fun AlipayAccountSwitchScreen(onBack: () -> Unit) {
 
     var accounts by remember { mutableStateOf<List<SwitchAccountItem>>(emptyList()) }
     var waitingOp by remember { mutableStateOf<String?>(null) }
+    var waitingNonce by remember { mutableStateOf<String?>(null) }
     var waitingStartMs by remember { mutableLongStateOf(0L) }
     var statusMessage by remember { mutableStateOf("点击右上角刷新可读取支付宝已保存账号") }
     var statusIsError by remember { mutableStateOf(false) }
     var confirmTarget by remember { mutableStateOf<SwitchAccountItem?>(null) }
 
     fun sendHostCommand(operation: String, target: SwitchAccountItem? = null) {
+        val nonce = HostIpcContract.newNonce()
         waitingOp = operation
+        waitingNonce = nonce
         waitingStartMs = System.currentTimeMillis()
         statusIsError = false
         statusMessage = if (operation == "LIST") "正在读取支付宝已登录账号..." else "正在请求切换账号..."
-        val intent = Intent("com.eg.android.AlipayGphone.sesame.accountSwitch").apply {
-            setPackage(General.PACKAGE_NAME)
-            putExtra("operation", operation)
+        val intent = HostIpcContract.newHostIntent(
+            HostIpcContract.ACTION_ACCOUNT_SWITCH,
+            operation,
+            nonce
+        ).apply {
             if (target != null) {
                 putExtra("uid", target.uid)
                 putExtra("loginId", target.loginId)
@@ -104,8 +109,10 @@ fun AlipayAccountSwitchScreen(onBack: () -> Unit) {
     DisposableEffect(appContext) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent == null) return
-                val op = intent.getStringExtra("operation") ?: return
+                if (intent == null || waitingOp == null) return
+                val op = intent.getStringExtra(HostIpcContract.EXTRA_OPERATION) ?: return
+                if (op != waitingOp) return
+                if (!HostIpcContract.matchesNonce(waitingNonce, intent)) return
                 val ok = intent.getBooleanExtra("success", false)
                 val msg = intent.getStringExtra("message").orEmpty()
                 val currentUid = intent.getStringExtra("currentUid").orEmpty()
@@ -146,7 +153,7 @@ fun AlipayAccountSwitchScreen(onBack: () -> Unit) {
                 }
             }
         }
-        val filter = IntentFilter("fansirsqi.xposed.sesame.ACCOUNT_SWITCH_RESULT")
+        val filter = IntentFilter(HostIpcContract.ACTION_ACCOUNT_SWITCH_RESULT)
         ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         onDispose {
             runCatching { appContext.unregisterReceiver(receiver) }

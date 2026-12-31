@@ -1,7 +1,6 @@
 package fansirsqi.xposed.sesame.util
 
 import com.fasterxml.jackson.core.type.TypeReference
-import fansirsqi.xposed.sesame.newutil.defaultBlacklist
 import java.util.concurrent.ConcurrentHashMap
 
 /**

@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import fansirsqi.xposed.sesame.hook.core.FeatureFlagBridge;
+import fansirsqi.xposed.sesame.model.BaseModel;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.RandomUtil;
 
@@ -33,7 +34,7 @@ import fansirsqi.xposed.sesame.util.RandomUtil;
  * 自动处理「对准图片」的拼图滑块验证码（H5 WebView 渲染）。
  * <p>流程：验证被要求时 {@link #arm} → 主线程每秒扫描一次窗口（最多 60 次）找 WebView → 对 WebView 截图（PixelCopy）
  * → 工作线程识别滑块按钮/轨道终点并做图像匹配得到缺口位移 → 主线程用触摸事件把滑块拖过去。
- * <p>约束（来自 GR 的经验，也是为了不加重风控）：每个验证码窗口最多自动拖动 {@link #DEFAULT_ATTEMPTS} 次
+ * <p>约束（避免加重风控）：每个验证码窗口最多自动拖动 {@link #DEFAULT_ATTEMPTS} 次
  * （拖错后等页面刷新出新图再重试）；识别置信度不够就不动手；
  * 只在验证被要求后的窗口期内扫描，不会在任意 H5 页面上乱点。
  * <p>拼图方案失败（没有 H5 拼图窗口 / 自动尝试次数用完）时回调调用方传入的兜底逻辑，
@@ -737,8 +738,11 @@ public final class PuzzleCaptchaSolver {
         Log.debug(TAG, message);
     }
 
-    /** 同一窗口 10 秒内只存一张 no-track，避免普通页面被误判后反复写盘。 */
+    /** 同一窗口 10 秒内只存一张 no-track，且仅在调试日志开启时落盘，避免平时反复写盘。 */
     private static void saveNoTrackThrottled(View root, Bitmap bitmap) {
+        if (!Boolean.TRUE.equals(BaseModel.testLog.value)) {
+            return;
+        }
         long now = SystemClock.uptimeMillis();
         Long last = NO_TRACK_SAVED.get(root);
         if (last != null && now - last < 10_000L) {

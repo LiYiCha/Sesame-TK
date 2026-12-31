@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.newui
+package fansirsqi.xposed.sesame.ui.components.device
 
 import android.os.Build
 import fansirsqi.xposed.sesame.data.ViewAppInfo

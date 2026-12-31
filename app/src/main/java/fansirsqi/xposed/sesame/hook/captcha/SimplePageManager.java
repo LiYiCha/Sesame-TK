@@ -45,7 +45,6 @@ public class SimplePageManager {
     
     private static final java.util.List<WeakReference<Dialog>> dialogs =
             java.util.Collections.synchronizedList(new ArrayList<>());
-    private static boolean windowMonitorEnabled = false;
     
     /**
      * Activity焦点处理器接口
@@ -90,27 +89,6 @@ public class SimplePageManager {
         synchronized (dialogs) {
             return new ArrayList<>(dialogs);
         }
-    }
-    
-    public static void enableWindowMonitoring(ClassLoader classLoader) {
-        if (classLoader != null) {
-            mClassLoader = classLoader;
-        }
-        Log.i(
-                TAG,
-                "启用窗口监控被调用，窗口监控已启用: " + windowMonitorEnabled + ", 类加载器: " + (mClassLoader != null ? mClassLoader.getClass().getName() : "null")
-        );
-        if (!windowMonitorEnabled) {
-            enableWindowMonitor();
-            windowMonitorEnabled = true;
-        }
-    }
-    
-    /**
-     * 重载方法：兼容无参调用
-     */
-    public static void enableWindowMonitoring() {
-        enableWindowMonitoring(null);
     }
     
     /**
@@ -262,45 +240,6 @@ public class SimplePageManager {
             );
         } catch (Throwable e) {
             Log.e(TAG, "挂钩对话框构造函数(" + paramStr + ") 错误: ", e);
-        }
-    }
-    
-    /**
-     * 启用对话框监控
-     */
-    private static void enableWindowMonitor() {
-        Log.i(TAG, "启用窗口监控被调用，类加载器: " + (mClassLoader != null ? mClassLoader.getClass().getName() : "null"));
-        
-        // Hook Dialog 不同构造函数
-        hookDialogConstructor(Context.class);
-        hookDialogConstructor(Context.class, int.class);
-        try {
-            // 兼容带OnCancelListener的构造函数
-            Class<?> onCancelListenerClass = Class.forName("android.content.DialogInterface$OnCancelListener");
-            hookDialogConstructor(Context.class, boolean.class, onCancelListenerClass);
-        } catch (ClassNotFoundException e) {
-            Log.e(TAG, "找不到DialogInterface.OnCancelListener类", e);
-        }
-        
-        // Hook 支付宝验证码对话框
-        try {
-            Class<?> captchaDialogClass = XposedHelpers.findClass(
-                    "com.alipay.rdssecuritysdk.v3.captcha.view.CaptchaDialog",
-                    getClassLoader()
-            );
-            CompatHelpers.findAndHookMethod(
-                    captchaDialogClass,
-                    "show",
-                    new XC_MethodHook() {
-                        @Override
-                        protected void afterHookedMethod(MethodHookParam param) {
-                            Dialog dialog = (Dialog) param.thisObject;
-                            addDialogIfNotExists(dialog, "CaptchaDialog.show()");
-                        }
-                    }
-            );
-        } catch (Throwable e) {
-            Log.e(TAG, "挂钩 CaptchaDialog.show() 错误: ", e);
         }
     }
     

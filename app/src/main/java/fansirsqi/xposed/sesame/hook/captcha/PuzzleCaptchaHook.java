@@ -361,13 +361,7 @@ public final class PuzzleCaptchaHook {
 
     /**
      * XRiver/Nebula 页面：先静默扫描，识别到 H5 拼图滑块后按拼图方案（截图+缺口识别+拖动）自动过验证；
-     * 拼图自动尝试失败时再跑项目原有的“滑动到底”页面处理器。
-     * <p>
-     * 兜底要跑完整的旧逻辑：{@link Captcha1Handler} 和 {@link Captcha2Handler} 分别对应历史保存的两条
-     * 滑动路径（slide_path_Sheng_Huo / slide_path_API），哪个能识别到页面上的“向右滑动验证”就用哪个。
-     * 只跑其中一个时，另一条路径的页面会表现为“未发现滑动验证”，等于没兜底。
-     * 弹窗场景的“模式A/B 直接写字段提交”在 {@link #handleDialogShownLegacy} 里，页面路径拿不到 CaptchaDialog
-     * 对象，这里只负责视图层的滑动兜底。
+     * 拼图自动尝试失败时再跑视图层滑动兜底。
      */
     private static void armPuzzleForPage(final Activity activity) {
         final View decor = activity.getWindow() == null ? null : activity.getWindow().getDecorView();
@@ -378,10 +372,6 @@ public final class PuzzleCaptchaHook {
             try {
                 boolean handled = new Captcha1Handler()
                         .handleActivity(activity, new SimpleViewImage(decor));
-                if (!handled) {
-                    handled = new Captcha2Handler()
-                            .handleActivity(activity, new SimpleViewImage(decor));
-                }
                 Log.debug(TAG, "本地滑动验证(页面): " + (handled ? "已触发" : "未发现滑动验证"));
                 // 顺序：拼图手势 → 本地滑动 → 提示手动。只有真的拖过拼图（说明页面上确实有验证）
                 // 才提示，避免普通页面被动扫描后误报。

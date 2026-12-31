@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.newutil
+package fansirsqi.xposed.sesame.util
 
 /**
  * 默认黑名单列表（无法通过客户端 RPC 接口完成的真实交易、外部事件与风控任务）

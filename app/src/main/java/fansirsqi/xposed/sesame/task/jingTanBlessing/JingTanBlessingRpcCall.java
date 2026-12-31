@@ -176,9 +176,6 @@ public final class JingTanBlessingRpcCall {
     /** 放生池背包（SUBORDINATE / QIFU_ARTIFACT_FISH），用于动态取可放生锦鲤 propId */
     public static final String PAGE_QUERY_BLESS_BACKPACK =
             "com.antgroup.antchain.myqube.common.mpaas.scope.newbackpack.pageQueryBlessBackpack";
-    /** 给客人互动提醒（入参 recordId，清洁成功后 H5 回传） */
-    public static final String BLESS_GUEST_INTERACT_INFORM =
-            "com.antgroup.antchain.mymobileprod.common.service.facade.scope.newinteract.blessGuestInteractInform";
     /** 祈福藏品进度（含 growInfo.nftId / artifactType） */
     public static final String QUERY_BLESS_ARTIFACT_PROGRESS =
             "com.antgroup.antchain.mymobileprod.common.service.facade.scope.newartifact.queryBlessArtifactProgress";
@@ -669,35 +666,6 @@ public final class JingTanBlessingRpcCall {
             Log.printStackTrace(TAG, t);
             return null;
         }
-    }
-
-    /** 构造与抓包一致的 headers 数组（reqJson 内部用，调试参考；实际 HTTP 头在 request() 里直接 set）。 */
-    private static JSONArray buildHeaders(String method, String sign, boolean needApToken) throws JSONException {
-        JSONArray arr = new JSONArray();
-        arr.put(new JSONObject().put("sign", sign));
-        arr.put(new JSONObject().put("x-universe-version", UNIVERSE_VERSION));
-        arr.put(new JSONObject().put("x-universe-source", UNIVERSE_SOURCE));
-        arr.put(new JSONObject().put("x-platform", "Android"));
-        arr.put(new JSONObject().put("x-source", "alipay"));
-        arr.put(new JSONObject().put("mtraceid", java.util.UUID.randomUUID().toString()));
-        arr.put(new JSONObject().put("uid", getCurrentUid()));
-        arr.put(new JSONObject().put("X-H5-Version", "5.4"));
-        arr.put(new JSONObject().put("content-type", "application/json"));
-        arr.put(new JSONObject().put("Version", "2"));
-        arr.put(new JSONObject().put("AppId", APP_ID));
-        arr.put(new JSONObject().put("workspaceId", "prod"));
-        String utdid = getDeviceUtdid();
-        if (!utdid.isEmpty()) {
-            arr.put(new JSONObject().put("x-device-utdid", utdid));
-            arr.put(new JSONObject().put("Did", utdid));
-        }
-        if (needApToken && !cachedApToken.isEmpty()) {
-            arr.put(new JSONObject().put("x-device-ap-token", cachedApToken));
-        }
-        arr.put(new JSONObject().put("X-SubSource", UNIVERSE_SOURCE));
-        arr.put(new JSONObject().put("X-Ignore-Login", "true"));
-        arr.put(new JSONObject().put("Operation-Type", method));
-        return arr;
     }
 
     // ==================== 凭证 / 签名辅助 ====================
@@ -2413,19 +2381,6 @@ public final class JingTanBlessingRpcCall {
         } catch (Throwable ignored) {
         }
         return request(BLESS_GUEST_PLAY_ARTIFACT, biz, true);
-    }
-
-    /** 给客人互动提醒（清洁成功后 H5 回传 recordId；抓包无 jsonUa）。 */
-    public static String blessGuestInteractInform(String recordId) {
-        if (recordId == null || recordId.isEmpty()) {
-            return null;
-        }
-        JSONObject biz = new JSONObject();
-        try {
-            biz.put("recordId", recordId);
-        } catch (Throwable ignored) {
-        }
-        return request(BLESS_GUEST_INTERACT_INFORM, biz, false);
     }
 
     /** 领取任务奖励。入参：taskId。 */
