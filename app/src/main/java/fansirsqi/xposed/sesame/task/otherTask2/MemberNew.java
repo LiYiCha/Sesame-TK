@@ -1383,361 +1383,39 @@ public class MemberNew extends BaseCommTask {
         }
     }
 
-    // ==========完成宝箱任务
-    /**
-     * 处理宝箱任务（开宝箱 + 视频浮球 + 广告任务，补充查询金刚位浮球确保双入口全覆盖）
-     */
+    // ==========完成宝箱任务（已抽离至 MemberNewFloatingBallExecutor）
     private void handBox() {
-        if (Status.hasTemporaryStatusValid("MemberNew_Box_1009")) {
-            Log.runtime(TAG, "宝箱限流冷却中，跳过宝箱任务");
-            return;
-        }
-        try {
-            java.util.List<JSONObject> ballObjects = new java.util.ArrayList<>();
-            java.util.Set<String> seenBallKeys = new java.util.HashSet<>();
-
-            String queryResponse = AntMemberRpcCall.querySignFloatingBall();
-            JSONObject json = (queryResponse != null && !queryResponse.isEmpty())
-                    ? new JSONObject(queryResponse) : null;
-            if (json != null) {
-                if (checkBoxError1009(json)) {
-                    return;
-                }
-                if (json.optBoolean("success")) {
-                    fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.collectCandidate(json, ballObjects, seenBallKeys);
-                } else {
-                    Log.runtime(TAG, "querySignFloatingBall 未成功: " + json.optString("resultDesc", queryResponse));
-                }
+        new MemberNewFloatingBallExecutor(new MemberNewFloatingBallExecutor.Host() {
+            @Override
+            public String getTag() {
+                return TAG;
             }
 
-            if (!hasError1009 && !Status.hasTemporaryStatusValid("MemberNew_Box_1009")) {
-                String vajraRaw = fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall
-                        .queryEarnPointVajraPositionInfo();
-                if (vajraRaw != null && !vajraRaw.isEmpty()) {
-                    JSONObject vajraJo = new JSONObject(vajraRaw);
-                    if (checkBoxError1009(vajraJo)) {
-                        return;
-                    }
-                    if (vajraJo.optBoolean("success")) {
-                        fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.collectVajraCandidates(vajraJo, ballObjects, seenBallKeys);
-                    }
-                }
+            @Override
+            public String getDisplayName() {
+                return displayName;
             }
 
-            if (ballObjects.isEmpty()) {
-                Log.runtime(TAG, "宝箱/视频浮球任务信息为空");
-                return;
+            @Override
+            public boolean isMainRateLimited() {
+                return hasError1009;
             }
-            for (JSONObject ball : ballObjects) {
-                if (hasError1009 || Status.hasTemporaryStatusValid("MemberNew_Box_1009")) {
-                    break;
-                }
-                processSingleFloatingBall(ball);
+
+            @Override
+            public boolean checkBoxError1009(JSONObject response) {
+                return MemberNew.this.checkBoxError1009(response);
             }
-        } catch (Exception e) {
-            Log.error(TAG, "处理宝箱任务异常: " + e.getMessage());
-            Log.printStackTrace(TAG, e);
-        }
-    }
 
-    private void processSingleFloatingBall(JSONObject json) throws Exception {
-        JSONObject root = json.optJSONObject("data") != null ? json.optJSONObject("data") : json;
-        String bizNo = json.optString("bizNo");
-        if (bizNo.isEmpty()) bizNo = root.optString("bizNo");
-        if (bizNo.isEmpty()) bizNo = root.optString("templateId");
-        JSONObject currentTaskInfo = root.optJSONObject("currentTaskInfo");
-        if (currentTaskInfo == null) currentTaskInfo = json.optJSONObject("currentTaskInfo");
-        if (currentTaskInfo == null) currentTaskInfo = root.optJSONObject("nextTaskInfo");
-        JSONObject currentVideoTaskInfo = root.optJSONObject("currentVideoTaskInfo");
-        if (currentVideoTaskInfo == null) currentVideoTaskInfo = json.optJSONObject("currentVideoTaskInfo");
-        if (currentVideoTaskInfo == null) currentVideoTaskInfo = root.optJSONObject("videoTaskInfo");
-        if (currentVideoTaskInfo == null) currentVideoTaskInfo = json.optJSONObject("videoTaskInfo");
-        if (currentVideoTaskInfo == null) currentVideoTaskInfo = root.optJSONObject("nextVideoTaskInfo");
-        if (bizNo.isEmpty() && currentTaskInfo != null) {
-            bizNo = currentTaskInfo.optString("bizNo");
-        }
-        if (bizNo.isEmpty() && currentVideoTaskInfo != null) {
-            bizNo = currentVideoTaskInfo.optString("bizNo");
-        }
-
-        if (json.optBoolean("allTaskCompleted", false) || root.optBoolean("allTaskCompleted", false)) {
-            Log.runtime(TAG, "宝箱/视频浮球任务今日已全部完成");
-            return;
-        }
-        if (currentTaskInfo == null && currentVideoTaskInfo == null && bizNo.isEmpty()) {
-            return;
-        }
-        String resolvedAdType = fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.resolveAdType(
-                json, root, currentTaskInfo != null ? currentTaskInfo : currentVideoTaskInfo);
-
-        // 处理开宝箱或视频浮球触发（video 入口也返回 MULTIPLE_TIMER_TASK/currentTaskInfo，严禁混走宝箱分支）
-        String playType = root.optString("playType", json.optString("playType"));
-        String rootTaskType = root.optString("taskType", json.optString("taskType"));
-        boolean isVideoBall = "video".equalsIgnoreCase(playType)
-                || "AD_VIDEO_TASK".equalsIgnoreCase(rootTaskType)
-                || (currentVideoTaskInfo != null && !"treasure".equalsIgnoreCase(playType));
-
-        if (isVideoBall) {
-            String videoStatus = currentVideoTaskInfo != null ? currentVideoTaskInfo.optString("taskStatus") : "PROCESSING";
-            long videoEndDt = currentVideoTaskInfo != null ? currentVideoTaskInfo.optLong("endDt", 0L) : 0L;
-            if (!"SUCCESS".equalsIgnoreCase(videoStatus) && !"FINISHED".equalsIgnoreCase(videoStatus)
-                    && !"RECEIVED".equalsIgnoreCase(videoStatus)) {
-                if (videoEndDt > System.currentTimeMillis()) {
-                    Log.runtime(TAG, "视频浮球倒计时未结束，跳过提前触发");
-                } else {
-                    String videoBizNo = currentVideoTaskInfo != null ? currentVideoTaskInfo.optString("bizNo", bizNo) : bizNo;
-                    java.util.Set<String> visitedVideoBizNos = new java.util.HashSet<>();
-                    for (int round = 1; round <= 20; round++) {
-                        if (videoBizNo.isEmpty() || !visitedVideoBizNos.add(videoBizNo)) break;
-                        String adStr = fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall
-                                .querySignFloatingBallAdTask(videoBizNo, "AD_VIDEO_TASK");
-                        if (adStr == null || adStr.isEmpty()) break;
-                        JSONObject adJo = new JSONObject(adStr);
-                        if (checkBoxError1009(adJo) || !adJo.optBoolean("success")) break;
-                        if (adJo.optBoolean("allTaskCompleted", false)) {
-                            Log.runtime(TAG, "视频浮球任务今日已全部完成");
-                            break;
-                        }
-                        JSONObject adTask = adJo.optJSONObject("adTask");
-                        if (adTask != null && adTask.optJSONObject("lightsAdExtMap") != null) {
-                            doAdTaskSafe(adTask);
-                            TimeUtil.sleep(1500);
-                        } else {
-                            JSONObject subTask = adJo.optJSONObject("videoTaskInfo");
-                            if (subTask == null) subTask = adJo.optJSONObject("currentVideoTaskInfo");
-                            if (subTask == null) subTask = adJo.optJSONObject("taskInfo");
-                            if (subTask == null) subTask = adJo.optJSONObject("currentTaskInfo");
-                            String subStatus = subTask != null ? subTask.optString("taskStatus").toUpperCase() : "";
-                            String subBizNo = subTask != null ? subTask.optString("bizNo") : "";
-                            if (subBizNo.isEmpty() || "PROCESSING".equals(subStatus) || "RUNNING".equals(subStatus)
-                                    || "IN_PROGRESS".equals(subStatus) || "PENDING".equals(subStatus)
-                                    || "WAITING".equals(subStatus) || "WAIT_COMPLETE".equals(subStatus)
-                                    || "SUCCESS".equals(subStatus) || "FINISHED".equals(subStatus)
-                                    || "RECEIVED".equals(subStatus)) {
-                                Log.runtime(TAG, "视频浮球广告处于" + (subStatus.isEmpty() ? "未就绪" : subStatus) + "状态，跳过触发");
-                                break;
-                            }
-                            videoBizNo = subBizNo;
-                        }
-                        String trigStr = fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall
-                                .triggerSignFloatingBallByType(videoBizNo, "AD_VIDEO_TASK");
-                        if (trigStr == null || trigStr.isEmpty()) break;
-                        JSONObject trigJo = new JSONObject(trigStr);
-                        if (checkBoxError1009(trigJo) || !trigJo.optBoolean("success")) break;
-                        JSONObject curVid = trigJo.optJSONObject("currentVideoTaskInfo");
-                        int awardNum = curVid != null ? curVid.optInt("awardNum", 8) : 8;
-                        Log.other(this.displayName + "视频浮球✅[第" + round + "轮]#" + awardNum + "积分");
-                        hasCompletedTask = true;
-                        hasEmptyTask = false;
-                        JSONObject nextVid = trigJo.optJSONObject("nextVideoTaskInfo");
-                        String nextBizNo = nextVid != null ? nextVid.optString("bizNo") : "";
-                        String nextStatus = nextVid != null ? nextVid.optString("taskStatus") : "";
-                        if (!nextBizNo.isEmpty() && !"SUCCESS".equals(nextStatus)) {
-                            videoBizNo = nextBizNo;
-                        } else {
-                            break;
-                        }
-                    }
-                }
+            @Override
+            public void executeAdTask(JSONObject adTask) {
+                doAdTaskSafe(adTask);
             }
-            return;
-        }
 
-        if (currentTaskInfo != null) {
-            String taskStatus = currentTaskInfo.optString("taskStatus");
-            long endDt = currentTaskInfo.optLong("endDt", 0L);
-            if (!"SUCCESS".equalsIgnoreCase(taskStatus) && !"FINISHED".equalsIgnoreCase(taskStatus)
-                    && !"RECEIVED".equalsIgnoreCase(taskStatus)) {
-                if (endDt > System.currentTimeMillis()) {
-                    Log.runtime(TAG, "宝箱浮球倒计时未结束，跳过提前触发");
-                } else {
-                    String taskBizNo = currentTaskInfo.optString("bizNo", bizNo);
-                    int awardNum = currentTaskInfo.optInt("awardNum");
-
-                    JSONObject triggerResult = new JSONObject(AntMemberRpcCall.triggerSignFloatingBall(taskBizNo));
-
-                    // 检查1009错误
-                    if (checkBoxError1009(triggerResult)) {
-                        Log.error(TAG, "开宝箱触发1009错误");
-                        return;
-                    }
-
-                    if (triggerResult.optBoolean("success")) {
-                        Log.other(this.displayName + "开宝箱✅获得#" + awardNum + "积分");
-                        hasCompletedTask = true;
-                        hasEmptyTask = false;
-                    } else {
-                        Log.error(TAG, "开宝箱失败: " + triggerResult);
-                    }
-
-                    TimeUtil.sleep(RandomUtil.nextInt(2000, 4000));
-                }
+            @Override
+            public void onTaskCompleted() {
+                hasCompletedTask = true;
+                hasEmptyTask = false;
             }
-        }
-
-        // 处理宝箱广告任务（循环完成所有可用任务，按服务端字段决定 adType）
-        if (!bizNo.isEmpty()) {
-            handleAdBoxTasks(bizNo, resolvedAdType);
-        }
-    }
-
-
-    /**
-     * 处理宝箱广告任务（循环完成所有可用任务）
-     */
-    private void handleAdBoxTasks(String bizNo, String adType) {
-        try {
-            int completedCount = 0;
-            String currentBizNo = bizNo;
-            String effectiveAdType = (adType != null && !adType.isEmpty()) ? adType : "AD_MIXED_TASK";
-            java.util.Set<String> visitedChestAdBizIds = new java.util.HashSet<>();
-            
-            while (currentBizNo != null && !currentBizNo.isEmpty()) {
-                // 查询广告任务情况
-                String queryStr = fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall
-                        .querySignFloatingBallAdTask(currentBizNo, effectiveAdType);
-                if (queryStr == null || queryStr.trim().isEmpty()) {
-                    Log.error(TAG, "查询宝箱广告任务返回为空");
-                    break;
-                }
-                JSONObject queryResult = new JSONObject(queryStr);
-                if (checkBoxError1009(queryResult)) {
-                    break;
-                }
-                if (!queryResult.optBoolean("success")) {
-                    Log.error(TAG, "查询宝箱广告任务失败: " + queryResult);
-                    break;
-                }
-                
-                if (queryResult.optBoolean("allTaskCompleted", false)) {
-                    Log.runtime(TAG, "宝箱广告任务今日已全部完成");
-                    break;
-                }
-                JSONObject adTask = queryResult.optJSONObject("adTask");
-                if (adTask != null) {
-                    JSONObject adExt = adTask.optJSONObject("lightsAdExtMap");
-                    JSONObject extInfo = adTask.optJSONObject("extInfo");
-                    String adBizId = extInfo != null ? extInfo.optString("ad_biz_id") : "";
-                    if (adBizId.isEmpty() && adExt != null) adBizId = adExt.optString("bizId");
-                    String adId = extInfo != null ? extInfo.optString("AD_ID") : "";
-                    if (adId.isEmpty() && adExt != null) adId = adExt.optString("adId");
-                    int awardNum = adTask.optInt("awardNum", 8);
-                    String spaceCode = adExt != null && !adExt.optString("spaceCode").isEmpty()
-                            ? adExt.optString("spaceCode") : "HYBXCJG_REWARD_LIST_20260413155741";
-                    if (!adBizId.isEmpty() && adExt != null && visitedChestAdBizIds.add(adBizId)) {
-                        String applyRaw = fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall.applyAdTask(
-                                adBizId, adBizId, adId, awardNum, adExt, "TASK_WALL", "", spaceCode);
-                        JSONObject applyJo = (applyRaw != null && !applyRaw.isEmpty()) ? new JSONObject(applyRaw) : null;
-                        if (applyJo != null && applyJo.optBoolean("success")) {
-                            TimeUtil.sleep(RandomUtil.nextInt(16000, 22000));
-                            JSONObject finishJo = new JSONObject(AntMemberRpcCall.adTaskFinish(adBizId));
-                            if (finishJo.optBoolean("success") || "0".equals(finishJo.optString("errCode"))) {
-                                completedCount++;
-                                Log.other(this.displayName + "完成✅[宝箱广告" + completedCount + "]#" + awardNum + "积分");
-                                hasCompletedTask = true;
-                                hasEmptyTask = false;
-                                fansirsqi.xposed.sesame.task.antMember.AntMemberRpcCall.querySingleTaskProcessDetail(
-                                        adBizId, adId, spaceCode);
-                                if (completedCount >= 10) break;
-                                continue;
-                            }
-                        }
-                    }
-                }
-
-                JSONObject videoTaskInfo = queryResult.optJSONObject("videoTaskInfo");
-                if (videoTaskInfo == null) {
-                    videoTaskInfo = queryResult.optJSONObject("adTaskInfo");
-                }
-                if (videoTaskInfo == null) {
-                    videoTaskInfo = queryResult.optJSONObject("currentTaskInfo");
-                }
-                if (videoTaskInfo == null) {
-                    videoTaskInfo = queryResult.optJSONObject("taskInfo");
-                }
-                if (videoTaskInfo == null) {
-                    Log.runtime(TAG, "宝箱广告任务信息为空,当前无广告");
-                    break;
-                }
-                
-                String taskStatus = videoTaskInfo.optString("taskStatus");
-                String taskBizNo = videoTaskInfo.optString("bizNo", "");
-                int awardNum = videoTaskInfo.optInt("awardNum");
-                String taskType = videoTaskInfo.optString("taskType", "AD_MIXED_TASK");
-                
-                // PROCESSING 表示需客户端观看广告，未确认完成时禁止直接触发以免 PARAM_ILLEGAL
-                if ("PROCESSING".equalsIgnoreCase(taskStatus) || "RUNNING".equalsIgnoreCase(taskStatus)
-                        || "IN_PROGRESS".equalsIgnoreCase(taskStatus) || "PENDING".equalsIgnoreCase(taskStatus)
-                        || "WAITING".equalsIgnoreCase(taskStatus) || "WAIT_COMPLETE".equalsIgnoreCase(taskStatus)
-                        || taskBizNo.isEmpty()) {
-                    Log.runtime(TAG, "宝箱广告任务处于" + taskStatus + "状态，跳过直接触发");
-                    break;
-                }
-                
-                // 随机等待16-31秒，模拟真实观看广告
-                int waitTime = RandomUtil.nextInt(16000, 31000);
-                TimeUtil.sleep(waitTime);
-                
-                // 触发广告任务完成
-                String triggerStr = AntMemberRpcCall.triggerAdTask(taskBizNo, taskType);
-                if (triggerStr == null || triggerStr.trim().isEmpty()) {
-                    Log.error(TAG, "触发宝箱广告任务返回为空");
-                    break;
-                }
-                JSONObject triggerResult = new JSONObject(triggerStr);
-                
-                // 检查1009错误
-                if (checkBoxError1009(triggerResult)) {
-                    Log.error(TAG, "宝箱广告任务触发1009错误");
-                    break;
-                }
-                
-                if (triggerResult.optBoolean("success")) {
-                    completedCount++;
-                    Log.other(this.displayName + "完成✅[宝箱广告" + completedCount + "]#" + awardNum + "积分");
-                    hasCompletedTask = true;
-                    hasEmptyTask = false;
-                    
-                    // 检查是否有下一个任务
-                    JSONObject nextVideoTaskInfo = triggerResult.optJSONObject("nextVideoTaskInfo");
-                    if (nextVideoTaskInfo == null) {
-                        nextVideoTaskInfo = triggerResult.optJSONObject("nextTaskInfo");
-                    }
-                    if (nextVideoTaskInfo == null) {
-                        nextVideoTaskInfo = triggerResult.optJSONObject("currentTaskInfo");
-                    }
-                    if (nextVideoTaskInfo != null) {
-                        String nextTaskStatus = nextVideoTaskInfo.optString("taskStatus");
-                        String nextBizNo = nextVideoTaskInfo.optString("bizNo");
-                        
-                        if ("PROCESSING".equals(nextTaskStatus) && !nextBizNo.isEmpty()) {
-                            currentBizNo = nextBizNo;
-                            // 继续循环处理下一个任务
-                        } else {
-                            break;
-                        }
-                    } else {
-                        break;
-                    }
-                } else {
-                    Log.error(TAG, "完成宝箱广告任务失败: " + triggerResult.optString("resultDesc"));
-                    break;
-                }
-                
-                // 防止无限循环，最多处理10个任务
-                if (completedCount >= 10) {
-                    Log.runtime(TAG, "已完成10个宝箱广告任务，停止处理");
-                    break;
-                }
-            }
-            
-            if (completedCount > 0) {
-                Log.runtime(TAG, "宝箱广告任务处理完成，共完成" + completedCount + "个任务");
-            }
-            
-        } catch (Exception e) {
-            Log.error(TAG, "处理宝箱广告任务异常: " + e.getMessage());
-            Log.printStackTrace(TAG, e);
-        }
+        }).run();
     }
 }
