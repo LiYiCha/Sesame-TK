@@ -91,16 +91,6 @@ public final class PuzzleCaptchaHook {
             "com.alipay.mobile.security.captcha.RdsHandler"
     };
 
-    /** 模式 B 的滑块 Runnable：mobilesecuritysdk 中固定的混淆类。 */
-    private static final String[] SLIDE_RUNNABLE_CLASSES = {
-            "com.alipay.android.phone.thirdparty.mobilesecuritysdk.obfuscated.r0"
-    };
-
-    /** 模式 B 的线程池：ThreadPoolFrame.a() 取单例，g(Runnable) 投递任务。 */
-    private static final String[] THREAD_POOL_FRAME_CLASSES = {
-            "com.alipay.apmobilesecuritysdk.tool.thread.ThreadPoolFrame"
-    };
-
     /** 默认的异常提示关键词，命中后自动关闭提示栏。 */
     private static final String[] TIP_KEYWORDS = {
             "访问被拒绝", "人气太旺", "设置功能存在风险"
@@ -240,15 +230,15 @@ public final class PuzzleCaptchaHook {
                     return;
                 }
                 Object dialog = param.thisObject;
-                Map<?, ?> map = readMapField(dialog);
+                Map<?, ?> map = PuzzleReflection.readMapField(dialog);
                 if (map == null) {
                     return;
                 }
-                String tips = asString(map.get("tips"));
+                String tips = PuzzleReflection.asString(map.get("tips"));
                 if (!isVerifyTips(tips)) {
                     return;
                 }
-                View view = readViewField(dialog);
+                View view = PuzzleReflection.readViewField(dialog);
                 if (view == null) {
                     return;
                 }
@@ -281,10 +271,10 @@ public final class PuzzleCaptchaHook {
         if (sShowHandled.put(dialog, Boolean.TRUE) != null) {
             return;
         }
-        Map<?, ?> map = readMapField(dialog);
-        View view = readViewField(dialog);
-        String tips = map == null ? null : asString(map.get("tips"));
-        SliderMode mode = detectSliderMode(view);
+        Map<?, ?> map = PuzzleReflection.readMapField(dialog);
+        View view = PuzzleReflection.readViewField(dialog);
+        String tips = map == null ? null : PuzzleReflection.asString(map.get("tips"));
+        PuzzleSliderDriver.SliderMode mode = PuzzleSliderDriver.detectSliderMode(view);
         Log.debug(TAG, "弹窗show: " + dialog.getClass().getName()
                 + " map=" + (map == null ? "null" : map.keySet())
                 + " view=" + (view == null ? "null" : view.getClass().getName())
@@ -313,9 +303,9 @@ public final class PuzzleCaptchaHook {
     private static boolean handleDialogShownLegacy(Object dialog, String tips, View view) {
         if (view != null && AlipayVersionProfile.current().isAutoCaptchaMissing()) {
             Log.debug(TAG, "当前版本 10.7.76~10.7.88 无自动验证模式，直接手势兜底");
-            return fallbackSwipe(view, "当前版本无自动验证模式");
+            return PuzzleSliderDriver.fallbackSwipe(view, "当前版本无自动验证模式");
         }
-        if (view != null && (isVerifyTips(tips) || detectSliderMode(view) != SliderMode.UNKNOWN)) {
+        if (view != null && (isVerifyTips(tips) || PuzzleSliderDriver.detectSliderMode(view) != PuzzleSliderDriver.SliderMode.UNKNOWN)) {
             // 提示文案变化时，只要视图结构可识别（u/t/C 或 n/m/v）同样自动提交。
             // show() 返回时视图往往尚未布局完成，先等待就绪再提交。
             return scheduleDirectSubmit(dialog, view);
@@ -515,8 +505,8 @@ public final class PuzzleCaptchaHook {
                             return;
                         }
                         Object result = param.args[0];
-                        Boolean success = parseValidateSuccess(result);
-                        String detail = describeValidateResult(result)
+                        Boolean success = PuzzleReflection.parseValidateSuccess(result);
+                        String detail = PuzzleReflection.describeValidateResult(result)
                                 + (success == null ? "" : (success ? " => 成功" : " => 失败"));
                         Log.debug(TAG, "CaptchaDialog.b(ValidateResult): " + detail);
                         if (success != null) {
@@ -547,8 +537,8 @@ public final class PuzzleCaptchaHook {
                         }
                         Object[] args = param.args;
                         Log.debug(TAG, "提交请求: encryptVersion=" + args[1]
-                                + "，encryptData长度=" + lengthOf(args[0])
-                                + "，extra长度=" + lengthOf(args[2])
+                                + "，encryptData长度=" + PuzzleReflection.lengthOf(args[0])
+                                + "，extra长度=" + PuzzleReflection.lengthOf(args[2])
                                 + "，B=" + args[3] + "，elapsed=" + args[4] + "，C=" + args[5]);
                     }
                 });
@@ -571,100 +561,17 @@ public final class PuzzleCaptchaHook {
                         return;
                     }
                     Object bar = param.thisObject;
-                    Log.debug(TAG, "提交前参数: u=" + readObjectField(bar, "u")
-                            + "，t=" + readObjectField(bar, "t")
-                            + "，B=" + readObjectField(bar, "B")
-                            + "，C=" + readObjectField(bar, "C")
-                            + "，回调非空=" + (readObjectField(bar, "w") != null)
-                            + "，RDSClient非空=" + (readObjectField(bar, "x") != null));
+                    Log.debug(TAG, "提交前参数: u=" + PuzzleReflection.readObjectField(bar, "u")
+                            + "，t=" + PuzzleReflection.readObjectField(bar, "t")
+                            + "，B=" + PuzzleReflection.readObjectField(bar, "B")
+                            + "，C=" + PuzzleReflection.readObjectField(bar, "C")
+                            + "，回调非空=" + (PuzzleReflection.readObjectField(bar, "w") != null)
+                            + "，RDSClient非空=" + (PuzzleReflection.readObjectField(bar, "x") != null));
                 }
             });
         }
     }
 
-    private static int lengthOf(Object value) {
-        return value instanceof String ? ((String) value).length() : -1;
-    }
-
-    private static Object readObjectField(Object target, String name) {
-        if (target == null) {
-            return null;
-        }
-        Field field = findField(target.getClass(), name);
-        if (field == null) {
-            return null;
-        }
-        try {
-            field.setAccessible(true);
-            return field.get(target);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    /** 汇总 ValidateResult 的简单字段，用于观察真实返回结构。 */
-    private static String describeValidateResult(Object result) {
-        if (result == null) {
-            return "null";
-        }
-        StringBuilder builder = new StringBuilder(result.getClass().getSimpleName());
-        Class<?> current = result.getClass();
-        int printed = 0;
-        while (current != null && current != Object.class && printed < 8) {
-            for (Field field : current.getDeclaredFields()) {
-                if (printed >= 8) {
-                    break;
-                }
-                if (Modifier.isStatic(field.getModifiers())) {
-                    continue;
-                }
-                try {
-                    field.setAccessible(true);
-                    Object value = field.get(result);
-                    if (value == null || value instanceof Map || value instanceof Collection) {
-                        continue;
-                    }
-                    builder.append(", ").append(field.getName()).append('=').append(value);
-                    printed++;
-                } catch (Throwable ignored) {
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return builder.toString();
-    }
-
-    /** 尽力从 ValidateResult 中取成功标志；结构未知时返回 null。 */
-    private static Boolean parseValidateSuccess(Object result) {
-        if (result == null) {
-            return null;
-        }
-        Class<?> current = result.getClass();
-        while (current != null && current != Object.class) {
-            for (Field field : current.getDeclaredFields()) {
-                if (field.getType() != boolean.class && field.getType() != Boolean.class) {
-                    continue;
-                }
-                String name = field.getName().toLowerCase();
-                if (!name.contains("success") && !name.contains("valid")
-                        && !"pass".equals(name)) {
-                    continue;
-                }
-                try {
-                    field.setAccessible(true);
-                    Object value = field.get(result);
-                    if (value instanceof Boolean) {
-                        return (Boolean) value;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    /** 2. CaptchaDialogUtil.a(Context, Map, View)：替换为后台验证。 */
     private static void hookDialogUtil(Class<?> clazz) {
         int count = 0;
         for (Method method : clazz.getDeclaredMethods()) {
@@ -1067,21 +974,21 @@ public final class PuzzleCaptchaHook {
         logConstructors(utilClass);
         try {
             Object util = createDialogUtil(utilClass, context);
-            View view = readViewField(util);
+            View view = PuzzleReflection.readViewField(util);
             StringBuilder builder = new StringBuilder("dry-run 成功: util=")
                     .append(util.getClass().getSimpleName())
                     .append(", 视图e=")
                     .append(view == null ? "null" : view.getClass().getSimpleName())
-                    .append(", util方法[u=").append(hasMethod(utilClass, "u"))
-                    .append(", t=").append(hasMethod(utilClass, "t"))
-                    .append(", w=").append(hasMethod(utilClass, "w"))
-                    .append(", o=").append(hasMethod(utilClass, "o"))
+                    .append(", util方法[u=").append(PuzzleReflection.hasMethod(utilClass, "u"))
+                    .append(", t=").append(PuzzleReflection.hasMethod(utilClass, "t"))
+                    .append(", w=").append(PuzzleReflection.hasMethod(utilClass, "w"))
+                    .append(", o=").append(PuzzleReflection.hasMethod(utilClass, "o"))
                     .append("]");
             if (view != null) {
                 Class<?> viewClass = view.getClass();
-                builder.append(", view方法[k=").append(hasMethod(viewClass, "k"))
-                        .append(", w=").append(hasMethod(viewClass, "w"))
-                        .append(", o=").append(hasMethod(viewClass, "o"))
+                builder.append(", view方法[k=").append(PuzzleReflection.hasMethod(viewClass, "k"))
+                        .append(", w=").append(PuzzleReflection.hasMethod(viewClass, "w"))
+                        .append(", o=").append(PuzzleReflection.hasMethod(viewClass, "o"))
                         .append("]");
             }
             Log.debug(TAG, builder.toString());
@@ -1090,16 +997,6 @@ public final class PuzzleCaptchaHook {
         }
     }
 
-    private static boolean hasMethod(Class<?> clazz, String name) {
-        for (Method method : clazz.getDeclaredMethods()) {
-            if (name.equals(method.getName())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** dry-run 用：打印类字段与方法，便于确认真实结构。 */
     private static void dumpStructure(Class<?> clazz) {
         try {
             StringBuilder fields = new StringBuilder();
@@ -1164,12 +1061,12 @@ public final class PuzzleCaptchaHook {
         try {
             Object util = createDialogUtil(utilClass, context);
 
-            invokeWithMap(util, "u", map);
+            PuzzleReflection.invokeWithMap(util, "u", map);
             if (extra != null) {
-                invokeWithObject(util, "t", extra);
+                PuzzleReflection.invokeWithObject(util, "t", extra);
             }
 
-            View view = readViewField(util);
+            View view = PuzzleReflection.readViewField(util);
             if (view == null) {
                 Log.debug(TAG, "CaptchaDialogUtil 视图字段 e 不存在，保留原流程");
                 return false;
@@ -1179,7 +1076,7 @@ public final class PuzzleCaptchaHook {
             }
 
             Log.debug(TAG, "自动验证: 触发方法" + map.get("operationType"));
-            if (!driveSlider(view)) {
+            if (!PuzzleSliderDriver.driveSlider(view)) {
                 // 当前结构无法自动驱动：返回 false，调用方会保留原弹窗供手动验证。
                 Log.debug(TAG, "后台自动验证未触发，保留原验证流程");
                 return false;
@@ -1188,13 +1085,13 @@ public final class PuzzleCaptchaHook {
             final Object utilRef = util;
             MAIN_HANDLER.postDelayed(() -> {
                 if (callback == null) {
-                    setObjectField(view, "l", Boolean.TRUE);
-                    invokeIfExists(view, "__onDetachedFromWindow_stub_private");
+                    PuzzleReflection.setObjectField(view, "l", Boolean.TRUE);
+                    PuzzleReflection.invokeIfExists(view, "__onDetachedFromWindow_stub_private");
                 } else {
                     try {
                         callback.onResult(true);
-                        invokeIfExists(utilRef, "w");
-                        invokeIfExists(utilRef, "o");
+                        PuzzleReflection.invokeIfExists(utilRef, "w");
+                        PuzzleReflection.invokeIfExists(utilRef, "o");
                     } catch (Throwable t) {
                         callback.onResult(false);
                     }
@@ -1214,7 +1111,7 @@ public final class PuzzleCaptchaHook {
      * 仅命中异常关键词时自动关闭提示栏。
      */
     private static boolean handleTips(Object target, Map<?, ?> map, View view) {
-        String tips = asString(map.get("tips"));
+        String tips = PuzzleReflection.asString(map.get("tips"));
         if (isVerifyTips(tips)) {
             if (view != null && view.getVisibility() == View.VISIBLE) {
                 learnVerifyTips(tips);
@@ -1260,297 +1157,10 @@ public final class PuzzleCaptchaHook {
     }
 
     private static void closeTipBar(Object target) {
-        invokeIfExists(target, "__onDetachedFromWindow_stub_private");
+        PuzzleReflection.invokeIfExists(target, "__onDetachedFromWindow_stub_private");
         MAIN_HANDLER.postDelayed(() -> dismissQuietly(target), 10L);
     }
 
-    private enum SliderMode {
-        /** 新版 u/t/C + k()，可直接写状态提交。 */
-        NEW,
-        /** 旧版滑动驱动的 n/m/v 字段，需要原生 Runnable 驱动。 */
-        LEGACY,
-        UNKNOWN
-    }
-
-    private static SliderMode detectSliderMode(View view) {
-        if (view == null) {
-            return SliderMode.UNKNOWN;
-        }
-        Class<?> clazz = view.getClass();
-        boolean newMode = matchesType(findField(clazz, "u"), Boolean.TYPE, Boolean.class)
-                && matchesType(findField(clazz, "t"), Integer.TYPE, Integer.class)
-                && matchesType(findField(clazz, "C"), Long.TYPE, Long.class)
-                && findNoArgMethod(clazz, "k") != null;
-        if (newMode) {
-            return SliderMode.NEW;
-        }
-        boolean legacyMode = matchesType(findField(clazz, "n"), Boolean.TYPE, Boolean.class)
-                && matchesType(findField(clazz, "m"), Integer.TYPE, Integer.class)
-                && matchesType(findField(clazz, "v"), Long.TYPE, Long.class);
-        return legacyMode ? SliderMode.LEGACY : SliderMode.UNKNOWN;
-    }
-
-    /**
-     * 能力优先（而非版本优先）选择驱动方式：
-     * A. u/t/C + k()  -> 写字段后直接调用 k()；
-     * B. n/m/v        -> 按旧版滑动驱动的取值写字段，并把 r0 Runnable 交给 ThreadPoolFrame；
-     * C. 都不匹配     -> 复用旧版 Captcha1/2Handler 的 MotionEvent 滑动。
-     * 这样 10.6.59~10.8.x 之间字段结构变化的版本不会静默失效。
-     */
-    private static boolean driveSlider(View view) {
-        if (AlipayVersionProfile.current().isAutoCaptchaMissing()) {
-            return fallbackSwipe(view, "当前版本无自动验证模式");
-        }
-        SliderMode mode = detectSliderMode(view);
-        switch (mode) {
-            case NEW:
-                prepareView(view);
-                invokeIfExists(view, "k");
-                Log.debug(TAG, "模式A: 已写入 u=true, t=2050, C=随机时长并触发 k()");
-                return true;
-            case LEGACY:
-                return driveLegacy(view);
-            default:
-                return fallbackSwipe(view, "未匹配 u/t/C 或 n/m/v");
-        }
-    }
-
-    /**
-     * 模式 B：旧版滑动驱动的字段写入：
-     * n=true, m=2050, v=random(1800,3000)，
-     * 然后 new r0(view) 并提交到 ThreadPoolFrame.a().g(Runnable)；
-     * ThreadPoolFrame 不可用时退回静态入口 a(view)。
-     */
-    private static boolean driveLegacy(View view) {
-        Runnable runnable = createSlideRunnable(view);
-        Object pool = runnable == null ? null : resolveThreadPoolFrame();
-        if (runnable != null && pool != null) {
-            Method submit = findRunnableSink(pool.getClass());
-            if (submit != null) {
-                long duration = prepareLegacyFields(view);
-                try {
-                    submit.setAccessible(true);
-                    submit.invoke(pool, runnable);
-                    Log.debug(TAG, "模式B: 已写入 n=true, m=2050, v=" + duration
-                            + "ms 并交由 ThreadPoolFrame 执行");
-                    return true;
-                } catch (Throwable t) {
-                    Log.printStackTrace(TAG + "#ThreadPoolFrame 投递失败", t);
-                }
-            }
-        }
-        Method staticSlide = findLegacyStaticSlide(view);
-        if (staticSlide != null) {
-            long duration = prepareLegacyFields(view);
-            try {
-                staticSlide.setAccessible(true);
-                staticSlide.invoke(null, view);
-                Log.error(TAG, "模式B: ThreadPoolFrame 不可用，已调用静态滑动入口 a(view), v="
-                        + duration + "ms");
-                return true;
-            } catch (Throwable t) {
-                Log.printStackTrace(TAG + "#模式B 静态滑动入口调用失败", t);
-            }
-        }
-        return fallbackSwipe(view, "ThreadPoolFrame/Runnable 不可用");
-    }
-
-    /** 按旧版滑动驱动的取值写入 n/m/v，返回本次随机拖动时长。 */
-    private static long prepareLegacyFields(View view) {
-        long duration = ThreadLocalRandom.current().nextLong(1800L, 3000L);
-        setObjectField(view, "n", Boolean.TRUE);
-        setObjectField(view, "m", 2050);
-        setObjectField(view, "v", duration);
-        return duration;
-    }
-
-    private static Runnable createSlideRunnable(View view) {
-        for (String className : SLIDE_RUNNABLE_CLASSES) {
-            Class<?> clazz = findClassQuietly(className);
-            if (clazz == null || !Runnable.class.isAssignableFrom(clazz)) {
-                continue;
-            }
-            for (Constructor<?> constructor : clazz.getDeclaredConstructors()) {
-                Class<?>[] types = constructor.getParameterTypes();
-                if (types.length != 1 || !types[0].isInstance(view)) {
-                    continue;
-                }
-                try {
-                    constructor.setAccessible(true);
-                    return (Runnable) constructor.newInstance(view);
-                } catch (Throwable t) {
-                    Log.printStackTrace(TAG + "#构造模式B Runnable 失败: " + className, t);
-                }
-            }
-        }
-        return null;
-    }
-
-    private static Object resolveThreadPoolFrame() {
-        for (String className : THREAD_POOL_FRAME_CLASSES) {
-            Class<?> clazz = findClassQuietly(className);
-            if (clazz == null) {
-                continue;
-            }
-            Object pool = invokeStaticFactory(clazz);
-            if (pool != null) {
-                return pool;
-            }
-        }
-        return null;
-    }
-
-    /** ThreadPoolFrame.a()：优先无参静态方法 a()，否则取任意返回自身类型的无参静态工厂。 */
-    private static Object invokeStaticFactory(Class<?> clazz) {
-        Object fallback = null;
-        Class<?> current = clazz;
-        while (current != null && current != Object.class) {
-            for (Method method : current.getDeclaredMethods()) {
-                if (!Modifier.isStatic(method.getModifiers())
-                        || method.getParameterTypes().length != 0
-                        || !clazz.isAssignableFrom(method.getReturnType())) {
-                    continue;
-                }
-                try {
-                    method.setAccessible(true);
-                    Object instance = method.invoke(null);
-                    if (instance == null) {
-                        continue;
-                    }
-                    if ("a".equals(method.getName())) {
-                        return instance;
-                    }
-                    if (fallback == null) {
-                        fallback = instance;
-                    }
-                } catch (Throwable ignored) {
-                    // 继续尝试其它候选，全部失败后由调用方降级。
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return fallback;
-    }
-
-    /** 实例方法 g(Runnable)：优先同名方法，否则取返回 void 且只接收 Runnable/Object 的实例方法。 */
-    private static Method findRunnableSink(Class<?> clazz) {
-        Method fallback = null;
-        Class<?> current = clazz;
-        while (current != null && current != Object.class) {
-            for (Method method : current.getDeclaredMethods()) {
-                if (Modifier.isStatic(method.getModifiers())
-                        || method.getParameterTypes().length != 1) {
-                    continue;
-                }
-                Class<?> param = method.getParameterTypes()[0];
-                if (param != Runnable.class && param != Object.class) {
-                    continue;
-                }
-                if ("g".equals(method.getName())) {
-                    return method;
-                }
-                if (fallback == null && method.getReturnType() == Void.TYPE) {
-                    fallback = method;
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return fallback;
-    }
-
-    /** 10.6.66 之前的静态入口：视图类上的 a(视图) 方法。 */
-    private static Method findLegacyStaticSlide(View view) {
-        Class<?> current = view.getClass();
-        while (current != null && current != Object.class) {
-            for (Method method : current.getDeclaredMethods()) {
-                if (!"a".equals(method.getName())
-                        || !Modifier.isStatic(method.getModifiers())) {
-                    continue;
-                }
-                Class<?>[] types = method.getParameterTypes();
-                if (types.length == 1 && types[0].isInstance(view)) {
-                    return method;
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    private static void prepareView(View view) {
-        // 新版 CaptchaProcessBar: u=boolean 完成标记, t=int eventFlag, C=long 拖动时长。
-        setObjectField(view, "u", Boolean.TRUE);
-        setObjectField(view, "t", 2050);
-        setObjectField(view, "C", ThreadLocalRandom.current().nextLong(1800L, 5000L));
-    }
-
-    private static boolean fallbackSwipe(View view, String reason) {
-        boolean swiped = swipeView(view);
-        if (swiped) {
-            Log.debug(TAG, "降级 MotionEvent 滑动: " + reason + " -> 已触发");
-        } else {
-            Log.error(TAG, "降级 MotionEvent 滑动: " + reason + " -> 失败");
-        }
-        return swiped;
-    }
-
-    /**
-     * 兜底：复用旧版 Captcha1/2Handler 的 MotionEventSimulator；
-     * 视图尚未 attached 时退回直接 dispatchTouchEvent 的同步实现。
-     */
-    private static boolean swipeView(View view) {
-        if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0) {
-            return false;
-        }
-        float startX = view.getWidth() * 0.05f;
-        float endX = view.getWidth() * 0.95f;
-        float y = view.getHeight() / 2f;
-        long duration = ThreadLocalRandom.current().nextLong(300L, 600L);
-        if (view.isShown() && view.isEnabled()) {
-            try {
-                MotionEventSimulator.simulateSwipe(view, startX, y, endX, y, duration);
-                return true;
-            } catch (Throwable t) {
-                Log.printStackTrace(TAG + "#MotionEventSimulator 滑动失败", t);
-            }
-        }
-        return dispatchSwipeDirect(view, startX, y, endX, y, duration);
-    }
-
-    private static boolean dispatchSwipeDirect(View view, float startX, float startY,
-                                               float endX, float endY, long duration) {
-        try {
-            long downTime = SystemClock.uptimeMillis();
-            MotionEvent down = MotionEvent.obtain(downTime, downTime,
-                    MotionEvent.ACTION_DOWN, startX, startY, 0);
-            view.dispatchTouchEvent(down);
-            down.recycle();
-            int steps = 12;
-            for (int i = 1; i <= steps; i++) {
-                long eventTime = downTime + duration * i / steps;
-                float x = startX + (endX - startX) * i / steps;
-                float y = startY + (endY - startY) * i / steps;
-                MotionEvent move = MotionEvent.obtain(downTime, eventTime,
-                        MotionEvent.ACTION_MOVE, x, y, 0);
-                view.dispatchTouchEvent(move);
-                move.recycle();
-            }
-            MotionEvent up = MotionEvent.obtain(downTime, downTime + duration,
-                    MotionEvent.ACTION_UP, endX, endY, 0);
-            view.dispatchTouchEvent(up);
-            up.recycle();
-            return true;
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG + "#手势滑动失败", t);
-            return false;
-        }
-    }
-
-    /**
-     * 安排一次自动提交：先做去重与次数限制，再等待验证视图就绪后提交。
-     *
-     * @return true 表示本次调用已接管（等待中或已提交），false 表示保留原提示处理
-     */
     private static boolean scheduleDirectSubmit(Object dialog, View view) {
         if (dialog == null || view == null) {
             return false;
@@ -1631,10 +1241,10 @@ public final class PuzzleCaptchaHook {
 
     private static boolean fieldLoaded(View view, String... names) {
         for (String name : names) {
-            if (findField(view.getClass(), name) == null) {
+            if (PuzzleReflection.findField(view.getClass(), name) == null) {
                 continue;
             }
-            Object value = readObjectField(view, name);
+            Object value = PuzzleReflection.readObjectField(view, name);
             if (value == null
                     || (value instanceof CharSequence && ((CharSequence) value).length() == 0)) {
                 return false;
@@ -1662,16 +1272,16 @@ public final class PuzzleCaptchaHook {
         if (view == null) {
             return false;
         }
-        SliderMode mode = detectSliderMode(view);
-        boolean submitted = driveSlider(view);
+        PuzzleSliderDriver.SliderMode mode = PuzzleSliderDriver.detectSliderMode(view);
+        boolean submitted = PuzzleSliderDriver.driveSlider(view);
         Log.debug(TAG, "自动提交: 模式=" + mode + (submitted ? "，已触发" : "，失败")
                 + "，第 " + count + " 次"
-                + "（u=" + fieldType(view.getClass(), "u")
-                + ", t=" + fieldType(view.getClass(), "t")
-                + ", C=" + fieldType(view.getClass(), "C")
-                + ", n=" + fieldType(view.getClass(), "n")
-                + ", m=" + fieldType(view.getClass(), "m")
-                + ", v=" + fieldType(view.getClass(), "v") + "）");
+                + "（u=" + PuzzleReflection.fieldType(view.getClass(), "u")
+                + ", t=" + PuzzleReflection.fieldType(view.getClass(), "t")
+                + ", C=" + PuzzleReflection.fieldType(view.getClass(), "C")
+                + ", n=" + PuzzleReflection.fieldType(view.getClass(), "n")
+                + ", m=" + PuzzleReflection.fieldType(view.getClass(), "m")
+                + ", v=" + PuzzleReflection.fieldType(view.getClass(), "v") + "）");
         if (!submitted) {
             // 字段结构和兜底手势都不支持：不关闭弹窗，先交给拼图手势方案，做不了再提示手动完成。
             if (!armPuzzle(dialog, view, "自动提交失败")) {
@@ -1691,70 +1301,6 @@ public final class PuzzleCaptchaHook {
         return submitted;
     }
 
-    private static boolean matchesType(Field field, Class<?> primitive, Class<?> boxed) {
-        return field != null && (field.getType() == primitive || field.getType() == boxed);
-    }
-
-    private static String fieldType(Class<?> clazz, String name) {
-        Field field = findField(clazz, name);
-        return field == null ? "缺失" : field.getType().getSimpleName();
-    }
-
-    private static Method findNoArgMethod(Class<?> clazz, String name) {
-        Class<?> current = clazz;
-        while (current != null && current != Object.class) {
-            for (Method method : current.getDeclaredMethods()) {
-                if (name.equals(method.getName()) && method.getParameterTypes().length == 0) {
-                    return method;
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    private static void setObjectField(Object target, String name, Object value) {
-        if (target == null) {
-            return;
-        }
-        Field field = findField(target.getClass(), name);
-        if (field == null) {
-            return;
-        }
-        try {
-            field.setAccessible(true);
-            Class<?> type = field.getType();
-            if (value instanceof Number) {
-                Number number = (Number) value;
-                if (type == Integer.TYPE || type == Integer.class) {
-                    value = number.intValue();
-                } else if (type == Long.TYPE || type == Long.class) {
-                    value = number.longValue();
-                } else if (type == Float.TYPE || type == Float.class) {
-                    value = number.floatValue();
-                } else if (type == Double.TYPE || type == Double.class) {
-                    value = number.doubleValue();
-                }
-            }
-            field.set(target, value);
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG + "#写入视图字段失败: " + name, t);
-        }
-    }
-
-    private static Field findField(Class<?> clazz, String name) {
-        Class<?> current = clazz;
-        while (current != null) {
-            try {
-                return current.getDeclaredField(name);
-            } catch (NoSuchFieldException ignored) {
-                current = current.getSuperclass();
-            }
-        }
-        return null;
-    }
-
-    /** 验证结果统一日志 + Toast 提示。 */
     private static void showResultToast(boolean success) {
         String message = success ? "自动验证完成" : "自动验证失败，请手动完成";
         Log.debug(TAG, message);
@@ -1768,8 +1314,8 @@ public final class PuzzleCaptchaHook {
         if (manager == null) {
             return;
         }
-        invokeIfExists(manager, "unLockIsCaptchaPageOn");
-        invokeIfExists(manager, "unLockIsRpcInterceptOn");
+        PuzzleReflection.invokeIfExists(manager, "unLockIsCaptchaPageOn");
+        PuzzleReflection.invokeIfExists(manager, "unLockIsRpcInterceptOn");
     }
 
     /** 对应 ck4.m1498f：向 CaptchaManager 回报页面结果。 */
@@ -1781,7 +1327,7 @@ public final class PuzzleCaptchaHook {
         try {
             XposedHelpers.callMethod(manager, "notifyPageResult", success);
             if (success) {
-                invokeIfExists(manager, "unLockIsCaptchaPageOn");
+                PuzzleReflection.invokeIfExists(manager, "unLockIsCaptchaPageOn");
             }
         } catch (Throwable t) {
             Log.printStackTrace(TAG + "#notifyPageResult 调用失败", t);
@@ -1807,8 +1353,8 @@ public final class PuzzleCaptchaHook {
     }
 
     private static boolean isBackgroundCaptcha(Map<?, ?> map) {
-        String actionType = asString(map.get("actionType"));
-        String tips = asString(map.get("tips"));
+        String actionType = PuzzleReflection.asString(map.get("actionType"));
+        String tips = PuzzleReflection.asString(map.get("tips"));
         boolean repeat = "captcha_repeat".equals(actionType) || "captcha_no_repeat".equals(actionType);
         if (repeat && tips != null) {
             learnVerifyTips(tips);
@@ -1939,109 +1485,6 @@ public final class PuzzleCaptchaHook {
         }
     }
 
-    private static void invokeIfExists(Object target, String methodName) {
-        if (target == null) {
-            return;
-        }
-        try {
-            XposedHelpers.callMethod(target, methodName);
-        } catch (Throwable ignored) {
-            // 方法不存在或签名不符时保留原状态。
-        }
-    }
-
-    private static void invokeWithMap(Object target, String methodName, Map<?, ?> map) {
-        try {
-            XposedHelpers.callMethod(target, methodName, map);
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG + "#调用 " + methodName + "(Map) 失败", t);
-        }
-    }
-
-    private static void invokeWithObject(Object target, String methodName, Object argument) {
-        try {
-            XposedHelpers.callMethod(target, methodName, argument);
-        } catch (Throwable t) {
-            Log.printStackTrace(TAG + "#调用 " + methodName + "(Object) 失败", t);
-        }
-    }
-
-    private static Map<?, ?> readMapField(Object target) {
-        if (target == null) {
-            return null;
-        }
-        Object value = readField(target, "k");
-        if (value instanceof Map) {
-            return (Map<?, ?>) value;
-        }
-        Class<?> current = target.getClass();
-        while (current != null) {
-            for (Field field : current.getDeclaredFields()) {
-                if (Map.class.isAssignableFrom(field.getType())) {
-                    try {
-                        field.setAccessible(true);
-                        Object fieldValue = field.get(target);
-                        if (fieldValue instanceof Map) {
-                            return (Map<?, ?>) fieldValue;
-                        }
-                    } catch (Throwable ignored) {
-                        // 继续查找。
-                    }
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    private static View readViewField(Object target) {
-        if (target == null) {
-            return null;
-        }
-        Object value = readField(target, "e");
-        if (value instanceof View) {
-            return (View) value;
-        }
-        Class<?> current = target.getClass();
-        while (current != null) {
-            for (Field field : current.getDeclaredFields()) {
-                if (View.class.isAssignableFrom(field.getType())) {
-                    try {
-                        field.setAccessible(true);
-                        Object fieldValue = field.get(target);
-                        if (fieldValue instanceof View) {
-                            return (View) fieldValue;
-                        }
-                    } catch (Throwable ignored) {
-                        // 继续查找。
-                    }
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    private static Object readField(Object target, String name) {
-        Class<?> current = target.getClass();
-        while (current != null) {
-            try {
-                Field field = current.getDeclaredField(name);
-                field.setAccessible(true);
-                return field.get(target);
-            } catch (NoSuchFieldException ignored) {
-                current = current.getSuperclass();
-            } catch (Throwable ignored) {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    private static String asString(Object value) {
-        return value != null ? value.toString() : null;
-    }
-
     private static Class<?> resolveFirst(String[] classNames) {
         for (String className : classNames) {
             Class<?> clazz = findClassQuietly(className);
@@ -2105,7 +1548,7 @@ public final class PuzzleCaptchaHook {
         return pkg;
     }
 
-    private static Class<?> findClassQuietly(String className) {
+    static Class<?> findClassQuietly(String className) {
         if (className == null || className.isEmpty()) {
             return null;
         }
