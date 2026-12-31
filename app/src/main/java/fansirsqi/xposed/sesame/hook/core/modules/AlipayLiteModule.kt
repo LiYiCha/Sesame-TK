@@ -94,7 +94,7 @@ class AlipayLiteModule : HookModule {
 
         private val hookedTargets: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
         private val missingTargets: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
-        private val loggedErrors: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+        private val onceLogger = fansirsqi.xposed.sesame.util.OnceLogger(TAG)
         private val onCreateHooked = AtomicBoolean(false)
         private val subProcessHooked = AtomicBoolean(false)
         private val mockApplied = AtomicBoolean(false)
@@ -103,9 +103,7 @@ class AlipayLiteModule : HookModule {
         private var cachedAppContext: Context? = null
 
         private fun logErrorOnce(key: String, message: String) {
-            if (loggedErrors.add(key)) {
-                Log.runtime(TAG, message)
-            }
+            onceLogger.runtimeOnce(key, message)
         }
 
         private fun ensureDataStoreReady() {

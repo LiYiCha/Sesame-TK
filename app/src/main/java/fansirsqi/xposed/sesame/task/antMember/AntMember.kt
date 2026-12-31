@@ -2675,47 +2675,21 @@ class AntMember : ModelTask() {
             }
             val ballObjects = mutableListOf<JSONObject>()
             val seenBallKeys = HashSet<String>()
-            fun collectBallCandidate(candidate: JSONObject?) {
-                if (candidate == null) return
-                val data = candidate.optJSONObject("data")
-                val effective = if (data != null && (data.has("currentTaskInfo") || data.has("playType") || data.has("bizNo"))) data else candidate
-                val cur = effective.optJSONObject("currentTaskInfo")
-                val nxt = effective.optJSONObject("nextTaskInfo")
-                val vid = effective.optJSONObject("currentVideoTaskInfo") ?: effective.optJSONObject("videoTaskInfo")
-                val key = sequenceOf(
-                    cur?.optString("bizNo"),
-                    vid?.optString("bizNo"),
-                    effective.optString("bizNo"),
-                    candidate.optString("bizNo"),
-                    nxt?.optString("bizNo")
-                ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
-                if (key.isNotEmpty() && seenBallKeys.add(key)) {
-                    ballObjects.add(candidate)
-                }
-            }
 
             val resp = AntMemberRpcCall.querySignFloatingBall()
             val jo = runCatching { JSONObject(resp) }.getOrNull()
-            val isRateLimited = jo?.optInt("error", 0) == 1009 ||
-                resp.contains("1009") || resp.contains("人气太旺")
-            if (isRateLimited) {
+            if (fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.isRateLimited(jo, resp)) {
                 Log.runtime(TAG, "会员浮球查询触发限流，跳过后续金刚位请求")
                 return@run
             }
             if (jo != null && ResChecker.checkRes(TAG, jo)) {
-                collectBallCandidate(jo)
+                fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.collectCandidate(jo, ballObjects, seenBallKeys)
             }
             // 补充查询金刚位浮球列表，确保同时存在“开宝箱”与“看视频”时两者都能被发现
             val vajraRaw = AntMemberRpcCall.queryEarnPointVajraPositionInfo()
             val vajraJo = runCatching { JSONObject(vajraRaw) }.getOrNull()
             if (vajraJo != null && ResChecker.checkRes(TAG, vajraJo)) {
-                val infoList = vajraJo.optJSONArray("infoList")
-                if (infoList != null) {
-                    for (i in 0 until infoList.length()) {
-                        val ballInfo = infoList.optJSONObject(i)?.optJSONObject("floatingBallInfo") ?: continue
-                        collectBallCandidate(ballInfo)
-                    }
-                }
+                fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.collectVajraCandidates(vajraJo, ballObjects, seenBallKeys)
             }
             if (ballObjects.isEmpty()) {
                 if (jo != null && !ResChecker.checkRes(TAG, jo)) {

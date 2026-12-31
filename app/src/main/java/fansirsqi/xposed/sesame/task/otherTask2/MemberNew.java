@@ -1443,7 +1443,7 @@ public class MemberNew extends BaseCommTask {
                     return;
                 }
                 if (json.optBoolean("success")) {
-                    collectFloatingBallCandidate(json, ballObjects, seenBallKeys);
+                    fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.collectCandidate(json, ballObjects, seenBallKeys);
                 } else {
                     Log.runtime(TAG, "querySignFloatingBall 未成功: " + json.optString("resultDesc", queryResponse));
                 }
@@ -1458,16 +1458,7 @@ public class MemberNew extends BaseCommTask {
                         return;
                     }
                     if (vajraJo.optBoolean("success")) {
-                        JSONArray infoList = vajraJo.optJSONArray("infoList");
-                        if (infoList != null) {
-                            for (int i = 0; i < infoList.length(); i++) {
-                                JSONObject item = infoList.optJSONObject(i);
-                                JSONObject ballInfo = item != null ? item.optJSONObject("floatingBallInfo") : null;
-                                if (ballInfo != null) {
-                                    collectFloatingBallCandidate(ballInfo, ballObjects, seenBallKeys);
-                                }
-                            }
-                        }
+                        fansirsqi.xposed.sesame.task.common.MemberFloatingBallSupport.collectVajraCandidates(vajraJo, ballObjects, seenBallKeys);
                     }
                 }
             }
@@ -1485,28 +1476,6 @@ public class MemberNew extends BaseCommTask {
         } catch (Exception e) {
             Log.error(TAG, "处理宝箱任务异常: " + e.getMessage());
             Log.printStackTrace(TAG, e);
-        }
-    }
-
-    private void collectFloatingBallCandidate(
-            JSONObject candidate,
-            java.util.List<JSONObject> target,
-            java.util.Set<String> seenKeys) {
-        if (candidate == null) return;
-        JSONObject data = candidate.optJSONObject("data");
-        JSONObject effective = (data != null && (data.has("currentTaskInfo") || data.has("playType") || data.has("bizNo")))
-                ? data : candidate;
-        JSONObject cur = effective.optJSONObject("currentTaskInfo");
-        JSONObject nxt = effective.optJSONObject("nextTaskInfo");
-        JSONObject vid = effective.optJSONObject("currentVideoTaskInfo");
-        if (vid == null) vid = effective.optJSONObject("videoTaskInfo");
-        String key = cur != null ? cur.optString("bizNo") : "";
-        if (key.isEmpty() && vid != null) key = vid.optString("bizNo");
-        if (key.isEmpty()) key = effective.optString("bizNo");
-        if (key.isEmpty()) key = candidate.optString("bizNo");
-        if (key.isEmpty() && nxt != null) key = nxt.optString("bizNo");
-        if (!key.isEmpty() && seenKeys.add(key)) {
-            target.add(candidate);
         }
     }
 
