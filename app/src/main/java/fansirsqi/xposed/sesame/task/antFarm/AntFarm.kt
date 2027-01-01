@@ -2533,151 +2533,36 @@ class AntFarm : ModelTask() {
         internal const val CACHED_FLAG = "farmQuestion::cache" // 是否已缓存明日答案
     }
 
-    /**
-     * 手动触发遣返小鸡
-     */
-    fun manualSendBackAnimal() {
-        try {
-            Log.runtime(TAG, "🚀 开始执行手动遣返小鸡任务...")
-            // 必须先进入农场获取最新 animal 数据
-            if (enterFarm() != null) {
-                sendBackAnimal()
-                Log.runtime(TAG, "✅ 手动遣返指令执行完毕")
-            } else {
-                Log.runtime(TAG, "❌ 进入农场失败，无法执行遣返")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "manualSendBackAnimal 异常:", t)
-        }
-    }
-    /**
-     * 手动执行庄园游戏改分逻辑（供 ManualTask 调用）
-     */
-    suspend fun manualFarmGameLogic() {
-        try {
-            Log.runtime(TAG, "开始执行手动游戏改分任务...")
-            if (enterFarm() != null) {
-                // 同步最新状态后执行原有逻辑
-                syncAnimalStatus(ownerFarmId)
-                val foodStockThreshold = foodStockLimit - gameRewardMax!!.value
-                if (foodStock < foodStockThreshold) {
-                    receiveFarmAwards()
-                }
-                playAllFarmGames()
-                Log.runtime(TAG, "手动游戏改分任务处理完毕")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "manualFarmGameLogic err:", t)
-        }
-    }
-    /**
-     * 手动执行庄园抽抽乐逻辑（供 ManualTask 调用）
-     */
-    fun manualChouChouLeLogic() {
-        try {
-            Log.runtime(TAG, "🚀 开始执行手动抽抽乐任务...")
-            if (enterFarm() != null) {
-                playChouChouLe()
-                Log.runtime(TAG, "✅ 手动抽抽乐任务处理完毕")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "manualChouChouLeLogic 异常:", t)
-        }
-    }
-    /**
-     * 手动使用特殊美食
-     * @param count 期望使用的总数量（必须 > 0）
-     */
-    fun manualUseSpecialFood(count: Int) {
-        try {
-            // 1. 严格校验：如果数量 <= 0，则不执行任何逻辑
-            if (count <= 0) {
-                Log.runtime(TAG, "⚠️ 手动使用特殊美食已拦截：必须指定大于0的使用次数")
-                return
-            }
-
-            Log.runtime(TAG, "🚀 开始执行手动使用特殊美食任务，目标数量: $count")
-            val jo = enterFarm()
-            if (jo != null) {
-                val cuisineList = jo.getJSONArray("cuisineList")
-
-                if (AnimalFeedStatus.SLEEPY.name == ownerAnimal.animalFeedStatus) {
-                    Log.runtime(TAG, "❌ 小鸡正在睡觉，无法使用美食")
-                } else {
-                    useSpecialFood(cuisineList, count)
-                    Log.runtime(TAG, "✅ 手动使用特殊美食任务处理完毕")
-                }
-            } else {
-                Log.runtime(TAG, "❌ 进入农场失败，无法执行任务")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "manualUseSpecialFood 异常:", t)
-        }
+    /** 手动触发动作（已抽离至 AntFarmManualActions） */
+    private val manualActions by lazy {
+        AntFarmManualActions(
+            tag = TAG,
+            enterFarm = { enterFarm() },
+            sendBackAnimal = { sendBackAnimal() },
+            syncAnimalStatus = { syncAnimalStatus(it) },
+            ownerFarmId = { ownerFarmId },
+            foodStock = { foodStock },
+            foodStockLimit = { foodStockLimit },
+            gameRewardMax = { gameRewardMax!!.value },
+            receiveFarmAwards = { receiveFarmAwards() },
+            playAllFarmGames = { playAllFarmGames() },
+            playChouChouLe = { playChouChouLe() },
+            isOwnerAnimalSleepy = { AnimalFeedStatus.SLEEPY.name == ownerAnimal.animalFeedStatus },
+            useSpecialFood = { list, count -> useSpecialFood(list, count) },
+            listFarmTool = { listFarmTool() },
+            hasFence = { hasFence }
+        )
     }
 
-    /**
-     * 手动使用庄园道具
-     * @param toolType 道具类型：BIG_EATER_TOOL, NEWEGGTOOL, FENCETOOL
-     * @param toolCount 使用数量（仅 NEWEGGTOOL 有效）
-     */
-    fun manualUseFarmTool(toolType: String, toolCount: Int) {
-        try {
-            if (enterFarm() != null) {
-                syncAnimalStatus(ownerFarmId)
-                Log.runtime(TAG, "开始执行手动使用道具: $toolType, 计划数量: $toolCount")
-                val farmTools = listFarmTool()
-                if (farmTools == null || farmTools.isEmpty()) {
-                    Log.runtime(TAG, "❌ 获取道具列表失败或道具库为空")
-                    return
-                }
+    fun manualSendBackAnimal() = manualActions.manualSendBackAnimal()
 
-                val tool = farmTools.find { it.toolType?.name == toolType }
-                if (tool == null) {
-                    Log.runtime(TAG, "❌ 道具库中没有道具: $toolType")
-                    return
-                }
-                if (toolType == "FENCETOOL" && hasFence) {
-                    Log.runtime(TAG, "❌ 手动执行拦截：篱笆卡效果正在生效中")
-                    return
-                }
+    suspend fun manualFarmGameLogic() = manualActions.manualFarmGameLogic()
 
-                Log.runtime(TAG, "当前道具 [${tool.toolType?.nickName()}] 余量: ${tool.toolCount}")
+    fun manualChouChouLeLogic() = manualActions.manualChouChouLeLogic()
 
-                val actualCount = if (toolType == "NEWEGGTOOL") {
-                    if (tool.toolCount < toolCount) {
-                        Log.runtime(TAG, "⚠️ 道具余量不足，将用完剩余的 ${tool.toolCount} 个")
-                        tool.toolCount
-                    } else {
-                        toolCount
-                    }
-                } else {
-                    1 // 其他道具默认使用1次
-                }
+    fun manualUseSpecialFood(count: Int) = manualActions.manualUseSpecialFood(count)
 
-                if (actualCount <= 0) {
-                    Log.runtime(TAG, "❌ 可用数量为0，终止操作")
-                    return
-                }
-
-                repeat(actualCount) { index ->
-                    val res = AntFarmRpcCall.useFarmTool(ownerFarmId, tool.toolId, tool.toolType?.name)
-                    val jo = JSONObject(res)
-                    if (ResChecker.checkRes("$TAG[useToolManual]", jo)) {
-                        Log.farm("手动使用道具 [${tool.toolType?.nickName()}] 成功 (${index + 1}/$actualCount)")
-                    } else {
-                        val msg = jo.optString("memo", "未知错误")
-                        Log.runtime(TAG, "❌ 使用道具失败: $msg")
-                        return@repeat
-                    }
-                    // 使用多个时稍微延迟，避免过快
-                    if (actualCount > 1) Thread.sleep(1000)
-                }
-            }
-        } catch (t: Throwable) {
-            Log.runtime(TAG, "❌ manualUseFarmTool 出错: ${t.message}")
-            Log.printStackTrace(t)
-        }
-    }
+    fun manualUseFarmTool(toolType: String, toolCount: Int) = manualActions.manualUseFarmTool(toolType, toolCount)
 
     /**
      * 当领奖时饲料槽剩余空间不足时，按需将多余饲料兑换为面包腾出容量
