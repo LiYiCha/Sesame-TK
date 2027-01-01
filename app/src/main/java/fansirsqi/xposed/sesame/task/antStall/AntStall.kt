@@ -31,6 +31,8 @@ import java.util.Queue
  * @since 2023/08/22
  */
 class AntStall : ModelTask() {
+    private val taskHelper by lazy { AntStallTaskHelper(this) }
+    private val manureHelper by lazy { AntStallManureHelper(this) }
 
     /**
      * @brief 摊位数据类
@@ -45,26 +47,26 @@ class AntStall : ModelTask() {
     private lateinit var stallOpenList: SelectModelField
     private lateinit var stallAutoClose: BooleanModelField
     private lateinit var stallAutoTicket: BooleanModelField
-    private lateinit var stallTicketType: ChoiceModelField
-    private lateinit var stallTicketList: SelectModelField
-    private lateinit var stallAutoTask: BooleanModelField
-    private lateinit var stallReceiveAward: BooleanModelField
+    internal lateinit var stallTicketType: ChoiceModelField
+    internal lateinit var stallTicketList: SelectModelField
+    internal lateinit var stallAutoTask: BooleanModelField
+    internal lateinit var stallReceiveAward: BooleanModelField
     private lateinit var stallWhiteList: SelectModelField
     private lateinit var stallBlackList: SelectModelField
     private lateinit var stallAllowOpenReject: BooleanModelField
     private lateinit var stallAllowOpenTime: IntegerModelField
     private lateinit var stallSelfOpenTime: IntegerModelField
     private lateinit var stallDonate: BooleanModelField
-    private lateinit var stallInviteRegister: BooleanModelField
+    internal lateinit var stallInviteRegister: BooleanModelField
     private lateinit var stallThrowManure: BooleanModelField
-    private lateinit var stallThrowManureType: ChoiceModelField
-    private lateinit var stallThrowManureList: SelectModelField
+    internal lateinit var stallThrowManureType: ChoiceModelField
+    internal lateinit var stallThrowManureList: SelectModelField
     private lateinit var stallInviteShop: BooleanModelField
     private lateinit var stallInviteShopType: ChoiceModelField
     private lateinit var stallInviteShopList: SelectModelField
     private lateinit var roadmap: BooleanModelField
-    private lateinit var stallInviteRegisterList: SelectModelField
-    private lateinit var assistFriendList: SelectModelField
+    internal lateinit var stallInviteRegisterList: SelectModelField
+    internal lateinit var assistFriendList: SelectModelField
 
     override fun getName(): String = "新村"
 
@@ -762,316 +764,11 @@ class AntStall : ModelTask() {
         }
     }
 
-    /**
-     * @brief 处理任务列表
-     */
-    private fun taskList() {
-        try {
-            val response = AntStallRpcCall.taskList()
-            val json = JSONObject(response)
+    private fun taskList() = taskHelper.taskList()
 
-            if (!ResChecker.checkRes(TAG, json)) {
-                Log.error(TAG, "taskList err: $response")
-                return
-            }
+    private fun inviteRegister(): Boolean = taskHelper.inviteRegister()
 
-            // 签到
-            val signListModel = json.getJSONObject("signListModel")
-            if (!signListModel.getBoolean("currentKeySigned")) {
-                Log.runtime(TAG, "开始执行每日签到...")
-                signToday()
-            }
-
-            val taskModels = json.getJSONArray("taskModels")
-            Log.runtime(TAG, "开始检查 ${taskModels.length()} 个新村任务...")
-
-            for (i in 0 until taskModels.length()) {
-                try {
-                    val task = taskModels.getJSONObject(i)
-                    val taskStatus = task.getString("taskStatus")
-                    val taskType = task.getString("taskType")
-
-                    // 已完成的任务领取奖励
-                    if (taskStatus == "FINISHED") {
-                        Log.runtime(TAG, "任务[$taskType]已完成,尝试领取奖励...")
-                        receiveTaskAward(taskType)
-                        continue
-                    }
-
-                    if (taskStatus != "TODO") continue
-
-                    val bizInfo = JSONObject(task.getString("bizInfo"))
-                    val title = bizInfo.optString("title", taskType)
-                    val actionType = bizInfo.getString("actionType")
-
-                    // 自动完成任务
-                    if (actionType == "VISIT_AUTO_FINISH" || taskType in TASK_TYPE_LIST) {
-                        if (finishTask(taskType)) {
-                            Log.farm("蚂蚁新村💣任务[$title]完成")
-                            GlobalThreadPools.sleepCompat(200L)
-                        }
-                        continue
-                    }
-
-                    // 特殊任务处理
-                    when (taskType) {
-                        "ANTSTALL_NORMAL_DAILY_QA" -> {
-                            if (ReadingDada.answerQuestion(bizInfo)) {
-                                receiveTaskAward(taskType)
-                            }
-                        }
-
-                        "ANTSTALL_NORMAL_INVITE_REGISTER" -> {
-                            if (inviteRegister()) {
-                                GlobalThreadPools.sleepCompat(200L)
-                            }
-                        }
-
-                        "ANTSTALL_XLIGHT_VARIABLE_AWARD" -> {
-                            handleXlightTask()
-                        }
-                    }
-
-                    GlobalThreadPools.sleepCompat(200L)
-
-                } catch (t: Throwable) {
-                    Log.printStackTrace(TAG, "taskList for err:", t)
-                }
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "taskList err:", t)
-        }
-    }
-
-    /**
-     * @brief 处理X-light任务
-     */
-    private fun handleXlightTask() {
-        try {
-            val response = AntStallRpcCall.xlightPlugin()
-            val json = JSONObject(response)
-
-            if (!json.has("playingResult")) {
-                Log.error(TAG, "taskList.xlightPlugin err: ${json.optString("resultDesc")}")
-                return
-            }
-
-            val playingResult = json.getJSONObject("playingResult")
-            val pid = playingResult.getString("playingBizId")
-            val eventList = JsonUtil.getValueByPathObject(
-                playingResult,
-                "eventRewardDetail.eventRewardInfoList"
-            ) as? JSONArray ?: return
-
-            if (eventList.length() == 0) return
-
-            for (j in 0 until eventList.length()) {
-                try {
-                    val eventInfo = eventList.getJSONObject(j)
-                    val finishResponse = AntStallRpcCall.finish(pid, eventInfo)
-                    Log.runtime("延时5S 木兰市集")
-                    GlobalThreadPools.sleepCompat(5000)
-
-                    val finishJson = JSONObject(finishResponse)
-                    if (!finishJson.optBoolean("success")) {
-                        Log.error(TAG, "taskList.finish err: ${finishJson.optString("resultDesc")}")
-                    }
-                } catch (t: Throwable) {
-                    Log.printStackTrace(TAG, "taskList for err:", t)
-                }
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "handleXlightTask err:", t)
-        }
-    }
-
-    /**
-     * @brief 今日签到
-     */
-    private fun signToday() {
-        try {
-            val response = AntStallRpcCall.signToday()
-            val json = JSONObject(response)
-
-            if (ResChecker.checkRes(TAG, json)) {
-                Log.farm("蚂蚁新村⛪[签到成功]")
-            } else {
-                Log.error(TAG, "signToday err: $response")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "signToday err:", t)
-        }
-    }
-
-    /**
-     * @brief 领取任务奖励
-     */
-    private fun receiveTaskAward(taskType: String) {
-        if (!stallReceiveAward.value) return
-
-        try {
-            val response = AntStallRpcCall.receiveTaskAward(taskType)
-            val json = JSONObject(response)
-
-            if (json.optBoolean("success")) {
-                Log.farm("蚂蚁新村⛪[领取奖励]")
-            } else {
-                Log.error(TAG, "receiveTaskAward err: $response")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "receiveTaskAward err:", t)
-        }
-    }
-
-    /**
-     * @brief 完成任务
-     */
-    private fun finishTask(taskType: String): Boolean {
-        try {
-            val response = AntStallRpcCall.finishTask(
-                "${taskType}_${System.currentTimeMillis()}",
-                taskType
-            )
-            val json = JSONObject(response)
-
-            if (json.optBoolean("success")) {
-                return true
-            } else {
-                Log.error(TAG, "finishTask err: $response")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "finishTask err:", t)
-        }
-        return false
-    }
-
-    /**
-     * @brief 邀请好友注册
-     */
-    private fun inviteRegister(): Boolean {
-        if (!stallInviteRegister.value) return false
-
-        try {
-            val response = AntStallRpcCall.rankInviteRegister()
-            val json = JSONObject(response)
-
-            if (!ResChecker.checkRes(TAG, json)) {
-                Log.error(TAG, "rankInviteRegister err: $response")
-                return false
-            }
-
-            val friendRankList = json.optJSONArray("friendRankList") ?: return false
-            if (friendRankList.length() == 0) return false
-
-            for (i in 0 until friendRankList.length()) {
-                val friend = friendRankList.getJSONObject(i)
-
-                if (!friend.optBoolean("canInviteRegister", false) ||
-                    friend.getString("userStatus") != "UNREGISTER"
-                ) {
-                    continue
-                }
-
-                val userId = friend.getString("userId")
-                if (!stallInviteRegisterList.value.contains(userId)) {
-                    continue
-                }
-
-                val inviteResponse = AntStallRpcCall.friendInviteRegister(userId)
-                val inviteJson = JSONObject(inviteResponse)
-
-                if (ResChecker.checkRes(TAG, inviteJson)) {
-                    Log.farm("蚂蚁新村⛪邀请好友[${UserMap.getMaskName(userId)}]#开通新村")
-                    return true
-                } else {
-                    Log.error(TAG, "friendInviteRegister err: $inviteJson")
-                }
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "InviteRegister err:", t)
-        }
-        return false
-    }
-
-    /**
-     * @brief 分享助力
-     */
-    private fun shareP2P(): String? {
-        try {
-            val response = AntStallRpcCall.shareP2P()
-            val json = JSONObject(response)
-
-            if (json.optBoolean("success")) {
-                val shareId = json.getString("shareId")
-                Log.runtime(TAG, "蚂蚁新村⛪[分享助力]")
-                return shareId
-            } else {
-                Log.error(TAG, "shareP2P err: $response")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "shareP2P err:", t)
-        }
-        return null
-    }
-
-    /**
-     * @brief 助力好友
-     */
-    private fun assistFriend() {
-        try {
-            if (!Status.canAntStallAssistFriendToday()) {
-                Log.runtime(TAG, "今日新村助力次数已用完。")
-                return
-            }
-
-            val friendSet = assistFriendList.value
-            if (friendSet.isEmpty()) {
-                Log.runtime(TAG, "未设置新村助力好友列表。")
-                return
-            }
-
-            Log.runtime(TAG, "开始为 ${friendSet.size} 位好友进行新村助力...")
-
-            for (uid in friendSet) {
-                val shareId = Base64.encodeToString(
-                    "$uid-${RandomUtil.getRandomInt(5)}ANUTSALTML_2PA_SHARE".toByteArray(),
-                    Base64.NO_WRAP
-                )
-
-                val response = AntStallRpcCall.achieveBeShareP2P(shareId)
-                val json = JSONObject(response)
-                val name = UserMap.getMaskName(uid)
-
-                if (!json.optBoolean("success")) {
-                    when (json.getString("code")) {
-                        "600000028" -> {
-                            Log.runtime(TAG, "新村助力🮐被助力次数上限[$name]")
-                            continue
-                        }
-
-                        "600000027" -> {
-                            Log.runtime(TAG, "新村助力💪今日助力他人次数上限")
-                            Status.antStallAssistFriendToday()
-                            return
-                        }
-
-                        else -> {
-                            Log.error(TAG, "新村助力😔失败[$name]${json.optString("desc")}")
-                            continue
-                        }
-                    }
-                }
-
-                Log.farm("新村助力🎉成功[$name]")
-                GlobalThreadPools.sleepCompat(5000)
-            }
-
-            Status.antStallAssistFriendToday()
-
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "assistFriend err:", t)
-        }
-    }
+    private fun assistFriend() = taskHelper.assistFriend()
 
     /**
      * @brief 捐赠项目
@@ -1170,246 +867,13 @@ class AntStall : ModelTask() {
         }
     }
 
-    /**
-     * @brief 收集肥料
-     */
-    private fun collectManure() {
-        try {
-            val response = AntStallRpcCall.queryManureInfo()
-            val json = JSONObject(response)
+    private fun collectManure() = manureHelper.collectManure()
 
-            if (!json.optBoolean("success")) {
-                Log.error(TAG, "collectManure err: $response")
-                return
-            }
+    private fun throwManure() = manureHelper.throwManure()
 
-            val astManureInfoVO = json.getJSONObject("astManureInfoVO")
-            if (astManureInfoVO.optBoolean("hasManure")) {
-                val manure = astManureInfoVO.getInt("manure")
-                val collectResponse = AntStallRpcCall.collectManure()
-                val collectJson = JSONObject(collectResponse)
+    private fun settleReceivable() = manureHelper.settleReceivable()
 
-                if (ResChecker.checkRes(TAG, collectJson)) {
-                    Log.farm("蚂蚁新村⛪获得肥料${manure}g")
-                }
-            } else {
-                Log.runtime(TAG, "没有可收取的肥料。")
-            }
-
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "collectManure err:", t)
-        }
-    }
-
-    /**
-     * @brief 丢肥料批量处理
-     */
-    private fun throwManure(dynamicList: JSONArray) {
-        // 前置检查:如果今日已达上限,直接跳过
-        if (Status.hasFlagToday(StatusFlags.FLAG_ANTSTALL_THROW_MANURE_LIMIT)) {
-            return
-        }
-
-        try {
-            val response = AntStallRpcCall.throwManure(dynamicList)
-            val json = JSONObject(response)
-
-            // 先于ResChecker判断特定业务错误码
-            val resultCode = json.optString("resultCode")
-            if (resultCode == "B_OVER_LIMIT_COUNT_OF_THROW_TO_FRIEND") {
-                Log.runtime(TAG, "检测到今日丢肥料次数已达上限,停止后续尝试")
-                Status.setFlagToday(StatusFlags.FLAG_ANTSTALL_THROW_MANURE_LIMIT)
-                return
-            }
-
-            // 正常的响应检查
-            if (ResChecker.checkRes(TAG, json)) {
-                Log.farm("蚂蚁新村⛪打肥料成功")
-            }
-
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "throwManure err:", t)
-        } finally {
-            GlobalThreadPools.sleepCompat(1000)
-        }
-    }
-
-    /**
-     * @brief 丢肥料主流程
-     */
-    private fun throwManure() {
-        try {
-            val response = AntStallRpcCall.dynamicLoss()
-            val json = JSONObject(response)
-
-            if (!ResChecker.checkRes(TAG, json)) {
-                Log.error(TAG, "throwManure err: $response")
-                return
-            }
-
-            val astLossDynamicVOS = json.getJSONArray("astLossDynamicVOS")
-            var dynamicList = JSONArray()
-
-            for (i in 0 until astLossDynamicVOS.length()) {
-                val lossDynamic = astLossDynamicVOS.getJSONObject(i)
-
-                if (lossDynamic.has("specialEmojiVO")) continue
-
-                val objectId = lossDynamic.getString("objectId")
-                var isThrowManure = stallThrowManureList.value.contains(objectId)
-
-                if (stallThrowManureType.value == StallThrowManureType.DONT_THROW) {
-                    isThrowManure = !isThrowManure
-                }
-
-                if (!isThrowManure) continue
-
-                val dynamic = JSONObject().apply {
-                    put("bizId", lossDynamic.getString("bizId"))
-                    put("bizType", lossDynamic.getString("bizType"))
-                }
-                dynamicList.put(dynamic)
-
-                if (dynamicList.length() == 5) {
-                    throwManure(dynamicList)
-                    dynamicList = JSONArray()
-                }
-            }
-
-            if (dynamicList.length() > 0) {
-                throwManure(dynamicList)
-            }
-
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "throwManure err:", t)
-        }
-    }
-
-    /**
-     * @brief 结算应收金币
-     */
-    private fun settleReceivable() {
-        try {
-            val response = AntStallRpcCall.settleReceivable()
-            val json = JSONObject(response)
-
-            if (ResChecker.checkRes(TAG, json)) {
-                Log.farm("蚂蚁新村⛪收取应收金币")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "settleReceivable err:", t)
-        }
-    }
-
-    /**
-     * @brief 贴罚单
-     */
-    private fun pasteTicket() {
-        try {
-            if (!Status.canPasteTicketTime()) {
-                Log.runtime(TAG, "未到贴罚单时间或今日已贴完。")
-                return
-            }
-
-            Log.runtime(TAG, "开始巡逻,寻找可贴罚单的好友...")
-
-            while (true) {
-                try {
-                    val response = AntStallRpcCall.nextTicketFriend()
-                    val json = JSONObject(response)
-
-                    if (!json.optBoolean("success")) {
-                        Log.error(
-                            TAG,
-                            "pasteTicket.nextTicketFriend err: ${json.optString("resultDesc")}"
-                        )
-                        return
-                    }
-
-                    if (json.getInt("canPasteTicketCount") == 0) {
-                        Log.runtime(TAG, "蚂蚁新村👍[今日罚单已贴完]")
-                        Status.pasteTicketTime()
-                        return
-                    }
-
-                    val friendId = json.optString("friendUserId")
-                    if (friendId.isEmpty()) {
-                        Log.runtime(TAG, "没有更多可贴罚单的好友了。")
-                        return
-                    }
-
-                    var isStallTicket = stallTicketList.value.contains(friendId)
-                    if (stallTicketType.value == StallTicketType.DONT_TICKET) {
-                        isStallTicket = !isStallTicket
-                    }
-
-                    if (!isStallTicket) continue
-
-                    // 访问好友主页
-                    val homeResponse = AntStallRpcCall.friendHome(friendId)
-                    val homeJson = JSONObject(homeResponse)
-
-                    if (!homeJson.optBoolean("success")) {
-                        Log.error(
-                            TAG,
-                            "pasteTicket.friendHome err: ${homeJson.optString("resultDesc")}"
-                        )
-                        return
-                    }
-
-                    val seatsMap = homeJson.getJSONObject("seatsMap")
-                    val keys = seatsMap.keys()
-
-                    while (keys.hasNext()) {
-                        try {
-                            val key = keys.next()
-                            val propertyValue = seatsMap.get(key)
-
-                            if (propertyValue !is JSONObject || propertyValue.length() == 0) {
-                                continue
-                            }
-
-                            if (propertyValue.getBoolean("canOpenShop") ||
-                                propertyValue.getString("status") != "BUSY" ||
-                                !propertyValue.getBoolean("overTicketProtection")
-                            ) {
-                                continue
-                            }
-
-                            val rentLastUser = propertyValue.getString("rentLastUser")
-                            val ticketResponse = AntStallRpcCall.ticket(
-                                propertyValue.getString("rentLastBill"),
-                                propertyValue.getString("seatId"),
-                                propertyValue.getString("rentLastShop"),
-                                rentLastUser,
-                                propertyValue.getString("userId")
-                            )
-
-                            val ticketJson = JSONObject(ticketResponse)
-                            if (!ticketJson.optBoolean("success")) {
-                                Log.error(
-                                    TAG,
-                                    "pasteTicket.ticket err: ${ticketJson.optString("resultDesc")}"
-                                )
-                                return
-                            }
-
-                            Log.farm("蚂蚁新村🚫在[${UserMap.getMaskName(friendId)}]贴罚单")
-
-                        } finally {
-                            GlobalThreadPools.sleepCompat(1000)
-                        }
-                    }
-
-                } finally {
-                    GlobalThreadPools.sleepCompat(1500)
-                }
-            }
-
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "pasteTicket err:", t)
-        }
-    }
+    private fun pasteTicket() = manureHelper.pasteTicket()
 
     /**
      * @brief 摆摊操作类型
@@ -1456,12 +920,12 @@ class AntStall : ModelTask() {
     }
 
     companion object {
-        private const val TAG = "AntStall"
+        internal const val TAG = "AntStall"
 
         /**
          * @brief 任务类型列表
          */
-        private val TASK_TYPE_LIST = listOf(
+        internal val TASK_TYPE_LIST = listOf(
             "ANTSTALL_NORMAL_OPEN_NOTICE",  // 开启摊新村收益提醒
             "tianjiashouye",                 // 添加首页
             "ANTSTALL_ELEME_VISIT",          // 去饿了么果园逛一逛

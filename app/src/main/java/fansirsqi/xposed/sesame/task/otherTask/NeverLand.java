@@ -617,14 +617,7 @@ public class NeverLand extends BaseCommTask {
     private static final String FLAG_NIGHT = "neverLandOfflineAward_night";
 
     private String getCurrentTimePeriod() {
-        int hour = TimeUtil.getHourOfDay();
-        if (hour >= 6 && hour < 12) {
-            return FLAG_MORNING;
-        } else if (hour >= 12 && hour < 18) {
-            return FLAG_AFTERNOON;
-        } else {
-            return FLAG_NIGHT;
-        }
+        return NeverLandHelpers.resolveTimePeriod(TimeUtil.getHourOfDay());
     }
 
 
@@ -922,15 +915,7 @@ public class NeverLand extends BaseCommTask {
      * @return 合适的multiNum值
      */
     private int calculateMultiNum(int currentAmount) {
-        if (currentAmount >= 50) {
-            return 5;
-        } else if (currentAmount >= 10) {
-            return 2;
-        } else if (currentAmount >= 5) {
-            return 1;
-        } else {
-            return 0; // 能量不足
-        }
+        return NeverLandHelpers.calculateMultiNum(currentAmount);
     }
 
     /**
