@@ -15,4 +15,14 @@ class MemberAdSupportTest {
         assertEquals("5", MemberAdSupport.extractAdRenderConfigValue("adPosId#123##rewardNum#5", "rewardNum"))
         assertNull(MemberAdSupport.buildAdTaskSpaceCodeFromRenderConfigKey("unrelated"))
     }
+
+    @Test
+    fun extractsRawQueryParamAndPreservesPlusOnSingleDecode() {
+        val url = "https://example.com/ad?url=https%3A%2F%2Finner.test%2Fp%3FreferToken%3Dabc%2Bdef%26spaceCode%3DS1&referToken=raw+tok%3D%3D"
+        assertEquals("raw+tok%3D%3D", MemberAdSupport.extractRawQueryParam(url, "referToken"))
+        assertEquals("raw+tok==", MemberAdSupport.decodeOncePreservingPlus("raw+tok%3D%3D"))
+        val nested = MemberAdSupport.decodeOncePreservingPlus(MemberAdSupport.extractRawQueryParam(url, "url")!!)
+        assertEquals("https://inner.test/p?referToken=abc+def&spaceCode=S1", nested)
+        assertNull(MemberAdSupport.extractRawQueryParam(url, "missing"))
+    }
 }

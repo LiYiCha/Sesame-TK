@@ -78,6 +78,60 @@ object XLightRpcCall {
     }
 
     /**
+     * 调用 xlightDirectPlugin（激励视频广告位直连拉取，返回 xlightPlayBizId 与 rewardTime）
+     */
+    @JvmOverloads
+    fun xlightDirectPlugin(
+        spaceCode: String,
+        referToken: String,
+        pageFullUrl: String,
+        sourceId: String,
+        pageFrom: String,
+        adComponentType: String = "REWARDED",
+        unionAppId: String = "20000067"
+    ): String {
+        return try {
+            val extEntries = JSONArray().apply {
+                put(JSONObject().put("key", "sourceId").put("value", sourceId))
+                put(JSONObject().put("key", "orientation").put("value", "portrait"))
+                if (referToken.isNotEmpty()) {
+                    put(JSONObject().put("key", "referToken").put("value", referToken))
+                }
+                put(JSONObject().put("key", "Referrer").put("value", sourceId))
+                put(JSONObject().put("key", "chInfo").put("value", pageFrom))
+            }
+            val positionRequest = JSONObject().apply {
+                put("extMap", JSONObject().put("entries", extEntries))
+                put("spaceCode", spaceCode)
+            }
+            val sdkPageInfo = JSONObject().apply {
+                put("adComponentType", adComponentType)
+                put("orientation", "portrait")
+                put("pageFrom", pageFrom)
+                put("pageFullUrl", pageFullUrl)
+                put("unionAppId", unionAppId)
+                put("xlightSDKType", "nativeAdSdk")
+                put("xlightSDKVersion", "1")
+            }
+            val sessionEntries = JSONArray().apply {
+                put(JSONObject().put("key", "network").put("value", "wifi"))
+            }
+            val args = JSONArray().apply {
+                put(JSONObject().put("positionRequestList", JSONArray().put(positionRequest))
+                    .put("sdkPageInfo", sdkPageInfo)
+                    .put("sessionInfo", JSONObject().put("entries", sessionEntries)))
+            }
+            RequestManager.requestString(
+                "com.alipay.adexchange.ad.facade.xlightDirectPlugin",
+                args.toString()
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            ""
+        }
+    }
+
+    /**
      * 完成广告互动任务（带 playEventInfo）
      */
     @JvmOverloads

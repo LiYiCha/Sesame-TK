@@ -34,6 +34,33 @@ internal object MemberAdSupport {
         }
     }
 
+    fun extractRawQueryParam(rawUrl: String?, name: String): String? {
+        val url = rawUrl?.takeIf { it.isNotBlank() } ?: return null
+        val queryStart = url.indexOf('?')
+        if (queryStart < 0) return null
+        val regex = Regex("(?:^|&)" + Regex.escape(name) + "=([^&]*)")
+        return regex.find(url.substring(queryStart + 1))
+            ?.groupValues?.getOrNull(1)
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    fun decodeOncePreservingPlus(raw: String): String {
+        return try {
+            URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+        } catch (_: Throwable) {
+            raw
+        }
+    }
+
+    fun isAdRpcSuccess(response: JSONObject): Boolean =
+        response.optBoolean("success") ||
+            response.optBoolean("isSuccess") ||
+            "0" == response.optString("errCode") ||
+            "SUCCESS".equals(response.optString("resultCode"), true) ||
+            "SUCCESS".equals(response.optString("errorCode"), true) ||
+            "SUCCESS".equals(response.optString("memo"), true) ||
+            (response.opt("resultCode") as? Int == 200)
+
     fun extractQueryParam(rawUrl: String?, name: String): String? {
         val url = rawUrl?.takeIf { it.isNotBlank() } ?: return null
         val marker = "$name="
@@ -89,9 +116,10 @@ internal object MemberAdSupport {
         ) {
             return null
         }
-        val sceneCode = logExtMap.optString("sceneCode")
+        val sceneCode = logExtMap.optString("sceneCode").ifBlank { "null" }
         val expCode = logExtMap.optString("expCode").ifBlank { "null" }
-        return "adPosId#$adPositionId##taskType#$taskType##sceneCode#$sceneCode" +
+        val durationSegment = if (taskType == "280001") "##duration#15" else ""
+        return "adPosId#$adPositionId$durationSegment##taskType#$taskType##sceneCode#$sceneCode" +
             "##mediaScene#$mediaScene##rewardNum#$rewardNum##spaceCode#$spaceCode##expCode#$expCode"
     }
 
