@@ -451,7 +451,8 @@ class SesameTree {
                 try {
                     Thread.sleep(waitTime.toLong())
                 } catch (e: InterruptedException) {
-                    e.printStackTrace()
+                    Thread.currentThread().interrupt()
+                    return false
                 }
 
                 // 发送"领取"指令

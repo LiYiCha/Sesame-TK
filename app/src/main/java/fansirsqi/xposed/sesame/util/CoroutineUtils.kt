@@ -43,10 +43,9 @@ object CoroutineUtils {
     /**
      * 兼容性延迟方法（同步版本）
      *
-     * 在当前线程中执行延迟，自动处理协程和非协程环境。
-     * 分段休眠并在每段开始前检查全局停止状态：任务被用户停止后立即抛出取消异常，
-     * 确保蚂蚁森林/庄园等基于本方法的循环任务能在停止广播后及时退出，
-     * 而不是睡满整个延迟周期再继续（runBlocking 脱离 Job 树，无法感知协程取消）。
+     * 在当前线程中执行分段阻塞休眠，并在每段开始前检查全局停止状态：
+     * 任务被用户停止后立即抛出取消异常，确保蚂蚁森林/庄园等基于本方法的循环任务
+     * 能在停止广播或线程中断后及时退出，同时避免在高频分段循环中反复创建 runBlocking 事件循环。
      */
     @JvmStatic
     fun sleepCompat(millis: Long) {
@@ -58,20 +57,11 @@ object CoroutineUtils {
             ModelTask.touchCurrentActivity()
             val step = if (remaining > SLEEP_CHUNK_MS) SLEEP_CHUNK_MS else remaining
             try {
-                runBlocking {
-                    delay(step)
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                // 降级到传统的 Thread.sleep()
-                try {
-                    Thread.sleep(step)
-                } catch (ie: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    Log.runtime("CoroutineUtils", "延迟被中断: ${ie.message}")
-                    throw CancellationException("延迟被中断: ${ie.message}")
-                }
+                Thread.sleep(step)
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+                Log.runtime("CoroutineUtils", "延迟被中断: ${ie.message}")
+                throw CancellationException("延迟被中断: ${ie.message}")
             }
             remaining -= step
         }

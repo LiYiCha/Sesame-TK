@@ -284,35 +284,45 @@ object DataStore {
 
             val path = storageFile.toPath().parent ?: return@thread
             val watchService = path.fileSystem.newWatchService()
-            path.register(watchService, StandardWatchEventKinds.ENTRY_MODIFY)
+            try {
+                path.register(watchService, StandardWatchEventKinds.ENTRY_MODIFY)
 
-            while (true) {
-                val key = try {
-                    watchService.take()
-                } catch (e: InterruptedException) {
-                    break
-                }
+                while (true) {
+                    val key = try {
+                        watchService.take()
+                    } catch (e: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
 
-                var shouldReload = false
-                key.pollEvents().forEach { event ->
-                    // 安全转换 context
-                    val changedPath = event.context() as? Path
-                    val fileName = changedPath?.toString()
+                    var shouldReload = false
+                    key.pollEvents().forEach { event ->
+                        // 安全转换 context
+                        val changedPath = event.context() as? Path
+                        val fileName = changedPath?.toString()
 
-                    if (fileName == storageFile.name) {
-                        shouldReload = true
+                        if (fileName == storageFile.name) {
+                            shouldReload = true
+                        }
+                    }
+
+                    if (shouldReload) {
+                        // 稍微延迟一下，等待文件写入完成
+                        try {
+                            Thread.sleep(100)
+                        } catch (e: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            break
+                        }
+                        loadFromDisk()
+                    }
+
+                    if (!key.reset()) {
+                        break // 目录不可访问，退出循环
                     }
                 }
-
-                if (shouldReload) {
-                    // 稍微延迟一下，等待文件写入完成
-                    Thread.sleep(100)
-                    loadFromDisk()
-                }
-
-                if (!key.reset()) {
-                    break // 目录不可访问，退出循环
-                }
+            } finally {
+                runCatching { watchService.close() }
             }
         } catch (e: Exception) {
             Log.e(TAG, "File watcher died", e)

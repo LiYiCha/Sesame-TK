@@ -12,6 +12,7 @@ public class ThreadUtil {
                 try {
                     thread.join(unit.toMillis(timeout));
                 } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                     Log.runtime(TAG, "thread shutdownAndWait err:");
                     Log.printStackTrace(TAG, e);
                 }

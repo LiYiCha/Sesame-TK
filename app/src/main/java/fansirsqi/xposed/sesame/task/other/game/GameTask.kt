@@ -57,10 +57,18 @@ enum class GameTask(
                 val stream = if (respCode in 200..299) conn.inputStream else conn.errorStream
                 val responseText = stream?.bufferedReader()?.use { it.readText() } ?: "EMPTY"
                 return Pair(respCode, responseText)
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw ie
             } catch (e: Exception) {
                 lastException = e
                 if (attempt < 2) {
-                    try { Thread.sleep(1000) } catch (_: InterruptedException) {}
+                    try {
+                        Thread.sleep(1000)
+                    } catch (ie: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        throw ie
+                    }
                 }
             } finally {
                 conn?.disconnect()
