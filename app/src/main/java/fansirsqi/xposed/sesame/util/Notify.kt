@@ -67,7 +67,8 @@ object Notify {
     fun start(context: Context) {
         try {
             if (checkPermission(context)) {
-                Notify.context = context
+                val appCtx = context.applicationContext ?: context
+                Notify.context = appCtx
                 stop()
                 titleText = "🚀 启动中"
                 contentText = "🔔 暂无消息"

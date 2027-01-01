@@ -65,8 +65,9 @@ object ViewAppInfo {
     fun init(context: Context) {
         Log.d(TAG, "app data init")
         if (ViewAppInfo.context == null) {
-            ViewAppInfo.context = context
-            MMKVUtil.init(context)
+            val appCtx = context.applicationContext ?: context
+            ViewAppInfo.context = appCtx
+            MMKVUtil.init(appCtx)
             val kv = MMKVUtil.getMMKV("sesame-tk")
             verifyId = kv.decodeString("verify").takeIf { !it.isNullOrEmpty() }
                 ?: UUID.randomUUID().toString().replace("-", "").also { kv.encode("verify", it) }

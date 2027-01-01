@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
+import java.lang.ref.WeakReference
 
 /**
  * WebView 自定义可拖拽滚动条（原生 View 实现）
@@ -25,7 +26,7 @@ class WebViewScrollbar(context: Context) : View(context) {
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private var webView: WebView? = null
+    private var webViewRef: WeakReference<WebView>? = null
     private var scrollFraction = 0f
     private var barHeight = 0f
     private var isDragging = false
@@ -42,7 +43,7 @@ class WebViewScrollbar(context: Context) : View(context) {
     }
 
     fun attachWebView(wv: WebView) {
-        webView = wv
+        webViewRef = WeakReference(wv)
         wv.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             val canScrollDown = wv.canScrollVertically(1)
             val canScrollUp = wv.canScrollVertically(-1)
@@ -105,8 +106,14 @@ class WebViewScrollbar(context: Context) : View(context) {
         )
     }
 
+    override fun onDetachedFromWindow() {
+        webViewRef?.get()?.setOnScrollChangeListener(null)
+        webViewRef = null
+        super.onDetachedFromWindow()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val wv = webView ?: return false
+        val wv = webViewRef?.get() ?: return false
 
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {

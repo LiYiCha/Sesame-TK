@@ -25,9 +25,16 @@ android {
             timeZone = TimeZone.getTimeZone("GMT+8")
         }.format(Date())
 
-        val buildTime = SimpleDateFormat("HH:mm:ss", Locale.CHINA).apply {
-            timeZone = TimeZone.getTimeZone("GMT+8")
-        }.format(Date())
+        val includeBuildTime = gradle.startParameter.taskNames.any {
+            it.contains("assemble", ignoreCase = true) || it.contains("bundle", ignoreCase = true)
+        } || project.findProperty("includeBuildTime") == "true"
+        val buildTime = if (includeBuildTime) {
+            SimpleDateFormat("HH:mm", Locale.CHINA).apply {
+                timeZone = TimeZone.getTimeZone("GMT+8")
+            }.format(Date())
+        } else {
+            "dev"
+        }
 
         val buildTargetCode = try {
 //            buildDate.replace("-", ".") + "." + buildTime.replace(":", ".")
