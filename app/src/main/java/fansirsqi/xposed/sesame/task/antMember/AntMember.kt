@@ -53,6 +53,7 @@ import java.util.Locale
 import java.util.Objects
 import java.util.regex.Pattern
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.random.Random
 
 class AntMember : ModelTask() {
@@ -3784,13 +3785,17 @@ class AntMember : ModelTask() {
 
     private suspend fun doZhimaTree(): Unit = CoroutineUtils.run {
         try {
-            // 1. 执行首页的所有任务 (包括浏览任务和复访任务)
-            doHomeTasks()
+            // 1. 执行首页常规任务 (包括浏览任务和复访任务)，并缓存首页结果与净化值基线
+            val homeResult = doHomeTasks()
+            val baselineScore = homeResult?.optLong("purificationScore", -1L) ?: -1L
 
-            // 2. 执行常规列表任务 (赚净化值列表)
-            doRentGreenTasks()
+            // 2. 执行常规列表任务 (赚净化值列表)，并缓存广告位结果
+            val rentTaskDetailObj = doRentGreenTasks()
 
-            // 3. 消耗净化值进行净化
+            // 3. 循环完成广告位任务 (homeSpaceResultList / spaceResultList)，服务端每次刷新下发新 bizId
+            doZhimaTreeAdTasks(homeResult, rentTaskDetailObj, baselineScore)
+
+            // 4. 消耗净化值进行净化
             doPurification()
         } catch (t: Throwable) {
             Log.printStackTrace(TAG, t)
@@ -3800,25 +3805,14 @@ class AntMember : ModelTask() {
     /**
      * 处理首页返回的任务 (含浏览任务和状态列表任务)
      */
-    private suspend fun doHomeTasks(): Unit = CoroutineUtils.run {
+    private suspend fun doHomeTasks(): JSONObject? {
         try {
-            val res = AntMemberRpcCall.zhimaTreeHomePage() ?: return@run
+            val res = AntMemberRpcCall.zhimaTreeHomePage() ?: return null
 
             val json = JSONObject(res)
             if (ResChecker.checkRes(TAG, json)) {
-                val result = json.optJSONObject("extInfo") ?: return@run
-                val queryResult = result.optJSONObject("zhimaTreeHomePageQueryResult") ?: return@run
-
-                // 0. 处理 homeSpaceResultList 广告浏览任务，先做以保证净化值基线准确
-                val adList = queryResult.optJSONArray("homeSpaceResultList")
-                if (adList != null) {
-                    val baselineScore = queryResult.optLong("purificationScore", -1L)
-                    if (baselineScore < 0) {
-                        Log.runtime(TAG, "芝麻树🌳[广告任务暂缓] 首页净化值未确认")
-                    } else {
-                        processZhimaTreeAdList(adList, "home.homeSpaceResultList", baselineScore)
-                    }
-                }
+                val result = json.optJSONObject("extInfo") ?: return null
+                val queryResult = result.optJSONObject("zhimaTreeHomePageQueryResult") ?: return null
 
                 // 1. 处理 browseTaskList (如：芝麻树首页每日_浏览任务)
                 val browseList = queryResult.optJSONArray("browseTaskList")
@@ -3835,40 +3829,39 @@ class AntMember : ModelTask() {
                         processSingleTask(statusList.getJSONObject(i), "home.taskStatusList")
                     }
                 }
+                return queryResult
             }
         } catch (e: Exception) {
             Log.printStackTrace(TAG, e)
         }
+        return null
     }
 
     /**
      * 处理赚净化值列表任务
      */
-    private suspend fun doRentGreenTasks(): Unit = CoroutineUtils.run {
+    private suspend fun doRentGreenTasks(): JSONObject? {
         try {
-            val res = AntMemberRpcCall.queryRentGreenTaskList() ?: return@run
+            val res = AntMemberRpcCall.queryRentGreenTaskList() ?: return null
 
             val json = JSONObject(res)
             if (ResChecker.checkRes(TAG, json)) {
-                val extInfo = json.optJSONObject("extInfo") ?: return@run
+                val extInfo = json.optJSONObject("extInfo") ?: return null
 
-                val taskDetailListObj = extInfo.optJSONObject("taskDetailList") ?: return@run
+                val taskDetailListObj = extInfo.optJSONObject("taskDetailList") ?: return null
 
-                // 0. 处理 spaceResultList 广告浏览任务
-                val adList = taskDetailListObj.optJSONArray("spaceResultList")
-                if (adList != null) {
-                    processZhimaTreeAdList(adList, "rent.spaceResultList", -1L)
+                val tasks = taskDetailListObj.optJSONArray("taskDetailList")
+                if (tasks != null) {
+                    for (i in 0..<tasks.length()) {
+                        processSingleTask(tasks.getJSONObject(i), "rent.taskDetailList")
+                    }
                 }
-
-                val tasks = taskDetailListObj.optJSONArray("taskDetailList") ?: return@run
-
-                for (i in 0..<tasks.length()) {
-                    processSingleTask(tasks.getJSONObject(i), "rent.taskDetailList")
-                }
+                return taskDetailListObj
             }
         } catch (e: Exception) {
             Log.printStackTrace(TAG, e)
         }
+        return null
     }
 
     /**
@@ -3878,27 +3871,146 @@ class AntMember : ModelTask() {
         val title: String,
         val rewardText: String,
         val bizId: String,
-        val spaceCode: String
+        val spaceCode: String,
+        val taskType: String,
+        val pageFullUrl: String,
+        val referToken: String,
+        val diversionSpaceCode: String,
+        val defaultDurationSeconds: Int
     )
 
+    private enum class ZhimaTreeAdOutcome {
+        COMPLETED,
+        ALREADY_DONE,
+        FAILED_RETRYABLE,
+        FAILED_FATAL,
+        VIDEO_UNAVAILABLE
+    }
+
     /**
-     * 遍历广告位列表并逐个完成广告浏览任务
-     *
-     * @param baselineScore 首页来源的净化值基线，用于回查奖励到账
+     * 循环执行芝麻树广告位任务（每次刷新返回新 bizId，无剩余次数字段，单轮设上限防止无限运行）
      */
-    private suspend fun processZhimaTreeAdList(spaceResultList: JSONArray, sourceName: String, baselineScore: Long) {
+    private suspend fun doZhimaTreeAdTasks(
+        initialHomeResult: JSONObject?,
+        initialRentTaskDetailObj: JSONObject?,
+        baselineScore: Long
+    ) {
         val seenBizIds = mutableSetOf<String>()
-        for (i in 0..<spaceResultList.length()) {
-            val spaceResult = spaceResultList.optJSONObject(i) ?: continue
-            val listSpaceCode = spaceResult.optString("spaceCode")
-            val spaceObjectList = spaceResult.optJSONArray("spaceObjectList") ?: continue
-            for (j in 0..<spaceObjectList.length()) {
-                val spaceObject = spaceObjectList.optJSONObject(j) ?: continue
-                val adTask = extractZhimaTreeAdTaskContent(spaceObject)
-                val ref = buildZhimaTreeAdTaskRef(adTask, listSpaceCode) ?: continue
-                // 同次遍历内按业务号去重
-                if (!seenBizIds.add(ref.bizId)) continue
-                finishZhimaTreeAdTask(ref, sourceName, baselineScore)
+        var currentRent = initialRentTaskDetailObj
+        var currentHome = initialHomeResult
+        var completedCount = 0
+        var consecutiveFailures = 0
+        var videoDisabled = false
+
+        while (completedCount < MAX_ZHIMA_TREE_AD_TASKS_PER_RUN && consecutiveFailures < 2) {
+            val candidates = collectZhimaTreeAdRefs(currentRent, currentHome, seenBizIds, videoDisabled)
+            val ref = candidates.firstOrNull()
+            if (ref == null) {
+                break
+            }
+            seenBizIds.add(ref.bizId)
+
+            val outcome = finishZhimaTreeAdTask(ref)
+            when (outcome) {
+                ZhimaTreeAdOutcome.COMPLETED -> {
+                    completedCount++
+                    consecutiveFailures = 0
+                }
+                ZhimaTreeAdOutcome.ALREADY_DONE -> {
+                    consecutiveFailures = 0
+                }
+                ZhimaTreeAdOutcome.VIDEO_UNAVAILABLE -> {
+                    videoDisabled = true
+                    continue
+                }
+                ZhimaTreeAdOutcome.FAILED_RETRYABLE,
+                ZhimaTreeAdOutcome.FAILED_FATAL -> {
+                    consecutiveFailures++
+                }
+            }
+
+            if (completedCount >= MAX_ZHIMA_TREE_AD_TASKS_PER_RUN || consecutiveFailures >= 2) {
+                break
+            }
+            delay(1000)
+            // 每完成一个任务后刷新赚净化值列表获取新一批 bizId
+            currentRent = queryRentTaskDetailObjOrNull()
+            currentHome = if (currentRent == null) queryZhimaTreeHomeResultOrNull() else null
+        }
+
+        if (completedCount > 0 && baselineScore >= 0) {
+            val finalScore = queryZhimaTreeHomeResultOrNull()?.optLong("purificationScore", -1L) ?: -1L
+            if (finalScore >= 0) {
+                val gained = finalScore - baselineScore
+                Log.other("芝麻树🌳[广告任务汇总] 本轮完成${completedCount}次 净化值=$finalScore (${if (gained >= 0) "+$gained" else "$gained"})")
+            } else {
+                Log.other("芝麻树🌳[广告任务汇总] 本轮完成${completedCount}次")
+            }
+        }
+    }
+
+    private fun queryRentTaskDetailObjOrNull(): JSONObject? = try {
+        val res = AntMemberRpcCall.queryRentGreenTaskList() ?: return null
+        val json = JSONObject(res)
+        if (ResChecker.checkRes(TAG, json)) {
+            json.optJSONObject("extInfo")?.optJSONObject("taskDetailList")
+        } else {
+            null
+        }
+    } catch (t: Throwable) {
+        Log.printStackTrace(TAG, t)
+        null
+    }
+
+    private fun queryZhimaTreeHomeResultOrNull(): JSONObject? = try {
+        val res = AntMemberRpcCall.zhimaTreeHomePage() ?: return null
+        val json = JSONObject(res)
+        if (ResChecker.checkRes(TAG, json)) {
+            json.optJSONObject("extInfo")?.optJSONObject("zhimaTreeHomePageQueryResult")
+        } else {
+            null
+        }
+    } catch (t: Throwable) {
+        Log.printStackTrace(TAG, t)
+        null
+    }
+
+    private fun collectZhimaTreeAdRefs(
+        rentTaskDetailObj: JSONObject?,
+        homeResult: JSONObject?,
+        seenBizIds: Set<String>,
+        skipVideo: Boolean
+    ): List<ZhimaTreeAdTaskRef> {
+        val results = mutableListOf<ZhimaTreeAdTaskRef>()
+        val localSeen = mutableSetOf<String>()
+        fun appendFrom(spaceResultList: JSONArray?) {
+            if (spaceResultList == null) return
+            for (i in 0..<spaceResultList.length()) {
+                val spaceResult = spaceResultList.optJSONObject(i) ?: continue
+                val listSpaceCode = spaceResult.optString("spaceCode")
+                val spaceObjectList = spaceResult.optJSONArray("spaceObjectList") ?: continue
+                for (j in 0..<spaceObjectList.length()) {
+                    val spaceObject = spaceObjectList.optJSONObject(j) ?: continue
+                    val adTask = extractZhimaTreeAdTaskContent(spaceObject)
+                    val ref = buildZhimaTreeAdTaskRef(adTask, listSpaceCode) ?: continue
+                    if (skipVideo && ref.taskType == "400000") continue
+                    if (ref.bizId in seenBizIds || !localSeen.add(ref.bizId)) continue
+                    results.add(ref)
+                }
+            }
+        }
+        // 优先使用赚净化值列表的广告位，缺失时回退首页广告位
+        appendFrom(rentTaskDetailObj?.optJSONArray("spaceResultList"))
+        if (results.isEmpty()) {
+            appendFrom(homeResult?.optJSONArray("homeSpaceResultList"))
+        }
+        // 优先执行耗时更短的 280000 (5s) / 280001 (15s)，其次激励视频 400000 (15s)
+        return results.sortedBy {
+            when (it.taskType) {
+                "280000" -> 0
+                "280001" -> 1
+                "400000" -> 2
+                else -> 3
             }
         }
     }
@@ -3914,13 +4026,15 @@ class AntMember : ModelTask() {
         }
 
     /**
-     * 解析广告任务的业务号、浏览配置与奖励文案，关键字段缺失时返回 null
+     * 解析广告任务的业务号、浏览配置、激励视频参数与奖励文案，关键字段缺失时返回 null
      */
     private fun buildZhimaTreeAdTaskRef(adTask: JSONObject, listSpaceCode: String): ZhimaTreeAdTaskRef? {
         val logExtMap = adTask.optJSONObject("logExtMap")
         val schemaJson = parseJsonObjectOrNull(adTask.optString("schemaJson"))
         val clickThroughUrl = adTask.optString("clickThroughUrl")
             .ifBlank { schemaJson?.optString("url").orEmpty() }
+        val taskType = logExtMap?.optString("taskType").orEmpty()
+            .ifBlank { schemaJson?.optString("adTaskType").orEmpty() }
         val rewardAmount = schemaJson?.optString("taskRewardAmount").orEmpty()
             .ifBlank { adTask.optString("rewardNum") }
             .ifBlank { logExtMap?.optString("rewardNum").orEmpty() }
@@ -3942,69 +4056,211 @@ class AntMember : ModelTask() {
             renderRewardAmount.contains("净化") || renderRewardAmount.contains("能量") -> renderRewardAmount
             else -> renderRewardAmount + "净化值"
         }
-        return ZhimaTreeAdTaskRef(title, rewardText, bizId, spaceCode)
+        val nestedPageUrl = extractRawQueryParam(clickThroughUrl, "url")
+            ?.let { decodeOncePreservingPlus(it) }
+            .orEmpty()
+        val diversionSpaceCode = logExtMap?.optString("diversion_space_code").orEmpty()
+            .ifBlank { extractRawQueryParam(nestedPageUrl, "spaceCode")?.let { decodeOncePreservingPlus(it) }.orEmpty() }
+            .ifBlank { extractQueryParam(clickThroughUrl, "spaceCode").orEmpty() }
+        // 仅解码一次并保留 Base64 中的 '+'，避免 URLDecoder 将 '+' 误转为空格破坏 referToken
+        val referToken = extractRawQueryParam(nestedPageUrl, "referToken")
+            ?.let { decodeOncePreservingPlus(it) }
+            .orEmpty()
+            .ifBlank {
+                extractRawQueryParam(clickThroughUrl, "referToken")
+                    ?.let { decodeOncePreservingPlus(decodeOncePreservingPlus(it)) }
+                    .orEmpty()
+            }
+        val durationFromSpaceCode = extractDurationFromSpaceCode(spaceCode)
+        val defaultDurationSeconds = when {
+            durationFromSpaceCode > 0 -> durationFromSpaceCode
+            taskType == "280000" -> 5
+            taskType == "280001" || taskType == "400000" -> 15
+            else -> 8
+        }
+        return ZhimaTreeAdTaskRef(
+            title = title,
+            rewardText = rewardText,
+            bizId = bizId,
+            spaceCode = spaceCode,
+            taskType = taskType,
+            pageFullUrl = nestedPageUrl,
+            referToken = referToken,
+            diversionSpaceCode = diversionSpaceCode,
+            defaultDurationSeconds = defaultDurationSeconds
+        )
+    }
+
+    private fun extractDurationFromSpaceCode(spaceCode: String): Int {
+        val fromHash = extractAdRenderConfigValue(spaceCode, "duration").toIntOrNull()
+        if (fromHash != null && fromHash > 0) return fromHash
+        val marker = "_duration="
+        val idx = spaceCode.indexOf(marker)
+        if (idx >= 0) {
+            val raw = spaceCode.substring(idx + marker.length).takeWhile { it.isDigit() }
+            raw.toIntOrNull()?.takeIf { it > 0 }?.let { return it }
+        }
+        return 0
     }
 
     /**
-     * 完成单个广告浏览任务：登记浏览位 → 等待浏览 → 上报完成
+     * 完成单个广告任务：
+     * - 400000（激励视频）：xlightDirectPlugin(回退 xlightPlugin) 取 playBizId → 等待 rewardTime → interaction.finish → task.finish(无 extendInfo)
+     * - 280000 / 280001（浏览任务）：applayer.query 取 duration → 等待 duration → task.finish(含空 extendInfo)
      */
-    private suspend fun finishZhimaTreeAdTask(ref: ZhimaTreeAdTaskRef, sourceName: String, baselineScore: Long) {
-        try {
+    private suspend fun finishZhimaTreeAdTask(ref: ZhimaTreeAdTaskRef): ZhimaTreeAdOutcome {
+        return try {
+            if (ref.taskType == "400000") {
+                return finishZhimaTreeVideoAdTask(ref)
+            }
             if (ref.spaceCode.isEmpty()) {
                 Log.error(TAG, "芝麻树🌳[广告任务缺少浏览配置] ${ref.title} - bizId=${ref.bizId}")
-                return
+                return ZhimaTreeAdOutcome.FAILED_FATAL
             }
-            val layerRes = AntMemberRpcCall.adTaskApplayerQuery(ref.spaceCode) ?: return
+            val layerRes = AntMemberRpcCall.adTaskApplayerQuery(ref.spaceCode)
+                ?: return ZhimaTreeAdOutcome.FAILED_RETRYABLE
             val layerJo = JSONObject(layerRes)
-            if (!ResChecker.checkRes(TAG, layerJo) && "0" != layerJo.optString("errCode")) {
+            if (!isAdRpcSuccess(layerJo)) {
                 if (isAdTaskRetryable(layerJo)) {
                     Log.runtime(TAG, "芝麻树🌳[广告浏览配置暂时不可用] ${ref.title} - $layerRes")
-                } else {
-                    Log.error(TAG, "芝麻树🌳[广告浏览配置失败] ${ref.title} - $layerRes")
+                    return ZhimaTreeAdOutcome.FAILED_RETRYABLE
                 }
-                return
+                Log.error(TAG, "芝麻树🌳[广告浏览配置失败] ${ref.title} - $layerRes")
+                return ZhimaTreeAdOutcome.FAILED_FATAL
             }
-            // 模拟浏览等待
-            delay(8000)
-            val finishRes = AntMemberRpcCall.taskFinish(ref.bizId, false) ?: return
-            val finishJo = JSONObject(finishRes)
-            when {
-                isAdTaskFinishSuccess(finishJo) -> {
-                    Log.other("芝麻树🌳[广告任务完成] ${ref.title} #${ref.rewardText}")
-                    if (sourceName == "home.homeSpaceResultList") {
-                        confirmZhimaTreeAdReward(ref, baselineScore)
-                    }
-                }
-                isAdTaskAlreadyFinished(finishJo) ->
-                    Log.runtime(TAG, "芝麻树🌳[广告任务已完成] ${ref.title}")
-                isAdTaskRetryable(finishJo) ->
-                    Log.runtime(TAG, "芝麻树🌳[广告任务暂时未完成] ${ref.title} - $finishRes")
-                else ->
-                    Log.error(TAG, "芝麻树🌳[广告任务上报失败] ${ref.title} - $finishRes")
-            }
+            val durationSeconds = layerJo.optJSONObject("resultData")
+                ?.optInt("duration", 0)
+                ?.takeIf { it > 0 } ?: ref.defaultDurationSeconds
+            delay(durationSeconds * 1000L + 600L)
+            val finishRes = AntMemberRpcCall.taskFinish(ref.bizId, true)
+                ?: return ZhimaTreeAdOutcome.FAILED_RETRYABLE
+            handleAdTaskFinishResult(ref, finishRes)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Log.printStackTrace(TAG, t)
+            ZhimaTreeAdOutcome.FAILED_RETRYABLE
         }
     }
 
-    /**
-     * 回查首页净化值确认广告奖励到账
-     */
-    private suspend fun confirmZhimaTreeAdReward(ref: ZhimaTreeAdTaskRef, baselineScore: Long) {
-        if (baselineScore < 0) return
-        delay(5000)
-        val rewardNum = extractAdRenderConfigValue(ref.spaceCode, "rewardNum").toIntOrNull() ?: 0
-        val res = AntMemberRpcCall.zhimaTreeHomePage() ?: return
-        val json = JSONObject(res)
-        if (!ResChecker.checkRes(TAG, json)) return
-        val score = json.optJSONObject("extInfo")
-            ?.optJSONObject("zhimaTreeHomePageQueryResult")
-            ?.optLong("purificationScore", -1L) ?: -1L
-        if (score < 0) return
-        if (rewardNum > 0 && score >= baselineScore + rewardNum) {
-            Log.other("芝麻树🌳[广告奖励到账] ${ref.title} 净化值=$score")
-        } else {
-            Log.runtime(TAG, "芝麻树🌳[广告奖励待回查] ${ref.title} 净化值=$score 基线=$baselineScore 奖励=$rewardNum")
+    private suspend fun finishZhimaTreeVideoAdTask(ref: ZhimaTreeAdTaskRef): ZhimaTreeAdOutcome {
+        val spaceCode = ref.diversionSpaceCode.ifBlank { "COMMON_INCENTIVE_VIDEO_DIVERSION" }
+        val sourceId = "2021002135657012"
+        val pageFrom = "ch_appid-$sourceId"
+        val pageFullUrl = ref.pageFullUrl.ifBlank {
+            "https://render.alipay.com/p/yuyan/180020010001256918/rewarded-ad.html?a=b&spaceCode=$spaceCode"
+        }
+
+        val (playBizId, rewardTime) = fetchZhimaTreeVideoPlayInfo(
+            spaceCode,
+            ref.referToken,
+            pageFullUrl,
+            sourceId,
+            pageFrom
+        )
+        if (playBizId.isEmpty()) {
+            Log.runtime(TAG, "芝麻树🌳[激励视频跳过] 未获取到 playBizId: ${ref.title}")
+            return ZhimaTreeAdOutcome.VIDEO_UNAVAILABLE
+        }
+        val waitSeconds = if (rewardTime > 0) rewardTime else ref.defaultDurationSeconds
+        delay(waitSeconds * 1000L + 700L)
+
+        val interactRes = AntMemberRpcCall.adTaskInteractionFinish(playBizId, "browseComponent")
+        val interactJo = parseJsonObjectOrNull(interactRes)
+        if (interactJo == null || !isAdRpcSuccess(interactJo)) {
+            Log.runtime(TAG, "芝麻树🌳[激励视频互动上报未成功] ${ref.title} - $interactRes")
+        }
+        val finishRes = AntMemberRpcCall.taskFinish(ref.bizId, false)
+            ?: return ZhimaTreeAdOutcome.FAILED_RETRYABLE
+        return handleAdTaskFinishResult(ref, finishRes)
+    }
+
+    private fun fetchZhimaTreeVideoPlayInfo(
+        spaceCode: String,
+        referToken: String,
+        pageFullUrl: String,
+        sourceId: String,
+        pageFrom: String
+    ): Pair<String, Int> {
+        val directRaw = XLightRpcCall.xlightDirectPlugin(spaceCode, referToken, pageFullUrl, sourceId, pageFrom)
+        parseXlightPlayInfo(directRaw)?.let { return it }
+        Log.debug(TAG, "芝麻树🌳[激励视频] xlightDirectPlugin 未返回 playBizId: ${directRaw.take(240)}")
+
+        val session = java.util.UUID.randomUUID().toString()
+        val fallbackRaw = XLightRpcCall.xlightPlugin(
+            pageUrl = pageFullUrl,
+            pageFrom = pageFrom,
+            session = session,
+            spaceCode = spaceCode,
+            adComponentType = "REWARDED",
+            referToken = referToken.takeIf { it.isNotEmpty() }
+        )
+        return parseXlightPlayInfo(fallbackRaw) ?: run {
+            Log.debug(TAG, "芝麻树🌳[激励视频] xlightPlugin 未返回 playBizId: ${fallbackRaw.take(240)}")
+            "" to 0
+        }
+    }
+
+    private fun parseXlightPlayInfo(raw: String?): Pair<String, Int>? {
+        val jo = parseJsonObjectOrNull(raw) ?: return null
+        val playingResult = jo.optJSONObject("resData")?.optJSONObject("playingResult")
+            ?: jo.optJSONObject("playingResult")
+        val playingBizId = playingResult?.optString("playingBizId").orEmpty()
+        if (playingBizId.isNotEmpty()) {
+            return playingBizId to 15
+        }
+        val spaceInfoList = jo.optJSONArray("spaceInfoResult") ?: return null
+        for (i in 0..<spaceInfoList.length()) {
+            val spaceInfo = spaceInfoList.optJSONObject(i) ?: continue
+            var rewardTime = 0
+            val extEntries = spaceInfo.optJSONObject("extInfo")?.optJSONArray("entries")
+            if (extEntries != null) {
+                for (k in 0..<extEntries.length()) {
+                    val entry = extEntries.optJSONObject(k) ?: continue
+                    if ("rewardTime" == entry.optString("key")) {
+                        rewardTime = entry.optString("value").toIntOrNull() ?: 0
+                    }
+                }
+            }
+            val objects = spaceInfo.optJSONArray("spaceObjectList") ?: continue
+            for (j in 0..<objects.length()) {
+                val obj = objects.optJSONObject(j) ?: continue
+                val content = extractZhimaTreeAdTaskContent(obj)
+                val playBizId = content.optJSONObject("bizExtMap")?.optString("xlightPlayBizId").orEmpty()
+                if (playBizId.isNotEmpty()) {
+                    return playBizId to rewardTime
+                }
+            }
+        }
+        return null
+    }
+
+    private fun handleAdTaskFinishResult(ref: ZhimaTreeAdTaskRef, finishRes: String): ZhimaTreeAdOutcome {
+        val finishJo = parseJsonObjectOrNull(finishRes) ?: run {
+            Log.error(TAG, "芝麻树🌳[广告任务响应解析失败] ${ref.title} - $finishRes")
+            return ZhimaTreeAdOutcome.FAILED_RETRYABLE
+        }
+        return when {
+            isAdTaskAlreadyFinished(finishJo) -> {
+                Log.runtime(TAG, "芝麻树🌳[广告任务已完成] ${ref.title}")
+                ZhimaTreeAdOutcome.ALREADY_DONE
+            }
+            isAdRpcSuccess(finishJo) -> {
+                val rewardAmt = finishJo.optJSONObject("extendInfo")
+                    ?.optJSONObject("rewardInfo")
+                    ?.optString("rewardAmount").orEmpty()
+                val rewardText = if (rewardAmt.isNotEmpty()) "${rewardAmt}净化值" else ref.rewardText
+                Log.other("芝麻树🌳[广告任务完成] ${ref.title} #$rewardText")
+                ZhimaTreeAdOutcome.COMPLETED
+            }
+            isAdTaskRetryable(finishJo) -> {
+                Log.runtime(TAG, "芝麻树🌳[广告任务暂时未完成] ${ref.title} - $finishRes")
+                ZhimaTreeAdOutcome.FAILED_RETRYABLE
+            }
+            else -> {
+                Log.error(TAG, "芝麻树🌳[广告任务上报失败] ${ref.title} - $finishRes")
+                ZhimaTreeAdOutcome.FAILED_FATAL
+            }
         }
     }
 
@@ -4325,8 +4581,8 @@ class AntMember : ModelTask() {
             val score = result.optInt("purificationScore", result.optInt("currentCleanNum", 0))
             var treeCode = "ZHIMA_TREE"
 
-            // 尝试获取 remainPurificationClickNum（新逻辑）
-            var clicks = score / 100 // 默认兜底：按分数计算
+            // 尝试获取 remainPurificationClickNum（每次净化消耗 50g）
+            var clicks = score / 50 // 默认兜底：按分数计算
             if (result.has("trees") && result.getJSONArray("trees").length() > 0) {
                 val tree = result.getJSONArray("trees").getJSONObject(0)
                 treeCode = tree.optString("treeCode", "ZHIMA_TREE")
@@ -4342,13 +4598,15 @@ class AntMember : ModelTask() {
             }
 
             val clearAreas = extractZhimaTreeClearAreas(result)
-            if (clearAreas.isEmpty()) {
-                Log.runtime("芝麻树🌳[净化区域缺失] 服务端返回可点击 $clicks 次，但未返回clearArea，保留后续重试机会")
-                return@run
+            val targetAreas = if (clearAreas.isNotEmpty()) {
+                clearAreas.take(clicks)
+            } else {
+                // 未返回 garbageMap 时允许不带 clearArea 净化，单轮上限防止积攒过多一次耗时过长
+                List(min(clicks, MAX_ZHIMA_TREE_DIRECT_PURIFY_CLICKS)) {
+                    ZhimaTreeClearArea("", it)
+                }
             }
-
-            val targetAreas = clearAreas.take(clicks)
-            Log.runtime("芝麻树🌳[开始净化] 可点击 $clicks 次，待清理 ${targetAreas.size} 处")
+            Log.runtime("芝麻树🌳[开始净化] 可点击 $clicks 次，本轮执行 ${targetAreas.size} 次")
 
             for ((index, area) in targetAreas.withIndex()) {
                 val res = AntMemberRpcCall.zhimaTreeCleanAndPush(treeCode, area.clearArea) ?: break
@@ -4363,14 +4621,15 @@ class AntMember : ModelTask() {
                 var newScore = cleanResult?.optInt("purificationScore", -1) ?: -1
                 // 兼容旧结构：直接在 extInfo 顶层
                 if (newScore == -1) {
-                    newScore = ext.optInt("purificationScore", score - (index + 1) * 100)
+                    newScore = ext.optInt("purificationScore", score - (index + 1) * 50)
                 }
 
                 val currentTreeInfo = cleanResult?.optJSONObject("currentTreeInfo")
                 val growth = currentTreeInfo?.optInt("scoreSummary", -1) ?: -1
                 val remainClicks = currentTreeInfo?.optInt("remainPurificationClickNum", -1) ?: -1
 
-                var log = "芝麻树🌳[净化]第" + (index + 1) + "次#" + area.clearArea + " | 剩:" + newScore + "g"
+                val areaSuffix = if (area.clearArea.isNotEmpty()) "#${area.clearArea}" else ""
+                var log = "芝麻树🌳[净化]第" + (index + 1) + "次" + areaSuffix + " | 剩:" + newScore + "g"
                 if (growth != -1) log += "|成长:$growth"
                 if (remainClicks != -1) log += "|剩余次数:$remainClicks"
                 Log.forest("$log ✅")
@@ -4623,6 +4882,8 @@ class AntMember : ModelTask() {
 
     companion object {
         private val TAG: String = AntMember::class.java.simpleName
+        private const val MAX_ZHIMA_TREE_AD_TASKS_PER_RUN = 20
+        private const val MAX_ZHIMA_TREE_DIRECT_PURIFY_CLICKS = 10
 
         /**
          * 查询 + 自动领取可领取球（精简一行输出领取信息）
@@ -4882,6 +5143,39 @@ class AntMember : ModelTask() {
         }
 
         /**
+         * 从未解码 URL 中按原始边界提取查询参数值（避免破坏内层嵌套参数）
+         */
+        private fun extractRawQueryParam(rawUrl: String?, name: String): String? {
+            val url = rawUrl?.takeIf { it.isNotBlank() } ?: return null
+            val queryStart = url.indexOf('?')
+            if (queryStart < 0) return null
+            val regex = Regex("(?:^|&)" + Regex.escape(name) + "=([^&]*)")
+            return regex.find(url.substring(queryStart + 1))
+                ?.groupValues?.getOrNull(1)
+                ?.takeIf { it.isNotEmpty() }
+        }
+
+        /**
+         * 单次 URL 解码并保留字面量 '+'（用于 Base64 referToken 与单次解包的嵌套 URL）
+         */
+        private fun decodeOncePreservingPlus(raw: String): String {
+            return try {
+                URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
+            } catch (_: Throwable) {
+                raw
+            }
+        }
+
+        private fun isAdRpcSuccess(response: JSONObject): Boolean =
+            response.optBoolean("success") ||
+                    response.optBoolean("isSuccess") ||
+                    "0" == response.optString("errCode") ||
+                    "SUCCESS".equals(response.optString("resultCode"), true) ||
+                    "SUCCESS".equals(response.optString("errorCode"), true) ||
+                    "SUCCESS".equals(response.optString("memo"), true) ||
+                    (response.opt("resultCode") as? Int == 200)
+
+        /**
          * 从 URL（含编码态）中提取指定查询参数值
          */
         private fun extractQueryParam(rawUrl: String?, name: String): String? {
@@ -4942,9 +5236,10 @@ class AntMember : ModelTask() {
             ) {
                 return null
             }
-            val sceneCode = logExtMap.optString("sceneCode")
+            val sceneCode = logExtMap.optString("sceneCode").ifBlank { "null" }
             val expCode = logExtMap.optString("expCode").ifBlank { "null" }
-            return "adPosId#$adPositionId##taskType#$taskType##sceneCode#$sceneCode" +
+            val durationSegment = if (taskType == "280001") "##duration#15" else ""
+            return "adPosId#$adPositionId$durationSegment##taskType#$taskType##sceneCode#$sceneCode" +
                     "##mediaScene#$mediaScene##rewardNum#$rewardNum##spaceCode#$spaceCode##expCode#$expCode"
         }
 

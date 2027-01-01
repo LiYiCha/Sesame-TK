@@ -1112,7 +1112,9 @@ public class AntMemberRpcCall {
             args.put("refer", ZHIMATREE_REFER);
 
             JSONObject extInfo = new JSONObject();
-            extInfo.put("clearArea", clearArea);
+            if (clearArea != null && !clearArea.trim().isEmpty()) {
+                extInfo.put("clearArea", clearArea.trim());
+            }
             extInfo.put("clickNum", "1");
             extInfo.put("treeCode", treeCode);
 
