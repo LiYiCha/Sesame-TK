@@ -61,50 +61,6 @@ data class CollectResult(
 )
 
 /**
- * 智能重试策略
- */
-class SmartRetryStrategy {
-    companion object {
-        private val retryDelays = listOf(10000L, 30000L, 60000L, 180000L) // 10秒，30秒，1分钟，3分钟
-    }
-
-    /**
-     * 获取重试延迟时间
-     */
-    fun getRetryDelay(retryCount: Int, lastError: String?): Long {
-        val baseDelay = retryDelays.getOrElse(retryCount) { 180000L }
-
-        // 根据错误类型调整延迟
-        val multiplier = when {
-            lastError?.contains("网络") == true -> 2.0 // 网络错误：延长等待
-            lastError?.contains("频繁") == true -> 3.0 // 频繁请求：大幅延长
-            lastError?.contains("保护") == true -> 1.0 // 保护状态：正常等待
-            else -> 1.0
-        }
-
-        // 添加随机抖动，避免同时重试
-        val jitter = Random.nextLong(-2000L, 2000L)
-        return (baseDelay * multiplier).toLong() + jitter
-    }
-
-    /**
-     * 判断是否应该重试
-     */
-    fun shouldRetry(retryCount: Int, error: String?, timeToTarget: Long): Boolean {
-        if (retryCount >= 3) return false // 最多重试3次
-        if (timeToTarget < 10000L) return false // 剩余时间不足10秒不重试
-
-        // 根据错误类型决定是否重试
-        return when {
-            error?.contains("网络") == true -> true // 网络错误可重试
-            error?.contains("临时") == true -> true // 临时错误可重试
-            error?.contains("保护") == true -> false // 保护状态不重试，等保护结束
-            else -> retryCount < 2 // 其他错误最多重试2次
-        }
-    }
-}
-
-/**
  * 蹲点管理器（精确时机版）
  *
  * 单一职责：精确管理能量球的蹲点时机
@@ -987,42 +943,10 @@ object EnergyWaitingManager {
      * @param milliseconds 毫秒数
      * @return 格式化后的时间字符串
      */
-    private fun formatTime(milliseconds: Long): String {
-        val hours = milliseconds / (1000 * 60 * 60)
-        val minutes = (milliseconds % (1000 * 60 * 60)) / (1000 * 60)
-        return when {
-            hours > 0 -> "${hours}小时${minutes}分钟"
-            minutes > 0 -> "${minutes}分钟"
-            else -> "${milliseconds / 1000}秒"
-        }
-    }
+    private fun formatTime(milliseconds: Long): String = EnergyWaitingFormatters.formatTime(milliseconds)
 
-    /**
-     * 格式化剩余时间状态
-     * @param currentTime 当前时间
-     * @param targetTime 目标时间
-     * @return 格式化后的状态字符串（如："剩余2分19秒" 或 "已成熟1分5秒"）
-     */
-    private fun formatTimeStatus(currentTime: Long, targetTime: Long): String {
-        val timeRemainMs = targetTime - currentTime
-        val timeRemainSeconds = timeRemainMs / 1000
-        val timeRemainMinutes = timeRemainSeconds / 60
-
-        return if (timeRemainMs > 0) {
-            if (timeRemainMinutes > 0) {
-                "剩余${timeRemainMinutes}分${timeRemainSeconds % 60}秒"
-            } else {
-                "剩余${timeRemainSeconds}秒"
-            }
-        } else {
-            val overTimeMinutes = (-timeRemainSeconds) / 60
-            if (overTimeMinutes > 0) {
-                "已成熟${overTimeMinutes}分${(-timeRemainSeconds) % 60}秒"
-            } else {
-                "已成熟${-timeRemainSeconds}秒"
-            }
-        }
-    }
+    private fun formatTimeStatus(currentTime: Long, targetTime: Long): String =
+        EnergyWaitingFormatters.formatTimeStatus(currentTime, targetTime)
 
     /**
      * 从持久化存储恢复蹲点任务（内部方法）
