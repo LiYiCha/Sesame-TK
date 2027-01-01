@@ -141,10 +141,10 @@ class AntForest : ModelTask(), EnergyCollectCallback {
 
     // 并发控制信号量，限制同时处理的好友数量，避免过多并发导致性能问题
     // 设置为60
-    private val concurrencyLimiter = Semaphore(60)
+    internal val concurrencyLimiter = Semaphore(60)
 
-    private var collectEnergy: BooleanModelField? = null // 收集能量开关
-    private var pkEnergy: BooleanModelField? = null // PK能量开关
+    internal var collectEnergy: BooleanModelField? = null // 收集能量开关
+    internal var pkEnergy: BooleanModelField? = null // PK能量开关
     private var energyRain: BooleanModelField? = null // 能量雨开关
     private var advanceTime: IntegerModelField? = null // 提前时间（毫秒）
     private var tryCount: IntegerModelField? = null // 尝试收取次数
@@ -179,7 +179,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     internal var stealthCardConstant: BooleanModelField? = null // 隐身卡永动机
     internal var shieldCard: ChoiceModelField? = null // 保护罩
     internal var shieldCardConstant: BooleanModelField? = null // 限时保护永动机
-    private var helpFriendCollectType: ChoiceModelField? = null
+    internal var helpFriendCollectType: ChoiceModelField? = null
     private var helpFriendCollectList: SelectModelField? = null
 
     private var alternativeAccountList: SelectModelField? = null
@@ -198,7 +198,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     internal var notifyFriend: BooleanModelField? = null
     private var vitalityExchange: BooleanModelField? = null
     private var userPatrol: BooleanModelField? = null
-    private var collectGiftBox: BooleanModelField? = null
+    internal var collectGiftBox: BooleanModelField? = null
     private var medicalHealth: BooleanModelField? = null //医疗健康开关
     private var forestMarket: BooleanModelField? = null
     private var greenRent: BooleanModelField? = null
@@ -239,7 +239,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 在每轮蚂蚁森林任务开始时清空（见run方法finally块）。
      * “一轮任务”通常指由"执行间隔"触发的一次完整的好友遍历。
      */
-    private val emptyForestCache: ConcurrentHashMap<String, Long> = ConcurrentHashMap<String, Long>()
+    internal val emptyForestCache: ConcurrentHashMap<String, Long> = ConcurrentHashMap<String, Long>()
 
     /**
      * 跳过用户缓存，用于记录有保护罩或其他需要跳过的用户
@@ -258,7 +258,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
 
     private val forestTaskTryCount: ConcurrentHashMap<String, AtomicInteger> = ConcurrentHashMap<String, AtomicInteger>()
 
-    private var jsonCollectMap: MutableSet<String?> = HashSet()
+    internal var jsonCollectMap: MutableSet<String?> = HashSet()
 
     var emojiList: ArrayList<String> = ArrayList(
         listOf(
@@ -277,6 +277,8 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     private val propManager by lazy { AntForestPropManager(this) }
     private val socialHelper by lazy { AntForestSocialHelper(this) }
     private val takeLookHelper by lazy { AntForestTakeLookHelper(this) }
+    private val rankingHelper by lazy { AntForestRankingHelper(this) }
+    private val waitingHelper by lazy { AntForestWaitingHelper(this) }
 
     // {{接口定义：收自己能量的方式 }}
     interface CollectSelfType {
@@ -1370,7 +1372,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @throws JSONException JSON解析异常
      */
     @Throws(JSONException::class)
-    private fun extractBubbleInfo(
+    internal fun extractBubbleInfo(
         userHomeObj: JSONObject,
         serverTime: Long,
         availableBubbles: MutableList<Long>,
@@ -1520,7 +1522,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param fromTag 来源标识
      * @param skipPropCheck 是否跳过道具检查（用于蹲点收取快速通道）
      */
-    private fun collectVivaEnergy(
+    internal fun collectVivaEnergy(
         userId: String?,
         userHomeObj: JSONObject?,
         bubbleIds: MutableList<Long>,
@@ -1564,7 +1566,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 函数式接口，用于提供RPC调用
      */
-    private fun interface RpcSupplier<T> {
+    internal fun interface RpcSupplier<T> {
         @Throws(Exception::class)
         fun get(): T?
     }
@@ -1572,7 +1574,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 函数式接口，用于对JSON对象进行断言
      */
-    private fun interface JsonPredicate<T> {
+    internal fun interface JsonPredicate<T> {
         @Throws(Exception::class)
         fun test(t: T?): Boolean
     }
@@ -1581,186 +1583,10 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 协程版本的排行榜收取方法
      */
 
-    private suspend fun collectRankingsCoroutine(
-        rankingName: String?,
-        rpcCall: RpcSupplier<String?>,
-        jsonArrayKey: String?,
-        flag: String,
-        preCondition: JsonPredicate<JSONObject?>?
-    ) = withContext(Dispatchers.Default) {
-        val helpFriendCandidates = if (flag != "pk") ConcurrentHashMap<String, Int>() else null
-        try {
-//            Log.runtime(TAG, "开始处理$rankingName...")
-            val tc = TimeCounter(TAG)
-            var rankingObject: JSONObject? = null
-            for (i in 0..2) {
-                var response: String? = null
-                try {
-                    response = rpcCall.get()
-                    if (response != null && !response.isEmpty()) {
-                        rankingObject = JSONObject(response)
-                        break
-                    }
-                } catch (e: Exception) {
-                    Log.printStackTrace(
-                        TAG,
-                        "collectRankings $rankingName, response: $response",
-                        e
-                    )
-                }
-                if (i < 2) {
-                    Log.runtime(TAG, "获取" + rankingName + "失败，" + (5 * (i + 1)) + "秒后重试")
-                    GlobalThreadPools.sleepCompat(5000L * (i + 1))
-                }
-            }
+    private suspend fun collectPKEnergyCoroutine() = rankingHelper.collectPKEnergyCoroutine()
 
-            if (rankingObject == null) {
-                Log.error(TAG, "获取" + rankingName + "失败")
-                return@withContext
-            }
-            if (!ResChecker.checkRes(TAG + "获取" + rankingName + "失败:", rankingObject)) {
-                Log.error(
-                    TAG,
-                    "获取" + rankingName + "失败: " + rankingObject.optString("resultDesc")
-                )
-                return@withContext
-            }
-            val totalDatas = rankingObject.optJSONArray(jsonArrayKey)
-            if (totalDatas == null) {
-                Log.runtime(TAG, rankingName + "数据为空，跳过处理。")
-                return@withContext
-            }
-//            Log.runtime(
-//                TAG,
-//                "成功获取" + rankingName + "数据，共发现" + totalDatas.length() + "位好友。"
-//            )
-//            tc.countDebug("获取$rankingName")
-            if (preCondition != null && !preCondition.test(rankingObject)) {
-                return@withContext
-            }
-            // 处理前20个  超过会报错
-//            Log.runtime(TAG, "开始处理" + rankingName + "前20位好友...")
-            val friendRanking = rankingObject.optJSONArray("friendRanking")
-            if (friendRanking != null) {
-                processFriendsEnergyCoroutine(friendRanking, flag, "${rankingName}前20位", helpFriendCandidates)
-            }
-//            tc.countDebug("处理" + rankingName + "靠前的好友")
-            // 分批并行处理后续的（协程版本）
-            if (totalDatas.length() <= 20) {
-//                Log.runtime(TAG, rankingName + "没有更多的好友需要处理，跳过")
-                return@withContext
-            }
+    private suspend fun collectFriendEnergyCoroutine() = rankingHelper.collectFriendEnergyCoroutine()
 
-            // 处理所有好友（无限制模式）
-            val remainingToProcess = totalDatas.length() - 20
-
-            if (remainingToProcess <= 0) {
-//                Log.runtime(TAG, rankingName + "已处理前20位好友，跳过后续处理")
-                return@withContext
-            }
-
-            val idList: MutableList<String?> = ArrayList()
-            val batchSize = 20
-            val batches = (remainingToProcess + batchSize - 1) / batchSize
-//            Log.runtime(
-//                TAG,
-//                "🌟 处理所有好友：" + rankingName + "共${totalDatas.length()}位好友，需处理后续${remainingToProcess}位，共${batches}批"
-//            )
-
-            // 串行处理批次，避免总并发数过高
-            var batchCount = 0
-
-            for (pos in 20..<totalDatas.length()) {
-                // 检查协程是否被取消
-                if (!isActive) {
-                    Log.runtime(TAG, "协程被取消，停止处理${rankingName}批次")
-                    return@withContext
-                }
-
-                val friend = totalDatas.getJSONObject(pos)
-                val userId = friend.getString("userId")
-                if (userId == selfId) continue
-                idList.add(userId)
-
-                if (idList.size == batchSize) {
-                    val batch: MutableList<String?> = ArrayList(idList)
-                    val currentBatchNum = ++batchCount
-
-                    // 串行执行：等待当前批次完成再处理下一批次
-//                    //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 开始处理...")
-                    try {
-                        processFriendsEnergyCoroutine(batch, flag, "批次$currentBatchNum", helpFriendCandidates)
-                        //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 处理完成")
-                    } catch (e: CancellationException) {
-                        Log.runtime(TAG, "[批次$currentBatchNum/$batches] 被取消")
-                        throw e
-                    }
-
-                    idList.clear()
-                }
-            }
-
-            // 处理剩余的用户
-            if (idList.isNotEmpty()) {
-                // 检查协程是否被取消
-                if (!isActive) {
-                    Log.runtime(TAG, "协程被取消，跳过${rankingName}剩余用户处理")
-                    return@withContext
-                }
-
-                val currentBatchNum = ++batchCount
-//                //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 开始处理...")
-                try {
-                    processFriendsEnergyCoroutine(idList, flag, "批次$currentBatchNum", helpFriendCandidates)
-                    //Log.runtime(TAG, "[批次$currentBatchNum/$batches] 处理完成")
-                } catch (e: CancellationException) {
-                    Log.runtime(TAG, "[批次$currentBatchNum/$batches] 被取消")
-                    throw e
-                }
-            }
-            tc.countDebug("分批处理" + rankingName + "其他好友")
-            //Log.runtime(TAG, "收取" + rankingName + "能量完成！")
-        } catch (e: CancellationException) {
-            // 协程被取消是正常行为，不记录错误日志
-            Log.runtime(TAG, "处理" + rankingName + "时协程被取消")
-            throw e // 重新抛出，让协程系统处理
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "collectRankings 异常", e)
-        } finally {
-            if (helpFriendCandidates != null && helpFriendCandidates.isNotEmpty() && !errorWait && isActive) {
-                protectFriendEnergyCandidates(helpFriendCandidates)
-            }
-        }
-    }
-
-    /**
-     * 协程版本：收取PK好友能量
-     */
-    private suspend fun collectPKEnergyCoroutine() {
-        collectRankingsCoroutine(
-            "PK排行榜",
-            { AntForestRpcCall.queryTopEnergyChallengeRanking() },
-            "totalData",
-            "pk",
-            JsonPredicate { pkObject: JSONObject? ->
-                if (pkObject!!.getString("rankMemberStatus") != "JOIN") {
-                   // Log.runtime(TAG, "未加入PK排行榜,跳过,尝试关闭")
-                    pkEnergy!!.value = false
-                    return@JsonPredicate false
-                }
-                true
-            }
-        )
-    }
-
-    /**
-     * 使用找能量功能收取好友能量（协程版本）
-     * 这是一个更高效的收取方式，可以直接找到有能量的好友
-     */
-    /**
-     * 使用找能量功能收取好友能量（协程版本 - 修正版）
-     * 逻辑：服务器自动轮询，返回空 friendId 代表无更多目标
-     */
     private fun collectEnergyByTakeLook() = takeLookHelper.collectEnergyByTakeLook()
 
     private fun quickcollectEnergyByTakeLook() = takeLookHelper.quickcollectEnergyByTakeLook()
@@ -1780,201 +1606,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         }
     }
 
-    /**
-     * 协程版本：收取好友能量
-     */
-    private suspend fun collectFriendEnergyCoroutine() {
-        collectRankingsCoroutine(
-            "好友排行榜",
-            { AntForestRpcCall.queryFriendsEnergyRanking() },
-            "totalDatas",
-            "普通好友",
-            null
-        )
-    }
-
-    /**
-     * 统一的协程批量好友处理方法
-     *
-     * @param friendSource 好友数据源，可以是：
-     *   - JSONArray: 直接的好友列表
-     *   - MutableList<String?>: 用户ID列表，需要通过API获取
-     * @param flag 标记（空字符串=普通好友，"pk"=PK好友）
-     * @param sourceName 数据源名称（用于日志）
-     */
-    private suspend fun processFriendsEnergyCoroutine(
-        friendSource: Any,
-        flag: String,
-        sourceName: String = "好友",
-        helpFriendCandidates: ConcurrentHashMap<String, Int>? = null
-    ) = withContext(Dispatchers.Default) {
-        try {
-            if (errorWait) return@withContext
-
-            val friendList: JSONArray? = when (friendSource) {
-                is JSONArray -> {
-                    // 直接的好友列表
-                    friendSource
-                }
-
-                is MutableList<*> -> {
-                    // 用户ID列表，需要通过API获取详细信息
-                    @Suppress("UNCHECKED_CAST")
-                    val userIds = friendSource as MutableList<String?>
-                    val jsonStr = if (flag == "pk") {
-                        AntForestRpcCall.fillUserRobFlag(JSONArray(userIds), true)
-                    } else {
-                        AntForestRpcCall.fillUserRobFlag(JSONArray(userIds))
-                    }
-                    val batchObj = JSONObject(jsonStr)
-                    batchObj.optJSONArray("friendRanking")
-                }
-
-                else -> {
-                    Log.error(TAG, "不支持的好友数据源类型: ${friendSource.javaClass.simpleName}")
-                    return@withContext
-                }
-            }
-
-            if (friendList == null) {
-                Log.runtime(TAG, "${sourceName}数据为空，跳过处理")
-                return@withContext
-            }
-
-            if (friendList.length() == 0) {
-                Log.runtime(TAG, "${sourceName}列表为空，跳过处理")
-                return@withContext
-            }
-
-            // 先收集并显示所有好友名单
-            val friendNames = mutableListOf<String>()
-            for (i in 0..<friendList.length()) {
-                val friendObj = friendList.getJSONObject(i)
-                val userId = friendObj.optString("userId", "")
-                val displayName = friendObj.optString("displayName", UserMap.getMaskName(userId))
-                friendNames.add(displayName)
-            }
-
-//            Log.runtime(TAG, "📋 开始处理${friendList.length()}个${sourceName}（并发数:60）")
-            //Log.runtime(TAG, "👥 ${friendNames.joinToString(" | ")}")
-            val startTime = System.currentTimeMillis()
-
-            // 使用协程并发处理每个好友（带并发控制）
-            val friendJobs = mutableListOf<Deferred<Unit>>()
-            for (i in 0..<friendList.length()) {
-                val friendObj = friendList.getJSONObject(i)
-                val job = async {
-                    concurrencyLimiter.acquire()
-                    try {
-                        // 直接调用内部方法，减少一层包装以提高性能
-                        processEnergyInternal(friendObj, flag, helpFriendCandidates)
-                    } catch (e: Exception) {
-                        Log.error(TAG+"处理好友异常:"+ e)
-                    } finally {
-                        concurrencyLimiter.release()
-                    }
-                }
-                friendJobs.add(job)
-            }
-
-            // 等待所有好友处理完成
-            friendJobs.awaitAll()
-            val elapsed = System.currentTimeMillis() - startTime
-            //Log.runtime(TAG, "✅ ${sourceName}处理完成，耗时${elapsed}ms，平均${elapsed / friendList.length()}ms/人")
-
-        } catch (e: CancellationException) {
-            // 协程被取消是正常行为，不记录错误日志
-            Log.runtime(TAG, "处理${sourceName}时协程被取消")
-            throw e // 重新抛出，让协程系统处理
-        } catch (e: JSONException) {
-            Log.printStackTrace(TAG, "解析${sourceName}数据失败", e)
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "处理${sourceName}出错", e)
-        }
-    }
-
-    /**
-     * 处理单个好友的核心逻辑（无锁）
-     *
-     * @param obj  好友/PK好友 的JSON对象
-     * @param flag 标记是普通好友还是PK好友
-     */
-    @Throws(Exception::class)
-    private fun processEnergyInternal(
-        obj: JSONObject,
-        flag: String?,
-        helpFriendCandidates: ConcurrentHashMap<String, Int>? = null
-    ) {
-        if (errorWait) return
-        val userId = obj.getString("userId")
-        if (userId == selfId) return  // 跳过自己
-        // 检查是否在"手速太快"冷却期
-        if (ForestUtil.isUserInFrequencyCooldown(userId)) {
-            return  // 跳过处理
-        }
-        var userName = obj.optString("displayName", UserMap.getMaskName(userId))
-        if (emptyForestCache.containsKey(userId)) { //本轮已知为空的树林
-            return
-        }
-
-        val isPk = "pk" == flag
-        if (isPk) {
-            userName = "PK榜好友|$userName"
-        }
-        //  Log.runtime(TAG, "  processEnergy 开始处理用户: [" + userName + "], 类型: " + (isPk ? "PK" : "普通"));
-        if (isPk) {
-            val needCollectEnergy = collectEnergy!!.value && pkEnergy!!.value
-            if (!needCollectEnergy) {
-                //Log.runtime(TAG, "    PK好友: [$userName$userId], 不满足收取条件，跳过")
-                return
-            }
-           // Log.runtime(TAG, "  正在查询PK好友 [$userName$userId] 的主页...")
-            collectEnergy(userId, queryFriendHome(userId, "PKContest"), "pk")
-        } else { // 普通好友
-            val needCollectEnergy =
-                collectEnergy!!.value && !jsonCollectMap.contains(userId)
-            val needHelpProtect = helpFriendCollectType!!.value != HelpFriendCollectType.NONE && obj.optBoolean("canProtectBubble") && Status.canProtectBubbleToday(selfId)
-            val needCollectGiftBox = collectGiftBox!!.value && obj.optBoolean("canCollectGiftBox")
-            if (!needCollectEnergy && !needHelpProtect && !needCollectGiftBox) {
-                //   Log.runtime(TAG, "    普通好友: [$userName$userId], 所有条件不满足，跳过")
-                return
-            }
-            var userHomeObj: JSONObject? = null
-            // 只要开启了收能量，就进去看看，以便添加蹲点
-            if (needCollectEnergy) {
-                // 即使排行榜信息显示没有可收能量，也进去检查，以便添加蹲点任务
-//                Log.runtime(TAG, "  正在查询好友 [$userName$userId] 的主页...")
-                userHomeObj = collectEnergy(userId, queryFriendHome(userId, null), "friend")
-            }
-            if (needHelpProtect) {
-                val isProtected = isIsProtected(userId)
-                /** lzw add end */
-                if (isProtected) {
-                    if (userHomeObj == null) {
-                        userHomeObj = queryFriendHome(userId, null)
-                    }
-                    if (userHomeObj != null) {
-                        if (helpFriendCandidates != null) {
-                            recordHelpFriendCandidate(userHomeObj, helpFriendCandidates)
-                        } else {
-                            protectFriendEnergy(userHomeObj)
-                        }
-                    }
-                }
-            }
-            // 尝试领取礼物盒
-            if (needCollectGiftBox) {
-                if (userHomeObj == null) {
-                    userHomeObj = queryFriendHome(userId, null)
-                }
-                if (userHomeObj != null) {
-                    collectGiftBox(userHomeObj)
-                }
-            }
-        }
-    }
-
-    private fun isIsProtected(userId: String?): Boolean {
+    internal fun isIsProtected(userId: String?): Boolean {
         var isProtected: Boolean
         // Log.forest("is_monday:"+_is_monday);
         if (monday) {
@@ -1992,17 +1624,17 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 协程版本：收取排名靠前好友能量
      */
-    private fun collectGiftBox(userHomeObj: JSONObject) = socialHelper.collectGiftBox(userHomeObj)
+    internal fun collectGiftBox(userHomeObj: JSONObject) = socialHelper.collectGiftBox(userHomeObj)
 
-    private fun recordHelpFriendCandidate(
+    internal fun recordHelpFriendCandidate(
         userHomeObj: JSONObject,
         candidates: ConcurrentHashMap<String, Int>
     ) = socialHelper.recordHelpFriendCandidate(userHomeObj, candidates)
 
-    private fun protectFriendEnergyCandidates(candidates: ConcurrentHashMap<String, Int>) =
+    internal fun protectFriendEnergyCandidates(candidates: ConcurrentHashMap<String, Int>) =
         socialHelper.protectFriendEnergyCandidates(candidates)
 
-    private fun protectFriendEnergy(userHomeObj: JSONObject) = socialHelper.protectFriendEnergy(userHomeObj)
+    internal fun protectFriendEnergy(userHomeObj: JSONObject) = socialHelper.protectFriendEnergy(userHomeObj)
 
     private fun collectEnergy(collectEnergyEntity: CollectEnergyEntity) {
         if (errorWait) {
@@ -2604,7 +2236,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param fromTag 来源标记（可选）
      * @return 用户名
      */
-    private fun getAndCacheUserName(userId: String?, userHomeObj: JSONObject?, fromTag: String?): String? {
+    internal fun getAndCacheUserName(userId: String?, userHomeObj: JSONObject?, fromTag: String?): String? {
         // 输入验证：userId为空时直接返回
         if (userId.isNullOrEmpty()) {
             return null
@@ -2735,181 +2367,12 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         private fun propEmoji(propName: String): String = AntForestPropHelpers.propEmoji(propName)
     }
 
-    /**
-     * 检查用户是否有保护罩或炸弹（按照原有逻辑）
-     */
-    private fun checkUserShieldAndBomb(userHomeObj: JSONObject, userName: String?, userId: String, serverTime: Long): Boolean {
-        var hasProtection = false
-        val isSelf = userId == UserMap.currentUid
+    override fun addToTotalCollected(energyCount: Int) = waitingHelper.addToTotalCollected(energyCount)
 
-        if (!isSelf) {
-            val shieldEndTime = ForestUtil.getShieldEndTime(userHomeObj)
-            val bombEndTime = ForestUtil.getBombCardEndTime(userHomeObj)
-            maxOf(shieldEndTime, bombEndTime)
+    override fun getWaitingCollectDelay(): Long = waitingHelper.getWaitingCollectDelay()
 
-            if (shieldEndTime > serverTime) {
-                hasProtection = true
-                val remainingHours = (shieldEndTime - serverTime) / (1000 * 60 * 60)
-                Log.runtime(TAG, "[$userName]被能量罩❤️保护着哟(还剩${remainingHours}h)，跳过收取")
-            }
-            if (bombEndTime > serverTime) {
-                hasProtection = true
-                val remainingHours = (bombEndTime - serverTime) / (1000 * 60 * 60)
-                Log.runtime(TAG, "[$userName]开着炸弹卡💣(还剩${remainingHours}h)，跳过收取")
-            }
-        }
-
-        return hasProtection
-    }
-
-    /**
-     * 专门用于蹲点的能量收取方法
-     */
-    @SuppressLint("SimpleDateFormat")
-    private fun collectEnergyForWaiting(
-        userId: String,
-        userHomeObj: JSONObject,
-        fromTag: String?,
-        userName: String?
-    ): CollectResult {
-        try {
-            //Log.runtime(TAG, "蹲点收取开始：用户[${userName}] userId[${userId}] fromTag[${fromTag}]")
-            // 获取服务器时间
-            val serverTime = userHomeObj.optLong("now", System.currentTimeMillis())
-            // 判断是否是自己的账号
-            val isSelf = userId == UserMap.currentUid
-
-            // 先检查保护罩和炸弹（仅对好友检查）
-            val shieldEndTime = ForestUtil.getShieldEndTime(userHomeObj)
-            val bombEndTime = ForestUtil.getBombCardEndTime(userHomeObj)
-            val hasShield = shieldEndTime > serverTime
-            val hasBomb = bombEndTime > serverTime
-            val hasProtection = hasShield || hasBomb
-
-            if (hasProtection && !isSelf) {
-                Log.runtime(TAG, "蹲点收取：用户[${userName}] 处在保护中(结束时间: ${if (shieldEndTime > 0) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(shieldEndTime)) else "炸弹卡"})，已跳过")
-            }
-
-            // 只对好友账号进行保护检查，主号无视保护罩
-            if (!isSelf && hasProtection) {
-                // 调用原有的日志输出方法
-                checkUserShieldAndBomb(userHomeObj, userName, userId, serverTime)
-                return CollectResult(
-                    success = false,
-                    userName = userName,
-                    message = "有保护，已跳过",
-                    hasShield = hasShield,
-                    hasBomb = hasBomb
-                )
-            }
-
-            // 主号的保护罩不影响收取自己的能量
-            if (isSelf && hasProtection) {
-                //Log.runtime(TAG, "  ⭐ 主号有保护罩，但可以收取自己的能量")
-            }
-
-            // 先查询用户能量状态
-            val queryResult = collectEnergy(userId, userHomeObj, fromTag) ?: return CollectResult(
-                success = false,
-                userName = userName,
-                message = "无法查询用户能量信息"
-            )
-
-            // 提取可收取的能量球ID
-            val availableBubbles: MutableList<Long> = ArrayList()
-            val queryServerTime = queryResult.optLong("now", System.currentTimeMillis())
-            extractBubbleInfo(queryResult, queryServerTime, availableBubbles, userId)
-
-            if (availableBubbles.isEmpty()) {
-                return CollectResult(
-                    success = false,
-                    userName = userName,
-                    message = "用户无可收取的能量球"
-                )
-            }
-
-            //Log.runtime(TAG, "蹲点收取找到${availableBubbles.size}个可收取能量球: $availableBubbles")
-
-            // 记录收取前的总能量
-            val beforeTotal = totalCollected
-
-            // 🚀 启用快速收取通道：跳过道具检查，加速蹲点收取
-            collectVivaEnergy(userId, queryResult, availableBubbles, fromTag, skipPropCheck = true)
-
-            // 计算收取的能量数量
-            val collectedEnergy = totalCollected - beforeTotal
-
-            return if (collectedEnergy > 0) {
-                CollectResult(
-                    success = true,
-                    userName = userName,
-                    energyCount = collectedEnergy,
-                    totalCollected = totalCollected,
-                    message = "收取成功，共收取${availableBubbles.size}个能量球，${collectedEnergy}g能量"
-                )
-            } else {
-                CollectResult(
-                    success = false,
-                    userName = userName,
-                    message = "未收取到任何能量"
-                )
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "collectEnergyForWaiting err", e)
-            return CollectResult(
-                success = false,
-                userName = userName,
-                message = "收取异常：${e.message}"
-            )
-        }
-    }
-
-    /**
-     * 实现EnergyCollectCallback接口
-     * 为蹲点管理器提供能量收取功能（增强版）
-     */
-    override fun addToTotalCollected(energyCount: Int) {
-        totalCollected += energyCount
-    }
-
-    override fun getWaitingCollectDelay(): Long {
-        return 0L // 立即收取，无延迟
-    }
-
-    override suspend fun collectUserEnergyForWaiting(task: EnergyWaitingManager.WaitingTask): CollectResult {
-        return try {
-            withContext(Dispatchers.Default) {
-                // 查询好友主页
-                val friendHomeObj = queryFriendHome(task.userId, task.fromTag)
-                if (friendHomeObj != null) {
-                    // 获取真实用户名
-                    val realUserName = getAndCacheUserName(task.userId, friendHomeObj, task.fromTag)
-                    val isSelf = task.userId == UserMap.currentUid
-                    Log.runtime(TAG, "蹲点收取：用户[${realUserName}] userId=${task.userId} currentUid=${UserMap.currentUid} isSelf=${isSelf}")
-                    // 直接执行能量收取，让原有的collectEnergy方法处理保护罩和炸弹检查
-                    val result = collectEnergyForWaiting(task.userId, friendHomeObj, task.fromTag, realUserName)
-                    result.copy(userName = realUserName)
-                } else {
-                    CollectResult(
-                        success = false,
-                        userName = task.userName,
-                        message = "无法获取用户主页信息"
-                    )
-                }
-            }
-        } catch (e: CancellationException) {
-            // 协程取消是正常现象，不记录为错误
-            Log.runtime(TAG, "collectUserEnergyForWaiting 协程被取消")
-            throw e  // 必须重新抛出以保证取消机制正常工作
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "collectUserEnergyForWaiting err", e)
-            CollectResult(
-                success = false,
-                userName = task.userName,
-                message = "异常：${e.message}"
-            )
-        }
-    }
+    override suspend fun collectUserEnergyForWaiting(task: EnergyWaitingManager.WaitingTask): CollectResult =
+        waitingHelper.collectUserEnergyForWaiting(task)
 
     /**
      * 判断是否为团队
