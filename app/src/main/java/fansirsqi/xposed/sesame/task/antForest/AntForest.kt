@@ -193,9 +193,9 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     private var returnWater10: IntegerModelField? = null
     private var receiveForestTaskAward: BooleanModelField? = null
     private var memberPlant: BooleanModelField? = null
-    private var waterFriendList: SelectAndCountModelField? = null
-    private var waterFriendCount: IntegerModelField? = null
-    private var notifyFriend: BooleanModelField? = null
+    internal var waterFriendList: SelectAndCountModelField? = null
+    internal var waterFriendCount: IntegerModelField? = null
+    internal var notifyFriend: BooleanModelField? = null
     private var vitalityExchange: BooleanModelField? = null
     private var userPatrol: BooleanModelField? = null
     private var collectGiftBox: BooleanModelField? = null
@@ -245,7 +245,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 跳过用户缓存，用于记录有保护罩或其他需要跳过的用户
      * Key: 用户ID，Value: 跳过原因（如"baohuzhao"表示有保护罩）
      */
-    private val skipUsersCache: ConcurrentHashMap<String, String> = ConcurrentHashMap<String, String>()
+    internal val skipUsersCache: ConcurrentHashMap<String, String> = ConcurrentHashMap<String, String>()
 
     private var forestChouChouLe: BooleanModelField? = null //森林抽抽乐
     private var forestDailyDress: BooleanModelField? = null //每日随机换装
@@ -275,6 +275,8 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     private val random = Random()
 
     private val propManager by lazy { AntForestPropManager(this) }
+    private val socialHelper by lazy { AntForestSocialHelper(this) }
+    private val takeLookHelper by lazy { AntForestTakeLookHelper(this) }
 
     // {{接口定义：收自己能量的方式 }}
     interface CollectSelfType {
@@ -1088,360 +1090,15 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         Log.runtime(TAG, "任务计数器已重置")
     }
 
-    /**
-     * 定义一个 处理器接口
-     */
-    private fun interface JsonArrayHandler {
-        fun handle(array: JSONArray?)
-    }
+    private fun wateringBubbles(selfHomeObj: JSONObject?) = socialHelper.wateringBubbles(selfHomeObj)
 
-    private fun processJsonArray(
-        initialObj: JSONObject?,
-        arrayKey: String?,
-        handler: JsonArrayHandler
-    ) {
-        var hasMore: Boolean
-        var currentObj = initialObj
-        do {
-            val jsonArray = currentObj?.optJSONArray(arrayKey)
-            if (jsonArray != null && jsonArray.length() > 0) {
-                handler.handle(jsonArray)
-                // 判断是否还有更多数据（比如返回满20个）
-                hasMore = jsonArray.length() >= 20
-            } else {
-                hasMore = false
-            }
-            if (hasMore) {
-                GlobalThreadPools.sleepCompat(2000L) // 防止请求过快被限制
-                currentObj = querySelfHome() // 获取下一页数据
-            }
-        } while (hasMore)
-    }
+    private fun givenProps(selfHomeObj: JSONObject?) = socialHelper.givenProps(selfHomeObj)
 
-    private fun wateringBubbles(selfHomeObj: JSONObject?) {
-        processJsonArray(
-            selfHomeObj,
-            "wateringBubbles"
-        ) { wateringBubbles: JSONArray? ->
-            this.collectWateringBubbles(
-                wateringBubbles!!
-            )
-        }
-    }
+    private fun handleUserProps(selfHomeObj: JSONObject) = socialHelper.handleUserProps(selfHomeObj)
 
-    private fun givenProps(selfHomeObj: JSONObject?) {
-        processJsonArray(selfHomeObj, "givenProps") { givenProps: JSONArray? ->
-            this.collectGivenProps(
-                givenProps!!
-            )
-        }
-    }
+    private fun collectEnergyBomb(selfHomeObj: JSONObject) = socialHelper.collectEnergyBomb(selfHomeObj)
 
-    /**
-     * 收取回赠能量，好友浇水金秋，好友复活能量
-     *
-     * @param wateringBubbles 包含不同类型金球的对象数组
-     */
-    private fun collectWateringBubbles(wateringBubbles: JSONArray) {
-        for (i in 0..<wateringBubbles.length()) {
-            try {
-                val wateringBubble = wateringBubbles.getJSONObject(i)
-                when (val bizType = wateringBubble.getString("bizType")) {
-                    "jiaoshui" -> collectWater(wateringBubble)
-                    "fuhuo" -> collectRebornEnergy()
-                    "baohuhuizeng" -> collectReturnEnergy(wateringBubble)
-                    else -> {
-                        Log.runtime(TAG, "未知bizType: $bizType")
-                        continue
-                    }
-                }
-                GlobalThreadPools.sleepCompat(500L)
-            } catch (e: JSONException) {
-                Log.runtime(TAG, "浇水金球JSON解析错误: " + e.message)
-            } catch (e: RuntimeException) {
-                Log.runtime(TAG, "浇水金球处理异常: " + e.message)
-            }
-        }
-    }
-
-    private fun collectWater(wateringBubble: JSONObject) {
-        try {
-            val id = wateringBubble.getLong("id")
-            val response = AntForestRpcCall.collectEnergy("jiaoshui", selfId, id)
-            processCollectResult(response, "收取金球🍯浇水")
-        } catch (e: JSONException) {
-            Log.runtime(TAG, "收取浇水JSON解析错误: " + e.message)
-        }
-    }
-
-    private fun collectRebornEnergy() {
-        try {
-            val response = AntForestRpcCall.collectRebornEnergy()
-            processCollectResult(response, "收取金球🍯复活")
-        } catch (e: RuntimeException) {
-            Log.runtime(TAG, "收取金球运行时异常: " + e.message)
-        }
-    }
-
-    private fun collectReturnEnergy(wateringBubble: JSONObject) {
-        try {
-            val friendId = wateringBubble.getString("userId")
-            val id = wateringBubble.getLong("id")
-            val response = AntForestRpcCall.collectEnergy("baohuhuizeng", selfId, id)
-            processCollectResult(
-                response,
-                "收取金球🍯[" + UserMap.getMaskName(friendId) + "]复活回赠"
-            )
-        } catch (e: JSONException) {
-            Log.runtime(TAG, "收取金球回赠JSON解析错误: " + e.message)
-        }
-    }
-
-    /**
-     * 处理金球-浇水、收取结果
-     *
-     * @param response       收取结果
-     * @param successMessage 成功提示信息
-     */
-    private fun processCollectResult(response: String, successMessage: String?) {
-        try {
-            val joEnergy = JSONObject(response)
-            if (ResChecker.checkRes(TAG + "收集能量失败:", joEnergy)) {
-                val bubbles = joEnergy.getJSONArray("bubbles")
-                if (bubbles.length() > 0) {
-                    val collected = bubbles.getJSONObject(0).getInt("collectedEnergy")
-                    if (collected > 0) {
-                        val msg = successMessage + "[" + collected + "g]"
-                        Log.forest(msg)
-                        Toast.show(msg)
-                    } else {
-                        Log.runtime(successMessage + "失败")
-                    }
-                } else {
-                    Log.runtime(successMessage + "失败: 未找到金球信息")
-                }
-            } else {
-                Log.runtime(successMessage + "失败:" + joEnergy.getString("resultDesc"))
-                Log.runtime(response)
-            }
-        } catch (e: JSONException) {
-            Log.runtime(TAG, "JSON解析错误: " + e.message)
-        } catch (e: Exception) {
-            Log.runtime(TAG, "处理收能量结果错误: " + e.message)
-        }
-    }
-
-    /**
-     * 领取道具
-     *
-     * @param givenProps 给的道具
-     */
-    private fun collectGivenProps(givenProps: JSONArray) {
-        try {
-            for (i in 0..<givenProps.length()) {
-                val jo = givenProps.getJSONObject(i)
-                val giveConfigId = jo.getString("giveConfigId")
-                val giveId = jo.getString("giveId")
-                val propConfig = jo.getJSONObject("propConfig")
-                val propName = propConfig.getString("propName")
-                try {
-                    val response = AntForestRpcCall.collectProp(giveConfigId, giveId)
-                    val responseObj = JSONObject(response)
-                    if (ResChecker.checkRes(TAG + "领取道具失败:", responseObj)) {
-                        val str = "领取道具🎭[$propName]"
-                        Log.forest(str)
-                        Toast.show(str)
-                    } else {
-                        Log.runtime(
-                            TAG,
-                            "领取道具🎭[" + propName + "]失败:" + responseObj.getString("resultDesc")
-                        )
-                        Log.runtime(response)
-                    }
-                } catch (e: Exception) {
-                    Log.printStackTrace(TAG, "领取道具时发生错误: " + e.message, e)
-                }
-                GlobalThreadPools.sleepCompat(1000L)
-            }
-        } catch (e: JSONException) {
-            Log.printStackTrace(TAG, "givenProps JSON解析错误: " + e.message, e)
-        }
-    }
-
-    /**
-     * 处理用户派遣道具, 如果用户有派遣道具，则收取派遣动物滴能量
-     *
-     * @param selfHomeObj 用户主页信息的JSON对象
-     */
-    private fun handleUserProps(selfHomeObj: JSONObject) {
-        try {
-            val usingUserProps = if (isTeam(selfHomeObj)) {
-                selfHomeObj.optJSONObject("teamHomeResult")
-                    ?.optJSONObject("mainMember")
-                    ?.optJSONArray("usingUserProps")
-                    ?: JSONArray()  // 提供默认值
-            } else {
-                selfHomeObj.optJSONArray("usingUserPropsNew") ?: JSONArray()
-            }
-            canConsumeAnimalProp = true
-            if (usingUserProps.length() == 0) {
-                return  // 如果没有使用中的用户道具，直接返回
-            }
-            //            Log.runtime(TAG, "尝试遍历使用中的道具:" + usingUserProps);
-            for (i in 0..<usingUserProps.length()) {
-                val jo = usingUserProps.getJSONObject(i)
-                if ("animal" != jo.getString("propGroup")) {
-                    continue  // 如果当前道具不是动物类型，跳过
-                }
-                canConsumeAnimalProp = false // 设置标志位，表示不可再使用动物道具
-                val extInfo = JSONObject(jo.getString("extInfo"))
-                if (extInfo.optBoolean("isCollected")) {
-                    Log.runtime(TAG, "动物派遣能量已被收取")
-                    continue  // 如果动物能量已经被收取，跳过
-                }
-                val propId = jo.getString("propId")
-                val propType = jo.getString("propType")
-                val shortDay = extInfo.getString("shortDay")
-                val animalName = extInfo.getJSONObject("animal").getString("name")
-                val response = AntForestRpcCall.collectAnimalRobEnergy(propId, propType, shortDay)
-                val responseObj = JSONObject(response)
-                if (ResChecker.checkRes(TAG + "收取动物派遣能量失败:", responseObj)) {
-                    val energy = extInfo.optInt("energy", 0)
-                    totalCollected += energy
-                    val str = "收取[" + animalName + "]派遣能量🦩[" + energy + "g]"
-                    Toast.show(str)
-                    Log.forest(str)
-                } else {
-                    Log.runtime(TAG, "收取动物能量失败: " + responseObj.getString("resultDesc"))
-                    Log.runtime(response)
-                }
-                GlobalThreadPools.sleepCompat(300L)
-                break // 收取到一个动物能量后跳出循环
-            }
-        } catch (e: JSONException) {
-            Log.printStackTrace(e)
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "handleUserProps err", e)
-        }
-    }
-
-    /**
-     * 收取能量炸弹卡炸落的能量
-     * 基于抓包数据：alipay.antforest.forest.h5.collectBombCardEnergy
-     *
-     * @param selfHomeObj 用户主页信息的JSON对象
-     */
-    private fun collectEnergyBomb(selfHomeObj: JSONObject) {
-        try {
-            val usingUserProps = if (isTeam(selfHomeObj)) {
-                selfHomeObj.optJSONObject("teamHomeResult")
-                    ?.optJSONObject("mainMember")
-                    ?.optJSONArray("usingUserProps")
-                    ?: JSONArray()
-            } else {
-                selfHomeObj.optJSONArray("usingUserPropsNew") ?: JSONArray()
-            }
-
-            if (usingUserProps.length() == 0) return
-
-            for (i in 0..<usingUserProps.length()) {
-                val jo = usingUserProps.getJSONObject(i)
-                // 筛选能量炸弹卡
-                if ("energyBombCard" != jo.getString("propGroup")) {
-                    continue
-                }
-
-                // 检查是否有可收取的剩余能量
-                val extInfoStr = jo.optString("extInfo")
-                if (extInfoStr.isEmpty()) continue
-
-                val extInfo = JSONObject(extInfoStr)
-                val remainEnergy = extInfo.optInt("remainEnergy", 0)
-
-                if (remainEnergy > 0) {
-                    val propId = jo.getString("propId")
-                    val propName = jo.getString("propName")
-
-                    Log.runtime(TAG, "发现[$propName]有 $remainEnergy g能量待收取，尝试收取...")
-
-                    // 调用 AntForestRpcCall 中的静态方法
-                    val response = AntForestRpcCall.collectBombCardEnergy(propId)
-
-                    val responseObj = JSONObject(response)
-                    if (ResChecker.checkRes(TAG + "收取炸弹卡能量失败:", responseObj)) {
-                        val collected = responseObj.optInt("collectEnergy", 0)
-                        totalCollected += collected
-                        val str = "收取炸弹卡能量💥[$collected g]"
-                        Toast.show(str)
-                        Log.forest(str)
-
-                        // 收取成功后更新主页数据，避免重复显示
-                        updateSelfHomePage()
-                    } else {
-                        Log.runtime(TAG, "收取炸弹卡失败: " + responseObj.getString("resultDesc"))
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "collectEnergyBomb err", e)
-        }
-    }
-
-    /**
-     * 给好友浇水
-     */
-    private fun waterFriends() {
-        try {
-            val friendMap = waterFriendList!!.value
-            val notify = notifyFriend!!.value // 获取通知开关状态
-
-            for (friendEntry in friendMap.entries) {
-                val uid = friendEntry.key
-                if (selfId == uid) {
-                    continue
-                }
-                var waterCount = friendEntry.value
-                if (waterCount == null || waterCount <= 0) {
-                    continue
-                }
-                waterCount = min(waterCount, 3)
-
-                // 按服务端进度补足：目标次数减去今日已浇次数
-                val completedCount = Status.getWaterFriendTodayCount(uid)
-                val remainingCount = waterCount - (completedCount ?: 0)
-                if (remainingCount > 0) {
-                    try {
-                        val response = AntForestRpcCall.queryFriendHomePage(uid, null)
-                        val jo = JSONObject(response)
-                        if (ResChecker.checkRes("$TAG[queryFriendHome]", jo)) {
-                            val bizNo = jo.getString("bizNo")
-
-                            // ✅ 关键改动：传入通知开关
-                            val waterCountKVNode = returnFriendWater(
-                                uid, bizNo, remainingCount, waterFriendCount!!.value, notify
-                            )
-
-                            val actualWaterCount: Int = waterCountKVNode.key!!
-                            if (actualWaterCount > 0) {
-                                Status.waterFriendToday(uid, (completedCount ?: 0) + actualWaterCount)
-                            }
-                            if (java.lang.Boolean.FALSE == waterCountKVNode.value) {
-                                break
-                            }
-                        } else {
-                            Log.runtime(jo.getString("resultDesc"))
-                        }
-                    } catch (e: JSONException) {
-                        Log.runtime(TAG, "waterFriends JSON解析错误: " + e.message)
-                    } catch (t: Throwable) {
-                        Log.printStackTrace(TAG, t)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "未知错误: " + e.message, e)
-        }
-    }
+    private fun waterFriends() = socialHelper.waterFriends()
 
     private fun handleVitalityExchange() = propManager.handleVitalityExchange()
 
@@ -1494,7 +1151,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param userId 好友ID
      * @return 更新后的好友主页信息，如果发生错误则返回null。
      */
-    private fun queryFriendHome(userId: String?, fromAct: String?): JSONObject? {
+    internal fun queryFriendHome(userId: String?, fromAct: String?): JSONObject? {
         var friendHomeObj: JSONObject? = null
         try {
             val start = System.currentTimeMillis()
@@ -1548,7 +1205,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param userHomeObj 用户主页的JSON对象，包含用户的蚂蚁森林信息
      * @return 更新后的用户主页JSON对象，如果发生异常返回null
      */
-    private fun collectEnergy(
+    internal fun collectEnergy(
         userId: String?,
         userHomeObj: JSONObject?,
         fromTag: String?
@@ -2104,241 +1761,16 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 使用找能量功能收取好友能量（协程版本 - 修正版）
      * 逻辑：服务器自动轮询，返回空 friendId 代表无更多目标
      */
-    private fun collectEnergyByTakeLook() {
-        // 1. 冷却检查
-        val currentTime = System.currentTimeMillis()
-        if (currentTime < nextTakeLookTime) {
-            (nextTakeLookTime - currentTime) / 1000
-//            Log.runtime(TAG, "找能量冷却中，等待 ${remaining / 60}分${remaining % 60}秒")
-            return
-        }
+    private fun collectEnergyByTakeLook() = takeLookHelper.collectEnergyByTakeLook()
 
-        val tc = TimeCounter(TAG)
-        var foundCount = 0
-        val maxAttempts = 10
-        var consecutiveEmpty = 0
-        var shouldCooldown = false
-
-        // 本地去重集合：防止单次运行中服务器重复返回同一个有保护罩的人
-        val visitedInSession = mutableSetOf<String>()
-        // 空参数对象，仅为了满足接口签名（如果接口允许传null这里可以改为null）
-        val emptyParam = JSONObject()
-
-//        Log.runtime(TAG, "开始找能量 (服务器自动轮询)")
-
-        try {
-            loop@ for (attempt in 1..maxAttempts) {
-                // A. 调用接口
-                val takeLookResult = try {
-                    // 传空参，由服务器自动分配
-                    val resStr = AntForestRpcCall.takeLook(emptyParam)
-                    JSONObject(resStr)
-                } catch (e: Exception) {
-                    Log.printStackTrace(TAG, "找能量接口异常", e)
-                    shouldCooldown = true
-                    break@loop
-                }
-
-                // B. 检查接口返回是否成功
-                if (!ResChecker.checkRes("$TAG 接口业务失败:", takeLookResult)) {
-                    break@loop
-                }
-
-                // C. 核心判断：获取 friendId
-                val friendId = takeLookResult.optString("friendId")
-
-                // 如果 friendId 为空，说明服务器那边已经没有可以收取的对象了
-                if (friendId.isNullOrBlank()) {
-                    consecutiveEmpty++
-                    //Log.runtime(TAG, "第$attempt 次未发现有能量的好友")
-
-                    // 连续2次没有返回ID，说明真的没了，直接结束
-                    if (consecutiveEmpty >= 2) {
-                        //Log.runtime(TAG, "系统无可偷取目标，结束")
-                        break@loop
-                    }
-                    // 缓冲一下重试
-                    GlobalThreadPools.sleepCompat(500L)
-                    continue@loop
-                }
-
-                // D. 排除自己
-                if (friendId == selfId) {
-//                    Log.runtime(TAG, "发现自己，跳过")
-                    consecutiveEmpty++ // 某种意义上也是无效结果
-                    continue@loop
-                }
-
-                // E. 本地重复检查 (防止死循环刷同一个有盾的人)
-                if (visitedInSession.contains(friendId)) {
-//                    Log.runtime(TAG, "本次已检查过用户($friendId)，跳过")
-                    consecutiveEmpty++
-                    if (consecutiveEmpty >= 3) break@loop // 如果一直重复返回已访问的人，也没必要继续了
-                    continue@loop
-                }
-
-                // 标记已访问
-                visitedInSession.add(friendId)
-
-                // F. 检查全局黑名单 (如之前炸弹被记录的人)
-                if (skipUsersCache.containsKey(friendId)) {
-                    continue@loop
-                }
-                // G. 查询主页详情
-                val friendHomeObj = queryFriendHome(friendId, "TAKE_LOOK")
-                if (friendHomeObj == null) {
-                    continue@loop
-                }
-
-                // H. 检查保护罩/炸弹
-                val now = System.currentTimeMillis()
-                val hasShield = hasShield(friendHomeObj, now)
-                val hasBomb = hasBombCard(friendHomeObj, now)
-
-                if (hasShield || hasBomb) {
-                    UserMap.getMaskName(friendId) ?: "未知好友"
-                    if (hasShield) "保护罩" else "炸弹卡"
-//                    Log.runtime(TAG, "发现[$friendName]有$type，跳过")
-                    // 记录到全局缓存，防止下次运行再次浪费时间查询
-                    addToSkipUsers(friendId)
-                    // 注意：这里不需要传给服务器 skipUsers，因为我们单纯不收，服务器下次轮询可能还会给，但被上面的 visitedInSession 拦截
-                } else {
-                    // I. 收取能量
-                    collectEnergy(friendId, friendHomeObj, "takeLook")
-                    foundCount++
-                    consecutiveEmpty = 0 // 重置空计数
-
-                    // 收取成功后，稍微等待，模拟人为操作并给服务器状态同步时间
-                    GlobalThreadPools.sleepCompat(1200L)
-                }
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "找能量流程异常", e)
-        } finally {
-            // 逻辑结束后的状态处理
-            if (shouldCooldown) {
-                nextTakeLookTime = System.currentTimeMillis() + TAKE_LOOK_COOLDOWN_MS
-            } else {
-                // 正常结束，下次可立即执行（或者根据需求设置一个小间隔）
-                nextTakeLookTime = 0
-            }
-            val msg = "找能量结束，本次收取: $foundCount 个"
-            Log.runtime(TAG, msg)
-            tc.countDebug(msg)
-        }
-    }
-
-    /**
-     * 7点-7点30分快速收取能量，跳过道具判断
-     */
-    private fun quickcollectEnergyByTakeLook() {
-        // 1. 冷却检查
-        val currentTime = System.currentTimeMillis()
-        if (currentTime < nextTakeLookTime) {
-            (nextTakeLookTime - currentTime) / 1000
-//            Log.runtime(TAG, "找能量冷却中，等待 ${remaining / 60}分${remaining % 60}秒")
-            return
-        }
-
-        val tc = TimeCounter(TAG)
-        var foundCount = 0
-        val maxAttempts = 10
-        var consecutiveEmpty = 0
-        var shouldCooldown = false
-
-        // 本地去重集合：只防止单次运行中死循环刷同一个人，不跨运行记忆
-        val visitedInSession = mutableSetOf<String>()
-        val emptyParam = JSONObject()
-
-        //Log.runtime(TAG, "开始找能量 (无视黑名单与道具)")
-
-        try {
-            loop@ for (attempt in 1..maxAttempts) {
-                // A. 调用接口
-                val takeLookResult = try {
-                    val resStr = AntForestRpcCall.takeLook(emptyParam)
-                    JSONObject(resStr)
-                } catch (e: Exception) {
-                    Log.printStackTrace(TAG, "找能量接口异常", e)
-                    shouldCooldown = true
-                    break@loop
-                }
-
-                // B. 检查接口返回是否成功
-                if (!ResChecker.checkRes("$TAG 接口业务失败:", takeLookResult)) {
-                    break@loop
-                }
-
-                // C. 获取 friendId
-                val friendId = takeLookResult.optString("friendId")
-
-                // 如果 friendId 为空，说明服务器无目标推荐
-                if (friendId.isNullOrBlank()) {
-                    consecutiveEmpty++
-                    //Log.runtime(TAG, "第$attempt 次未发现有能量的好友")
-
-                    if (consecutiveEmpty >= 2) {
-                        //Log.runtime(TAG, "系统无可偷取目标，结束")
-                        break@loop
-                    }
-                    GlobalThreadPools.sleepCompat(500L)
-                    continue@loop
-                }
-
-                // D. 排除自己
-                if (friendId == selfId) {
-//                    Log.runtime(TAG, "发现自己，跳过")
-                    consecutiveEmpty++
-                    continue@loop
-                }
-
-                // E. 本地会话去重 (防止服务器一直返回同一个ID造成本次死循环)
-                if (visitedInSession.contains(friendId)) {
-//                    Log.runtime(TAG, "本次已检查过用户($friendId)，跳过")
-                    consecutiveEmpty++
-                    if (consecutiveEmpty >= 3) break@loop
-                    continue@loop
-                }
-
-                // 标记已访问
-                visitedInSession.add(friendId)
-
-                // G. 查询主页详情 (获取能量球ID必须步骤)
-                val friendHomeObj = queryFriendHome(friendId, "TAKE_LOOK")
-                if (friendHomeObj == null) {
-                    continue@loop
-                }
-
-                // I. 直接收取能量
-                // 即使有保护罩（收0g）或炸弹（可能扣能量），也执行收取动作
-                collectEnergy(friendId, friendHomeObj, "takeLook")
-
-                foundCount++
-                consecutiveEmpty = 0 // 重置空计数
-
-                // 模拟操作延迟
-                GlobalThreadPools.sleepCompat(500L)
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "找能量流程异常", e)
-        } finally {
-            if (shouldCooldown) {
-                nextTakeLookTime = System.currentTimeMillis() + TAKE_LOOK_COOLDOWN_MS
-            } else {
-                nextTakeLookTime = 0
-            }
-            val msg = "找能量结束，本次尝试收取: $foundCount 个"
-            Log.runtime(TAG, msg)
-            tc.countDebug(msg)
-        }
-    }
+    private fun quickcollectEnergyByTakeLook() = takeLookHelper.quickcollectEnergyByTakeLook()
 
     /**
      * 将用户添加到跳过列表（内存缓存）
      *
      * @param userId 用户ID
      */
-    private fun addToSkipUsers(userId: String?) {
+    internal fun addToSkipUsers(userId: String?) {
         try {
             if (!userId.isNullOrEmpty()) {
                 skipUsersCache[userId] = "baohuzhao"
@@ -2560,143 +1992,17 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 协程版本：收取排名靠前好友能量
      */
-    private fun collectGiftBox(userHomeObj: JSONObject) {
-        try {
-            val giftBoxInfo = userHomeObj.optJSONObject("giftBoxInfo")
-            val userEnergy = userHomeObj.optJSONObject("userEnergy")
-            val userId =
-                if (userEnergy == null) UserMap.currentUid else userEnergy.optString("userId")
-            if (giftBoxInfo != null) {
-                val giftBoxList = giftBoxInfo.optJSONArray("giftBoxList")
-                if (giftBoxList != null && giftBoxList.length() > 0) {
-                    for (ii in 0..<giftBoxList.length()) {
-                        try {
-                            val giftBox = giftBoxList.getJSONObject(ii)
-                            val giftBoxId = giftBox.getString("giftBoxId")
-                            val title = giftBox.getString("title")
-                            val giftBoxResult =
-                                JSONObject(AntForestRpcCall.collectFriendGiftBox(giftBoxId, userId))
-                            if (!ResChecker.checkRes(TAG + "领取好友礼盒失败:", giftBoxResult)) {
-                                Log.runtime(giftBoxResult.getString("resultDesc"))
-                                Log.runtime(giftBoxResult.toString())
-                                continue
-                            }
-                            val energy = giftBoxResult.optInt("energy", 0)
-                            Log.forest("礼盒能量🎁[" + UserMap.getMaskName(userId) + "-" + title + "]#" + energy + "g")
-                        } catch (t: Throwable) {
-                            Log.printStackTrace(t)
-                            break
-                        } finally {
-                            GlobalThreadPools.sleepCompat(500L)
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(e)
-        }
-    }
+    private fun collectGiftBox(userHomeObj: JSONObject) = socialHelper.collectGiftBox(userHomeObj)
 
-    /** 记录可复活能量候选好友，待本轮扫描结束后按能量降序复活 */
     private fun recordHelpFriendCandidate(
         userHomeObj: JSONObject,
         candidates: ConcurrentHashMap<String, Int>
-    ) {
-        try {
-            val wateringBubbles = userHomeObj.optJSONArray("wateringBubbles") ?: return
-            val userEnergy = userHomeObj.optJSONObject("userEnergy") ?: return
-            val userId = userEnergy.optString("userId", "")
-            if (userId.isEmpty() || userId == selfId) return
-            var bestEnergy = -1
-            for (j in 0..<wateringBubbles.length()) {
-                val wateringBubble = wateringBubbles.optJSONObject(j) ?: continue
-                if ("fuhuo" != wateringBubble.optString("bizType")) continue
-                if (wateringBubble.optJSONObject("extInfo")?.optInt("restTimes", 0) == 0) {
-                    Status.protectBubbleToday(selfId)
-                    return
-                }
-                if (!wateringBubble.optBoolean("canProtect")) continue
-                val fullEnergy = wateringBubble.optInt("fullEnergy", 0)
-                if (fullEnergy > bestEnergy) {
-                    bestEnergy = fullEnergy
-                }
-            }
-            if (bestEnergy >= 0) {
-                candidates.merge(userId, bestEnergy) { oldVal, newVal -> maxOf(oldVal, newVal) }
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(e)
-        }
-    }
+    ) = socialHelper.recordHelpFriendCandidate(userHomeObj, candidates)
 
-    /** 按可复活能量降序执行复活（最多取前 20 位候选并重查最新主页） */
-    private fun protectFriendEnergyCandidates(candidates: ConcurrentHashMap<String, Int>) {
-        if (candidates.isEmpty() || !Status.canProtectBubbleToday(selfId) || errorWait) return
-        val sorted = candidates.entries
-            .sortedByDescending { it.value }
-            .take(HELP_FRIEND_COLLECT_CANDIDATE_LIMIT)
-        for ((userId, _) in sorted) {
-            if (!Status.canProtectBubbleToday(selfId) || errorWait || Thread.currentThread().isInterrupted) break
-            try {
-                val latestHome = queryFriendHome(userId, null)
-                if (latestHome == null) {
-                    GlobalThreadPools.sleepCompat(300)
-                    continue
-                }
-                protectFriendEnergy(latestHome)
-                val bubbles = latestHome.optJSONArray("wateringBubbles")
-                if (bubbles == null || bubbles.length() == 0) {
-                    GlobalThreadPools.sleepCompat(300)
-                }
-            } catch (e: Exception) {
-                Log.printStackTrace(e)
-            }
-        }
-    }
+    private fun protectFriendEnergyCandidates(candidates: ConcurrentHashMap<String, Int>) =
+        socialHelper.protectFriendEnergyCandidates(candidates)
 
-    private fun protectFriendEnergy(userHomeObj: JSONObject) {
-        try {
-            val wateringBubbles = userHomeObj.optJSONArray("wateringBubbles")
-            val userEnergy = userHomeObj.optJSONObject("userEnergy")
-            val userId =
-                if (userEnergy == null) UserMap.currentUid else userEnergy.optString("userId")
-            if (wateringBubbles != null && wateringBubbles.length() > 0) {
-                for (j in 0..<wateringBubbles.length()) {
-                    try {
-                        val wateringBubble = wateringBubbles.getJSONObject(j)
-                        if ("fuhuo" != wateringBubble.getString("bizType")) {
-                            continue
-                        }
-                        if (wateringBubble.getJSONObject("extInfo").optInt("restTimes", 0) == 0) {
-                            Status.protectBubbleToday(selfId)
-                        }
-                        if (!wateringBubble.getBoolean("canProtect")) {
-                            continue
-                        }
-                        val joProtect = JSONObject(AntForestRpcCall.protectBubble(userId))
-                        if (!ResChecker.checkRes(TAG + "复活能量失败:", joProtect)) {
-                            //Log.runtime(joProtect.getString("resultDesc"))
-                            //Log.runtime(joProtect.toString())
-                            continue
-                        }
-                        val vitalityAmount = joProtect.optInt("vitalityAmount", 0)
-                        val fullEnergy = wateringBubble.optInt("fullEnergy", 0)
-                        val str =
-                            "复活能量🚑[" + UserMap.getMaskName(userId) + "-" + fullEnergy + "g]" + (if (vitalityAmount > 0) "#活力值+$vitalityAmount" else "")
-                        Log.forest(str)
-                        break
-                    } catch (t: Throwable) {
-                        Log.printStackTrace(t)
-                        break
-                    } finally {
-                        GlobalThreadPools.sleepCompat(500)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(e)
-        }
-    }
+    private fun protectFriendEnergy(userHomeObj: JSONObject) = socialHelper.protectFriendEnergy(userHomeObj)
 
     private fun collectEnergy(collectEnergyEntity: CollectEnergyEntity) {
         if (errorWait) {
@@ -2988,109 +2294,13 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         }
     }
 
-    /**
-     * 为好友浇水并返回浇水次数和是否可以继续浇水的状态。
-     *
-     * @param userId       好友的用户ID
-     * @param bizNo        业务编号
-     * @param count        需要浇水的次数
-     * @param waterEnergy  每次浇水的能量值
-     * @param notifyFriend 是否通知好友
-     * @return KVMap 包含浇水次数和是否可以继续浇水的状态
-     */
     private fun returnFriendWater(
         userId: String?,
         bizNo: String?,
         count: Int,
         waterEnergy: Int,
         notifyFriend: Boolean
-    ): KVMap<Int?, Boolean?> {
-        // bizNo为空直接返回默认
-        if (bizNo == null || bizNo.isEmpty()) {
-            return KVMap(0, true)
-        }
-
-        var wateredTimes = 0 // 已浇水次数
-        var isContinue = true // 是否可以继续浇水
-
-        try {
-            val energyId = getEnergyId(waterEnergy)
-
-            var waterCount = 1
-            var retryCount = 0
-            label@ while (waterCount <= count) {
-                // 调用RPC进行浇水，并传入是否通知好友
-                val rpcResponse =
-                    AntForestRpcCall.transferEnergy(userId, bizNo, energyId, notifyFriend)
-
-                if (rpcResponse.isEmpty()) {
-                    Log.runtime(TAG, "好友浇水返回空: " + UserMap.getMaskName(userId))
-                    isContinue = false
-                    break
-                }
-
-                val jo = JSONObject(rpcResponse)
-
-                // 先处理可能的错误码
-                val errorCode = jo.optString("error")
-                if ("1009" == errorCode) { // 访问被拒绝
-                    Log.runtime(TAG, "好友浇水🚿访问被拒绝: " + UserMap.getMaskName(userId))
-                    isContinue = false
-                    break
-                } else if ("3000" == errorCode) { // 系统错误
-                    if (++retryCount > 3) {
-                        Log.runtime(TAG, "好友浇水🚿系统错误重试超限，停止浇水: " + UserMap.getMaskName(userId))
-                        isContinue = false
-                        break
-                    }
-                    Log.runtime(TAG, "好友浇水🚿系统错误，稍后重试: " + UserMap.getMaskName(userId))
-                    Thread.sleep(500)
-                    continue // 重试当前次数
-                }
-
-                // 处理正常返回
-                val resultCode = jo.optString("resultCode")
-                when (resultCode) {
-                    "SUCCESS" -> {
-                        val userBaseInfo = jo.optJSONObject("userBaseInfo")
-                        val currentEnergy = userBaseInfo?.optInt(
-                            "currentEnergy",
-                            0
-                        ) ?: "未知"
-                        val totalEnergy = userBaseInfo?.optInt(
-                            "totalEnergy",
-                            0
-                        ) ?: "未知"
-                        Log.forest("好友浇水🚿[${UserMap.getMaskName(userId)}]#$waterEnergy g，当前能量状态 [$currentEnergy/$totalEnergy g]")
-                        wateredTimes++
-                        GlobalThreadPools.sleepCompat(1200L)
-                    }
-
-                    "WATERING_TIMES_LIMIT" -> {
-                        Log.runtime(TAG, "好友浇水🚿今日已达上限: " + UserMap.getMaskName(userId))
-                        wateredTimes = 3 // 上限假设3次
-                        break@label
-                    }
-
-                    "ENERGY_INSUFFICIENT" -> {
-                        Log.runtime(TAG, "好友浇水🚿" + jo.optString("resultDesc"))
-                        isContinue = false
-                        break@label
-                    }
-
-                    else -> {
-                        Log.runtime(TAG, "好友浇水🚿" + jo.optString("resultDesc"))
-                        Log.runtime(jo.toString())
-                    }
-                }
-                waterCount++
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "returnFriendWater err", t)
-        }
-
-        return KVMap(wateredTimes, isContinue)
-    }
+    ): KVMap<Int?, Boolean?> = socialHelper.returnFriendWater(userId, bizNo, count, waterEnergy, notifyFriend)
 
     /**
      * 获取能量ID
@@ -3493,7 +2703,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         private const val PROP_MISS_COOLDOWN_MS = 10 * 60_000L
 
         /** 单轮复活能量降序候选上限 */
-        private const val HELP_FRIEND_COLLECT_CANDIDATE_LIMIT = 20
+        internal const val HELP_FRIEND_COLLECT_CANDIDATE_LIMIT = 20
         @JvmField
         var giveEnergyRainList: SelectModelField? = null //能量雨赠送列表
         var medicalHealthOption: SelectModelField? = null //医疗健康选项
@@ -3503,24 +2713,24 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         /**
          * 异常返回检测开关
          */
-        private var errorWait = false
+        internal var errorWait = false
         @JvmField
         var ecoLifeOpen: BooleanModelField? = null
-        private var canConsumeAnimalProp = false
-        private var totalCollected = 0
+        internal var canConsumeAnimalProp = false
+        internal var totalCollected = 0
         private const val TOTAL_HELP_COLLECTED = 0
         private const val TOTAL_WATERED = 0
         private const val MAX_BATCH_SIZE = 6
 
         // 找能量功能的冷却时间（毫秒），15分钟
-        private const val TAKE_LOOK_COOLDOWN_MS = 15 * 60 * 1000L
+        internal const val TAKE_LOOK_COOLDOWN_MS = 15 * 60 * 1000L
 
         /**
          * 下次可以执行找能量的时间戳
          * 使用 @Volatile 确保多线程环境下的可见性
          */
         @Volatile
-        private var nextTakeLookTime: Long = 0
+        internal var nextTakeLookTime: Long = 0
 
         private fun propEmoji(propName: String): String = AntForestPropHelpers.propEmoji(propName)
     }
@@ -3707,7 +2917,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param homeObj 用户主页的JSON对象
      * @return 是否为团队
      */
-    private fun isTeam(homeObj: JSONObject): Boolean {
+    internal fun isTeam(homeObj: JSONObject): Boolean {
         return homeObj.optString("nextAction", "") == "Team"
     }
 
