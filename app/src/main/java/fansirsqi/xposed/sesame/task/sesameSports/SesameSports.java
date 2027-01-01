@@ -1018,32 +1018,15 @@ public class SesameSports extends ModelTask {
     }
 
     private static int toInt(String text, int def) {
-        if (StringUtil.isEmpty(text)) {
-            return def;
-        }
-        try {
-            return Integer.parseInt(text.trim());
-        } catch (Throwable ignore) {
-            return def;
-        }
+        return SesameSportsHelpers.toInt(text, def);
     }
 
     private static long toLong(String text, long def) {
-        if (StringUtil.isEmpty(text)) {
-            return def;
-        }
-        try {
-            return Long.parseLong(text.trim());
-        } catch (Throwable ignore) {
-            return def;
-        }
+        return SesameSportsHelpers.toLong(text, def);
     }
 
     private static String percent(double ratio) {
-        if (ratio < 0) {
-            return "?";
-        }
-        return String.format(Locale.CHINA, "%.0f%%", ratio * 100);
+        return SesameSportsHelpers.percent(ratio);
     }
 
     private static long randomDelay() {

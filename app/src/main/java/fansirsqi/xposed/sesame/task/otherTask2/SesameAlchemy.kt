@@ -24,8 +24,9 @@ class SesameAlchemy {
         @Volatile
         private var isRunning = false
     }
-    private val TAG = "⚗️芝麻炼金"
-    private var skipTaskList = hashSetOf<String>(
+    internal val TAG = "⚗️芝麻炼金"
+    private val staminaHelper by lazy { SesameAlchemyStaminaHelper(this) }
+    internal var skipTaskList = hashSetOf<String>(
                 "去AQApp对话一次",
                 "坚持签到领奖励",
                 "每日施肥领水果",
@@ -368,224 +369,14 @@ class SesameAlchemy {
         }
     }
 
-    /** 检查背包并使用体力药水 */
-    private fun useStaminaFromBag(beforeStamina: Int? = null): Boolean {
-        try {
-            val itemsRes = AntMemberRpcCall.Zmxy.Alchemy.queryAvailableItems()
-            val itemsJo = JSONObject(itemsRes)
-            if (itemsJo.optBoolean("success")) {
-                val data = itemsJo.optJSONObject("data") ?: return false
-                val items = data.optJSONArray("items") ?: return false
-                val beforeCount = countBottleItems(items)
-                val nowMs = System.currentTimeMillis()
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i) ?: continue
-                    if (item.optString("itemType") != "BOTTLE") continue
-                    val expireTime = item.optLong("expireTime", 0L)
-                    if (expireTime > 0L && expireTime <= nowMs) continue
-                    val itemId = item.optString("itemId")
-                    if (itemId.isEmpty()) continue
-                    val useRes = AntMemberRpcCall.Zmxy.Alchemy.useItem(itemId, "BOTTLE")
-                    val useJo = JSONObject(useRes)
-                    val isSuccess = (useJo.optBoolean("success") || useJo.optString("resultCode") == "SUCCESS" || useJo.optString("resultView") == "成功") &&
-                            (useJo.optJSONObject("data")?.optBoolean("success", true) != false)
-                    if (isSuccess) {
-                        sleepCompat(1500)
-                        if (!confirmBottleConsumedAndRecovered(itemId, beforeCount, beforeStamina)) {
-                            Log.runtime(TAG, "体力药水使用后未确认恢复，停止继续消费")
-                            return false
-                        }
-                        Log.other("芝麻炼金⚗️[使用体力药水成功]#恢复体力🚀")
-                        return true
-                    } else {
-                        Log.runtime(TAG, "使用体力药水失败: ${useJo.optString("resultView")}")
-                        sleepCompat(1000)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.error(TAG, "useStaminaFromBag: $e")
-        }
-        return false
-    }
+    private fun useStaminaFromBag(beforeStamina: Int? = null): Boolean =
+        staminaHelper.useStaminaFromBag(beforeStamina)
 
-    private fun countBottleItems(items: JSONArray): Int {
-        var total = 0
-        for (i in 0 until items.length()) {
-            val item = items.optJSONObject(i) ?: continue
-            if (item.optString("itemType") == "BOTTLE") {
-                total++
-            }
-        }
-        return total
-    }
+    private fun reportGameDurationIfNeeded(task: JSONObject, taskTitle: String) =
+        staminaHelper.reportGameDurationIfNeeded(task, taskTitle)
 
-    private fun confirmBottleConsumedAndRecovered(
-        usedItemId: String,
-        beforeCount: Int,
-        beforeStamina: Int?
-    ): Boolean {
-        val afterItemsJo = runCatching {
-            JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryAvailableItems())
-        }.getOrNull() ?: return false
-        if (!afterItemsJo.optBoolean("success")) return false
-        val afterData = afterItemsJo.optJSONObject("data") ?: return false
-        if (afterData.opt("success") == false) return false
-        val afterItems = if (afterData.has("items")) {
-            afterData.optJSONArray("items") ?: return false
-        } else {
-            JSONArray()
-        }
-        val afterCount = countBottleItems(afterItems)
-        val stillExists = (0 until afterItems.length()).any { idx ->
-            val it = afterItems.optJSONObject(idx)
-            it?.optString("itemType") == "BOTTLE" && it.optString("itemId") == usedItemId
-        }
-        if (stillExists || afterCount >= beforeCount) {
-            return false
-        }
-
-        val homeJo = runCatching {
-            JSONObject(AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome())
-        }.getOrNull() ?: return false
-        if (!homeJo.optBoolean("success")) return false
-        val homeData = homeJo.optJSONObject("data") ?: return false
-        if (homeData.optBoolean("staminaExhausted")) return false
-        val afterStamina = homeData.optInt("staminaCurrent", -1)
-        val staminaMax = homeData.optInt("staminaMax", -1)
-        val staminaRecovered = when {
-            homeData.optString("staminaVersion") == "V2" -> homeData.optString("staminaStatus") == "ACCELERATED"
-            afterStamina < 0 -> false
-            beforeStamina != null -> afterStamina > beforeStamina || (staminaMax > 0 && afterStamina >= staminaMax)
-            else -> afterStamina > 0
-        }
-        return staminaRecovered
-    }
-
-    /** 若为小游戏或时长类任务，上报游戏时长并等待满足时长 */
-    private fun reportGameDurationIfNeeded(task: JSONObject, taskTitle: String) {
-        var gameContract = GameCenterPlayRpcCall.resolveContract(task)
-        if (gameContract == null) {
-            val isPassOrConversionTask = taskTitle.contains("通关") || taskTitle.contains("通过") ||
-                taskTitle.contains("充值") || taskTitle.contains("首充")
-            val parsedDuration = if (isPassOrConversionTask) null else listOf(
-                taskTitle,
-                task.optString("subTitle"),
-                task.optString("subtitle"),
-                task.optString("taskDesc"),
-                task.optString("desc"),
-            ).firstNotNullOfOrNull { GameCenterPlayRpcCall.parseDurationSeconds(it) }
-            val isGameTask = !isPassOrConversionTask &&
-                (taskTitle.contains("玩") || taskTitle.contains("游戏")) &&
-                (parsedDuration != null || taskTitle.contains("秒") || taskTitle.contains("分钟"))
-            if (isGameTask) {
-                val playTime = parsedDuration ?: 30
-                val actionUrl = task.optString("actionUrl")
-                val targetUrl = task.optString("targetUrl")
-                val gameAppId = sequenceOf(
-                    task.optString("appId"),
-                    task.optString("gameAppId"),
-                    task.optString("game_id"),
-                    runCatching { Uri.parse(actionUrl).getQueryParameter("appId") }.getOrNull(),
-                    runCatching { Uri.parse(actionUrl).getQueryParameter("gameAppId") }.getOrNull(),
-                    runCatching { Uri.parse(actionUrl).getQueryParameter("game_id") }.getOrNull(),
-                    runCatching { Uri.parse(targetUrl).getQueryParameter("appId") }.getOrNull(),
-                    runCatching { Uri.parse(targetUrl).getQueryParameter("gameAppId") }.getOrNull(),
-                    runCatching { Uri.parse(targetUrl).getQueryParameter("game_id") }.getOrNull(),
-                ).firstOrNull { !it.isNullOrBlank() }.orEmpty()
-
-                val source = sequenceOf(
-                    task.optString("source"),
-                    task.optString("chInfo"),
-                    task.optString("oriChInfo"),
-                    runCatching { Uri.parse(actionUrl).getQueryParameter("source") }.getOrNull(),
-                    runCatching { Uri.parse(actionUrl).getQueryParameter("chInfo") }.getOrNull(),
-                    runCatching { Uri.parse(targetUrl).getQueryParameter("source") }.getOrNull(),
-                ).firstOrNull { !it.isNullOrBlank() } ?: "zfbhy_mc_wkenoz66"
-
-                if (gameAppId.isNotBlank()) {
-                    gameContract = GameCenterPlayRpcCall.Contract(gameAppId, playTime, source)
-                }
-            }
-        }
-
-        if (gameContract != null) {
-            Log.other(TAG, "芝麻炼金⚗️[上报游戏时长]#$taskTitle 时长: ${gameContract.playTime}秒, appId: ${gameContract.gameAppId}")
-            try {
-                val ack = GameCenterPlayRpcCall.submitForAck(gameContract)
-                if (ack.accepted) {
-                    Log.other(TAG, "芝麻炼金⚗️[时长上报已接受]#$taskTitle")
-                }
-            } catch (e: Throwable) {
-                Log.error(TAG, "芝麻炼金⚗️上报游戏时长失败: $e")
-            }
-            val waitSeconds = (gameContract.playTime + 1).coerceAtLeast(31)
-            Log.runtime(TAG, "芝麻炼金⚗️等待${waitSeconds}秒以满足游戏时长校验[$taskTitle]...")
-            sleepCompat(waitSeconds * 1000L)
-        }
-    }
-
-    /**
-     * 确保拥有体力：
-     * 1. 优先使用背包中现有的体力药水
-     * 2. 若背包无药水且有配额，做任务获取体力药水并使用
-     */
-    private fun ensureStamina(hasBottleQuota: Boolean = true, beforeStamina: Int? = null): Boolean {
-        try {
-            // 1. 先检查背包现有药水
-            if (useStaminaFromBag(beforeStamina)) {
-                return true
-            }
-
-            // 2. 如果背包无药水，检查是否有兑换药水配额（退出原因由调用方记录）
-            if (!hasBottleQuota) {
-                return false
-            }
-
-            val listRes = AntMemberRpcCall.Zmxy.Alchemy.queryListV3()
-            val listJo = JSONObject(listRes)
-            if (!listJo.optBoolean("success")) {
-                Log.error(TAG, "queryListV3 失败: $listRes")
-                return false
-            }
-
-            val data = listJo.optJSONObject("data") ?: return false
-            val toCompleteVOS = data.optJSONArray("toCompleteVOS") ?: return false
-
-            for (i in 0 until toCompleteVOS.length()) {
-                val task = toCompleteVOS.optJSONObject(i) ?: continue
-                val bizType = task.optString("bizType")
-                val title = task.optString("title")
-                val templateId = task.optString("templateId")
-
-                if (skipTaskList.contains(title)) continue
-                if (task.optBoolean("shareAssist", false)) continue
-
-                if (bizType == "LIFE_RECORD") {
-                    val recordId = joinActivity(templateId, title)
-                    if (recordId.isEmpty()) continue
-
-                    reportGameDurationIfNeeded(task, title)
-                    sleepCompat(9000 + (Math.random() * 1000).toLong())
-                    feedbackTask(templateId, "BOTTLE")
-                    sleepCompat(6000 + (Math.random() * 1000).toLong())
-                    val (pushSuccess, pushErr) = pushActivity(recordId, title)
-                    if (pushSuccess) {
-                        handleTaskSuccess(title)
-                        sleepCompat(1500)
-                        if (useStaminaFromBag(beforeStamina)) {
-                            return true
-                        }
-                    } else {
-                        handleTaskFailure(title, pushErr)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.error(TAG, "ensureStamina: $e")
-        }
-        return false
-    }
+    private fun ensureStamina(hasBottleQuota: Boolean = true, beforeStamina: Int? = null): Boolean =
+        staminaHelper.ensureStamina(hasBottleQuota, beforeStamina)
 
     /** 开启芝麻炼金宝箱（含“得到更多”任务与二次开箱） */
     private fun openTreasureBox() {
@@ -936,7 +727,7 @@ class SesameAlchemy {
     }
 
     /** 任务失败时调用 */
-    private fun handleTaskFailure(title: String, errorResponse: String) {
+    internal fun handleTaskFailure(title: String, errorResponse: String) {
         if (isRetryableError(errorResponse)) return
         val count = failureCountMap.getOrDefault(title, 0) + 1
         failureCountMap[title] = count
@@ -948,14 +739,14 @@ class SesameAlchemy {
     }
 
     /** 任务成功时调用，重置失败计数 */
-    private fun handleTaskSuccess(title: String) {
+    internal fun handleTaskSuccess(title: String) {
         if (failureCountMap.remove(title) != null) {
             saveFailureCount()
         }
     }
 
     //领取任务
-    private fun joinActivity(templateId: String, title: String = ""): String{
+    internal fun joinActivity(templateId: String, title: String = ""): String{
         var recordId = ""
         try {
             val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.joinActivity(templateId))
@@ -981,7 +772,7 @@ class SesameAlchemy {
     }
 
     // taskFeedback
-    private fun feedbackTask(templateId: String, changeRewardType: String? = null){
+    internal fun feedbackTask(templateId: String, changeRewardType: String? = null){
         try {
             val resultStr = if (changeRewardType != null) {
                 AntMemberRpcCall.Zmxy.Alchemy.taskFeedback(templateId, changeRewardType)
@@ -999,7 +790,7 @@ class SesameAlchemy {
         }
     }
     // 完成任务
-    private fun pushActivity(recordId: String, title: String): Pair<Boolean, String> {
+    internal fun pushActivity(recordId: String, title: String): Pair<Boolean, String> {
         try {
             val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.pushActivity(recordId))
             if (result.optBoolean("success")){
