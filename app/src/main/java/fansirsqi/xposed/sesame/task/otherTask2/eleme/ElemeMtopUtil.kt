@@ -815,27 +815,11 @@ object ElemeMtopUtil {
     @Volatile
     private var cachedH5TkEnc: String = ""
 
-    private fun extractCookieValue(cookie: String, name: String): String {
-        if (cookie.isEmpty()) return ""
-        return cookie.split(";")
-            .map { it.trim() }
-            .firstOrNull { it.startsWith("$name=") }
-            ?.substringAfter("=")
-            ?.trim()
-            .orEmpty()
-    }
+    private fun extractCookieValue(cookie: String, name: String): String =
+        ElemeCookieHelper.extractCookieValue(cookie, name)
 
-    private fun upsertCookie(cookie: String, name: String, value: String): String {
-        if (value.isEmpty()) return cookie
-        val parts = cookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
-        val idx = parts.indexOfFirst { it.substringBefore("=").trim() == name }
-        if (idx >= 0) {
-            parts[idx] = "$name=$value"
-        } else {
-            parts.add("$name=$value")
-        }
-        return parts.joinToString("; ")
-    }
+    private fun upsertCookie(cookie: String, name: String, value: String): String =
+        ElemeCookieHelper.upsertCookie(cookie, name, value)
 
     private fun mergeH5Cookies(cookie: String): String {
         val uid = runCatching { fansirsqi.xposed.sesame.util.maps.UserMap.currentUid }.getOrNull()
@@ -873,11 +857,7 @@ object ElemeMtopUtil {
                 cachedH5TkEnc = ""
             }
             for (line in setCookies) {
-                val pair = line.substringBefore(";").trim()
-                val eq = pair.indexOf('=')
-                if (eq <= 0) continue
-                val name = pair.substring(0, eq).trim()
-                val value = pair.substring(eq + 1).trim()
+                val (name, value) = ElemeCookieHelper.parseSetCookiePair(line) ?: continue
                 if (name == "_m_h5_tk" && value.isNotEmpty()) {
                     cachedH5Tk = value
                     updated = upsertCookie(updated, "_m_h5_tk", value)
