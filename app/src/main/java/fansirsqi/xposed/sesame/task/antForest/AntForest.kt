@@ -3150,13 +3150,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 获取能量ID
      */
-    private fun getEnergyId(waterEnergy: Int): Int {
-        if (waterEnergy <= 0) return 0
-        if (waterEnergy >= 66) return 42
-        if (waterEnergy >= 33) return 41
-        if (waterEnergy >= 18) return 40
-        return 39
-    }
+    private fun getEnergyId(waterEnergy: Int): Int = AntForestPropHelpers.getEnergyId(waterEnergy)
 
     /**
      * 兑换能量保护罩
@@ -4036,11 +4030,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 判断是否是可续用类道具
      */
-    private fun isRenewableProp(propType: String): Boolean {
-        return propType.contains("SHIELD") // 保护罩
-                || propType.contains("BOMB_CARD") // 炸弹卡
-                || propType.contains("DOUBLE_CLICK") // 双击卡
-    }
+    private fun isRenewableProp(propType: String): Boolean = AntForestPropHelpers.isRenewableProp(propType)
 
     /**
      * 使用双击卡道具
@@ -4776,22 +4766,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         @Volatile
         private var nextTakeLookTime: Long = 0
 
-        private fun propEmoji(propName: String): String {
-            val tag: String = if (propName.contains("保")) {
-                "🛡️"
-            } else if (propName.contains("双")) {
-                "👥"
-            } else if (propName.contains("加")) {
-                "🌪"
-            } else if (propName.contains("雨")) {
-                "🌧️"
-            } else if (propName.contains("炸")) {
-                "💥"
-            } else {
-                "🥳"
-            }
-            return tag
-        }
+        private fun propEmoji(propName: String): String = AntForestPropHelpers.propEmoji(propName)
     }
 
     /**
