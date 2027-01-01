@@ -63,10 +63,10 @@ import kotlin.math.min
 class AntFarm : ModelTask() {
     internal var ownerFarmId: String? = null
     internal var animals: Array<Animal>? = null
-    private var ownerAnimal = Animal()
+    internal var ownerAnimal = Animal()
     private var rewardProductNum: String? = null
     private var rewardList: Array<RewardFriend>? = null
-    private var countdown: Long? = null
+    internal var countdown: Long? = null
     /**
      * 慈善评分
      */
@@ -81,15 +81,15 @@ class AntFarm : ModelTask() {
     /**
      * 小鸡心情值
      */
-    private var finalScore = 0.0
+    internal var finalScore = 0.0
     private var familyGroupId: String? = null
-    private var farmTools: Array<FarmTool> = emptyArray()
+    internal var farmTools: Array<FarmTool> = emptyArray()
 
     // 服务端返回的“是否已使用加饭卡”状态（从 subFarmVO.useBigEaterTool 解析）
     private var serverUseBigEaterTool: Boolean = false
 
     // 当前食槽上限（从 subFarmVO.foodInTroughLimit 解析，默认 180；使用加饭卡后为 360）
-    private var foodInTroughLimitCurrent: Int = 180
+    internal var foodInTroughLimitCurrent: Int = 180
 
     /**
      * 标记农场是否已满（用于雇佣小鸡逻辑）
@@ -98,6 +98,8 @@ class AntFarm : ModelTask() {
     private val gamesTask by lazy { AntFarmGamesTask(this) }
     private val taskRunner by lazy { AntFarmTaskRunner(this) }
     private val hireTask by lazy { AntFarmHireTask(this) }
+    private val toolTask by lazy { AntFarmToolTask(this) }
+    private val friendTask by lazy { AntFarmFriendTask(this) }
 
     /**
      * 将服务端的饲喂状态代码转换为可读中文
@@ -132,7 +134,7 @@ class AntFarm : ModelTask() {
     /**
      * 自动喂鸡
      */
-    private var feedAnimal: BooleanModelField? = null
+    internal var feedAnimal: BooleanModelField? = null
 
     /**
      * 打赏好友
@@ -218,22 +220,22 @@ class AntFarm : ModelTask() {
     internal var useAccelerateTool: BooleanModelField? = null
     internal var ignoreAcceLimit: BooleanModelField? = null
     private var useBigEaterTool: BooleanModelField? = null //  加饭卡
-    private var useAccelerateToolContinue: BooleanModelField? = null
-    private var useAccelerateToolWhenMaxEmotion: BooleanModelField? = null
+    internal var useAccelerateToolContinue: BooleanModelField? = null
+    internal var useAccelerateToolWhenMaxEmotion: BooleanModelField? = null
 
     /**
      * 喂鸡列表
      */
-    private var feedFriendAnimalList: SelectAndCountModelField? = null
-    private var notifyFriend: BooleanModelField? = null
-    private var notifyFriendType: ChoiceModelField? = null
-    private var notifyFriendList: SelectModelField? = null
+    internal var feedFriendAnimalList: SelectAndCountModelField? = null
+    internal var notifyFriend: BooleanModelField? = null
+    internal var notifyFriendType: ChoiceModelField? = null
+    internal var notifyFriendList: SelectModelField? = null
     private var acceptGift: BooleanModelField? = null
     private var visitFriendList: SelectAndCountModelField? = null
     private var chickenDiary: BooleanModelField? = null
     private var diaryTietie: BooleanModelField? = null
     private var collectChickenDiary: ChoiceModelField? = null
-    private lateinit var remainingTime: IntegerModelField
+    internal lateinit var remainingTime: IntegerModelField
     private var enableChouchoule: BooleanModelField? = null
     internal var enableChouchouleTime: StringModelField? = null // 抽抽乐执行时间
     var autoExchange: BooleanModelField? = null
@@ -252,15 +254,15 @@ class AntFarm : ModelTask() {
     private var notInviteList: SelectModelField? = null
     private val giftFamilyDrawFragment: StringModelField? = null
     private var paradiseCoinExchangeBenefit: BooleanModelField? = null
-    private var paradiseCoinExchangeBenefitList: SelectModelField? = null
+    internal var paradiseCoinExchangeBenefitList: SelectModelField? = null
 
     private var visitAnimal: BooleanModelField? = null
     private var useFeedToMakeSnack: BooleanModelField? = null
     private var useSmartSchedulerManager: BooleanModelField? = null
     private var antFarmRankAward: BooleanModelField? = null
     private var antFarmRankAwardTime: StringModelField? = null
-    private var hasFence: Boolean = false       // 是否正在使用篱笆
-    private var fenceCountDown: Int = 0
+    internal var hasFence: Boolean = false       // 是否正在使用篱笆
+    internal var fenceCountDown: Int = 0
     // 雇佣NPC
     internal var npcAnimalType: ChoiceModelField? = null
     internal var npcAnimalTypeMulti: SelectModelField? = null  // NPC多选（智能调度）
@@ -1023,111 +1025,8 @@ class AntFarm : ModelTask() {
         }
     }
 
-    private suspend fun paradiseCoinExchangeBenefit() {
-        try {
-            val jo = JSONObject(AntFarmRpcCall.getMallHome())
-
-            if (!ResChecker.checkRes("$TAG[mallHome]", jo)) {
-                Log.error(TAG, "小鸡乐园币💸[未获取到可兑换权益]")
-                return
-            }
-            val mallItemSimpleList = jo.getJSONArray("mallItemSimpleList")
-            for (i in 0..<mallItemSimpleList.length()) {
-                val mallItemInfo = mallItemSimpleList.getJSONObject(i)
-                val oderInfo: String?
-                val spuName = mallItemInfo.getString("spuName")
-                val minPrice = mallItemInfo.getInt("minPrice")
-                val controlTag = mallItemInfo.getString("controlTag")
-                val spuId = mallItemInfo.getString("spuId")
-                oderInfo = spuName + "\n价格" + minPrice + "乐园币\n" + controlTag
-                IdMapManager.getInstance(ParadiseCoinBenefitIdMap::class.java)
-                    .add(spuId, oderInfo)
-                val itemStatusList = mallItemInfo.getJSONArray("itemStatusList")
-                if (!Status.canParadiseCoinExchangeBenefitToday(spuId) || !paradiseCoinExchangeBenefitList!!.value
-                        .contains(spuId) || isExchange(itemStatusList, spuId, spuName)
-                ) {
-                    continue
-                }
-                var exchangedCount = 0
-                while (exchangeBenefit(spuId)) {
-                    exchangedCount += 1
-                    Log.farm("乐园币兑换💸#花费[" + minPrice + "乐园币]" + "#第" + exchangedCount + "次兑换" + "[" + spuName + "]")
-                    delay(3000)
-                }
-            }
-            IdMapManager.getInstance(ParadiseCoinBenefitIdMap::class.java)
-                .save(UserMap.currentUid)
-        } catch (e: CancellationException) {
-            // 协程取消异常必须重新抛出，不能吞掉
-            Log.runtime(TAG, "paradiseCoinExchangeBenefit 协程被取消")
-            throw e
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "paradiseCoinExchangeBenefit err:",t)
-        }
-    }
-
-    private fun exchangeBenefit(spuId: String?): Boolean {
-        try {
-            val jo = JSONObject(AntFarmRpcCall.getMallItemDetail(spuId))
-            if (!ResChecker.checkRes("$TAG[mallItemDetail]", jo)) {
-                return false
-            }
-            val mallItemDetail = jo.getJSONObject("mallItemDetail")
-            val mallSubItemDetailList = mallItemDetail.getJSONArray("mallSubItemDetailList")
-            for (i in 0..<mallSubItemDetailList.length()) {
-                val mallSubItemDetail = mallSubItemDetailList.getJSONObject(i)
-                val skuId = mallSubItemDetail.getString("skuId")
-                val skuName = mallSubItemDetail.getString("skuName")
-                val itemStatusList = mallSubItemDetail.getJSONArray("itemStatusList")
-
-                if (isExchange(itemStatusList, spuId, skuName)) {
-                    return false
-                }
-
-                if (exchangeBenefit(spuId, skuId)) {
-                    return true
-                }
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "exchangeBenefit err:",t)
-        }
-        return false
-    }
-
-    private fun exchangeBenefit(spuId: String?, skuId: String?): Boolean {
-        try {
-            val jo = JSONObject(AntFarmRpcCall.buyMallItem(spuId, skuId))
-            return ResChecker.checkRes("$TAG[buyMallItem]", jo)
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "exchangeBenefit err:",t)
-        }
-        return false
-    }
-
-    private fun isExchange(itemStatusList: JSONArray, spuId: String?, spuName: String?): Boolean {
-        try {
-            for (j in 0..<itemStatusList.length()) {
-                val itemStatus = itemStatusList.getString(j)
-                if (PropStatus.REACH_LIMIT.name == itemStatus
-                    || PropStatus.REACH_USER_HOLD_LIMIT.name == itemStatus
-                    || PropStatus.NO_ENOUGH_POINT.name == itemStatus
-                ) {
-                    Log.runtime(
-                        TAG,
-                        "乐园兑换💸[$spuName]停止:" + PropStatus.valueOf(itemStatus)
-                            .nickName()
-                    )
-                    if (PropStatus.REACH_LIMIT.name == itemStatus) {
-                        Status.setFlagToday("farm::paradiseCoinExchangeLimit::$spuId")
-                    }
-                    return true
-                }
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "isItemExchange err:",t)
-        }
-        return false
-    }
+    private suspend fun paradiseCoinExchangeBenefit() =
+        AntFarmBenefitTask.paradiseCoinExchangeBenefit(this)
 
     private fun animalSleepAndWake() {
         try {
@@ -1796,7 +1695,7 @@ class AntFarm : ModelTask() {
      * @param farmId 庄园ID
      * @return true: 喂鸡成功，false: 喂鸡失败
      */
-    private fun feedAnimal(farmId: String?): Boolean {
+    internal fun feedAnimal(farmId: String?): Boolean {
         try {
             // 检查小鸡是否在睡觉，如果在睡觉则直接返回
             if (AnimalFeedStatus.SLEEPY.name == ownerAnimal.animalFeedStatus) {
@@ -1879,435 +1778,19 @@ class AntFarm : ModelTask() {
     /**
      * 加载持有道具信息
      */
-    private fun listFarmTool(): List<FarmTool>? {
-        try {
-            var jo = JSONObject(AntFarmRpcCall.listFarmTool())
-            if (ResChecker.checkRes("$TAG[listFarmTool]", jo)) {
-                val jaToolList = jo.getJSONArray("toolList")
-                val tempList = mutableListOf<FarmTool>()
-                for (i in 0..<jaToolList.length()) {
-                    jo = jaToolList.getJSONObject(i)
-                    val tool = FarmTool()
-                    tool.toolId = jo.optString("toolId", "")
-                    tool.toolType = ToolType.valueOf(jo.getString("toolType"))
-                    tool.toolCount = jo.getInt("toolCount")
-                    tool.toolHoldLimit = jo.optInt("toolHoldLimit", 20)
-                    tempList.add(tool)
-                }
-                farmTools = tempList.toTypedArray()
-                return tempList
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "listFarmTool err:", t)
-        }
-        return null
-    }
+    private fun listFarmTool(): List<FarmTool>? = toolTask.listFarmTool()
+
     internal val accelerateToolCount: Int
-        get() = farmTools.find { it.toolType == ToolType.ACCELERATETOOL }?.toolCount ?: 0
+        get() = toolTask.accelerateToolCount
 
-    /**
-     * 连续使用加速卡
-     *
-     * @return true: 使用成功，false: 使用失败
-     */
-    private suspend fun useAccelerateTool(): Boolean {
-        // 1) 基础开关：外部配置或全局状态限制
-        if (!Status.canUseAccelerateTool()) {
-            return false
-        }
-        // 2) 业务上限：命中“今日已达加速上限”标记则直接返回
-        if (Status.hasFlagToday("farm::accelerateLimit")) {
-            return false
-        }
-        // 3) 单次/连续逻辑：当未开启“连续使用”且当前已有加速Buff，则不再使用
-        if (!useAccelerateToolContinue!!.value && AnimalBuff.ACCELERATING.name == ownerAnimal.animalBuff) {
-            return false
-        }
-        // 4) 同步最新状态，确保消耗速度、已吃量、食槽上限为最新
-        syncAnimalStatus(ownerFarmId)
+    private suspend fun useAccelerateTool(): Boolean = toolTask.useAccelerateTool()
 
-        // 当前小鸡剩余多长时间吃完饲料
-        val currentCountdown = countdown?.toDouble() ?: 0.0
-        if (currentCountdown <= 0) return false
+    private fun useFarmTool(targetFarmId: String?, toolType: ToolType): Boolean =
+        toolTask.useFarmTool(targetFarmId, toolType)
 
-        var totalFoodHaveEatten = 0.0
-        var totalConsumeSpeed = 0.0
-        /* 小鸡自己已经吃的食物参数是foodHaveStolen，而不是foodHaveEatten,这是非常关键的问题！
-            实际情况是使用加速卡后所吃的饲料才算在foodHaveEatten里，foodHaveEatten即使不使用加速卡也会有个随机？的1以内的值，通常0.1左右，也就是非0
-            startEatTime通常是投喂小鸡饲料的时间，但
-            小鸡起床后startEatTime（含日期参数的时间）会重新变更为起床的时间，比如6：00起床，而喂食时间实际是昨晚的20：00,startEatTime=20：00,然后小鸡睡觉
-            6：00起床，再获取startEatTime则为6：00
-            因此剩余饲料量应该使用countdown来进行计算，这是准确的。
-         */
-        for (animal in animals!!) {
-            totalFoodHaveEatten += animal.foodHaveStolen!!
-            totalFoodHaveEatten += animal.foodHaveEatten!!
-            totalConsumeSpeed += animal.consumeSpeed!!
-        }
-        // 自己的小鸡每小时消耗的饲料g数
-        val  foodConsumePerHour = ownerAnimal.consumeSpeed!! * 60 * 60
-        Log.runtime(
-            TAG,
-            "加速卡内部计算⏩[totalConsumeSpeed=$totalConsumeSpeed, totalFoodHaveEatten=$totalFoodHaveEatten, limit=$foodInTroughLimitCurrent]"
-        )
-        if (totalConsumeSpeed <= 0) return false
-        /* 修改为剩余时间大于自定义remainingTime分钟则使用加速卡，也就是说，当你界面上看到的多久之后吃完。目前的逻辑是小于60分钟则不使用加速卡
-            这可以避免损失部分时间，但是不利于一次性完成所有任务，因此可以自定义剩余时间，比如设置剩余时间为40（分钟）时，在饲料吃完剩余时间在40
-            分钟以上时，比如剩余41分钟，则直接使用加速卡，并进行后续逻辑（把加速卡用完、再游戏改分、再抽抽乐）；但是如果剩余时间是39分钟，则不使用
-            加速卡，需等待饲料吃完再次投喂后进入加速卡判断模块继续使用加速卡。
-            剩余时间的设置在软件设置里；值为1-59,设置其他值则默认是原逻辑，即60分钟内的不加速。
-         */
-        var isUseAccelerateTool = false
-        var remainingTimeValue = remainingTime.value
-        if (remainingTimeValue !in 1..<60){
-            remainingTimeValue = 60
-            Log.farm("连续使用加速卡加速的剩余时间设置有误，正确值1-59,现不加速剩余时间为1个小时内的饲料")
-        }
-        // 剩余饲料量应该根据当前吃饲料的总速度 * 剩余时间原计算逻辑是错误的，总速度就是自己的鸡+偷吃的鸡
-        var remainingFood = currentCountdown * totalConsumeSpeed
-        /* 加速卡逻辑应该是消耗自己小鸡1个小时的食物消耗量，这个量只取决于自己小鸡的食物消耗速度，大约38g左右；
-            计算：foodConsumeSpeed（g/s） * 3600 (g)
-            因此对于不足一个小时/指定大于剩余时间的加速应该理解为剩余饲料大于这个指定时间的自己小鸡的食物消耗量，
-            这种情况下即使有多只偷吃小鸡时也可以按照设置的剩余时间（remainingTime）正确的把加速卡连续使用光。
-            也就是说，即使有多只鸡在偷吃/工作，界面上显示还有remainingTime分钟吃完，那使用加速卡也可以加速掉
-            剩余食物，然后再次投喂
-         */
-        /* 1. 定义一个用于记录退出原因的变量，是为了在exitReason == "CONDITION_NOT_MET"，在小鸡饲料剩余时间不足设置
-            的remainingTime时进行日志打印，如设置的是40分钟，但是饲料剩余只有30分钟，那打印一下为什么没有把加速卡用完。
-         */
+    private suspend fun feedFriend() = friendTask.feedFriend()
 
-        var exitReason = "CONDITION_NOT_MET"
-        while (remainingFood >= remainingTimeValue / 60.0 * foodConsumePerHour ) {
-            // 检查本地计数器上限，防止无限使用
-            if (!Status.canUseAccelerateTool()) {
-                Log.runtime(TAG, "加速卡内部⏩已达到本地使用上限(8次)，停止使用")
-                Status.setFlagToday("farm::accelerateLimit")
-                exitReason = "REACHED_LIMIT"
-                break
-            }
-            // 可选条件：若勾选“仅心情满值时加速”，且当前心情不为 100，则跳出
-            if ((useAccelerateToolWhenMaxEmotion!!.value && finalScore != 100.0)) {
-                exitReason = "EMOTION_NOT_MAX"
-                break
-            }
-            if (useFarmTool(ownerFarmId, ToolType.ACCELERATETOOL)) {
-                // 用了一张加速卡，那剩余饲料减少自己小鸡1个小时的饲料消耗量，如前述38g左右
-                remainingFood -= foodConsumePerHour
-                isUseAccelerateTool = true
-                Status.useAccelerateTool()
-                val timeLeft = remainingFood / totalConsumeSpeed
-                if (timeLeft >= 0.0){
-                    Log.farm("使用了1张加速卡⏩ 预估剩余时间: ${(timeLeft/60).toInt()} 分钟")
-                    // 打印用了几张加速卡
-                    Log.farm("今日已使用${Status.INSTANCE.useAccelerateToolCount}张加速卡")
-                    delay(1000)
-                } else{
-                    /* timeLeft也就是饲料剩余时间，小于0则说明饲料吃完了，直接进行投喂，这样可以在一次任务里完成加速
-                        卡的使用。如果加速后吃完了，尝试补喂并刷新倒计时。等待8秒是为了防止计算结果的细微差异引起投喂失败
-                     */
-                    Log.farm("使用加速卡后小鸡饲料吃完，等待8秒后尝试喂鸡")
-                    delay(8000)
-                    // 等8秒刷新一下小鸡状态，确认是真的处于饥饿状态
-                    syncAnimalStatus(ownerFarmId)
-                    if (AnimalFeedStatus.HUNGRY.name == ownerAnimal.animalFeedStatus) {
-                        if (feedAnimal(ownerFarmId)) {
-                            syncAnimalStatus(ownerFarmId)
-                            remainingFood = (countdown?.toDouble() ?: 0.0) * totalConsumeSpeed
-                            Log.farm("加速卡后投喂小鸡成功！")
-                            /* 使用加速卡后尝试领取饲料，因为连续使用加速卡会导致饲料缺口，连续使用8张加速卡，最多可
-                                能投喂两次，饲料减少360g,这显然会导致游戏改分的判断条件失败，这样就不能在一次软件运行
-                                过程中完成所有任务，所以需要根据条件领取饲料。领取逻辑是，游戏改分飞行赛2次可以通常
-                                得到180g饲料，我测试没有低于180g的时候，因此可以留180g不领，用飞行赛填补。打小鸡
-                                没有饲料奖励
-                             */
-                            // 判断游戏改分还没完成。按照我的设计，其实这里不用判断，因为任务顺序就是先加速->游戏改分
-                            if (!Status.hasFlagToday("farm::farmGameFinished")){
-                                if (foodStock < foodStockLimit - gameRewardMax!!.value) {
-                                    Log.farm("加速后已喂食，领取饲料奖励")
-                                    receiveFarmAwards()
-                                } else {
-                                    Log.farm("今天游戏改分还没有完成，预留${gameRewardMax!!.value}g的饲料剩余空间，目前饲料${foodStock}g，差${foodStockLimit - foodStock}g满饲料")
-                                }
-                            } else {
-                                Log.farm("加速后已喂食，领取饲料奖励")
-                                receiveFarmAwards()
-                            }
-                        } else {
-                            remainingFood = (countdown?.toDouble() ?: 0.0) * totalConsumeSpeed
-                            Log.farm("使用加速卡使饲料吃完，投喂小鸡失败！")
-                        }
-                    } else {
-                        // 如果再次同步发现小鸡不是饥饿状态，重新开始计算remainingFood
-                        remainingFood = (countdown?.toDouble() ?: 0.0) * totalConsumeSpeed
-                    }
-                }
-            } else {
-                Log.runtime(TAG, "加速卡内部⏩useFarmTool 返回失败，终止循环")
-                exitReason = "TOOL_USE_FAILED"
-                break
-            }
-            // 若未开启“连续使用”，只使用 1 次后退出
-            if (!useAccelerateToolContinue!!.value) {
-                exitReason = "SINGLE_USE_MODE"
-                break
-            }
-        }
-        // 这里打印没有连续使用8张加速卡的原因
-        when(exitReason){
-            "CONDITION_NOT_MET" -> Log.runtime("剩余可加速的时间少于设置的${remainingTimeValue}分钟，将在下次喂食后再次使用加速卡")
-            "SINGLE_USE_MODE" -> Log.runtime("开启了“仅在满状态使用加速卡")
-            "EMOTION_NOT_MAX" -> Log.runtime("开启了“仅心情满值时加速”，且当前心情不为 100")
-        }
-        Log.runtime(TAG, "加速卡内部⏩最终 isUseAccelerateTool=$isUseAccelerateTool")
-        return isUseAccelerateTool
-    }
-
-    private fun useFarmTool(targetFarmId: String?, toolType: ToolType): Boolean {
-        try {
-            var s = AntFarmRpcCall.listFarmTool()
-            var jo = JSONObject(s)
-            var memo = jo.getString("memo")
-            if (ResChecker.checkRes("$TAG[listFarmToolUse]", jo)) {
-                val jaToolList = jo.getJSONArray("toolList")
-                for (i in 0..<jaToolList.length()) {
-                    jo = jaToolList.getJSONObject(i)
-                    if (toolType.name == jo.getString("toolType")) {
-                        val toolCount = jo.getInt("toolCount")
-                        if (toolCount > 0) {
-                            if (toolType == ToolType.FENCETOOL && hasFence) {
-                                Log.runtime(TAG, "🛡️ 篱笆效果尚在（剩余${fenceCountDown/60}分钟），跳过重复使用")
-                                return false
-                            }
-                            var toolId = ""
-                            if (jo.has("toolId")) toolId = jo.getString("toolId")
-                            s = AntFarmRpcCall.useFarmTool(targetFarmId, toolId, toolType.name)
-                            jo = JSONObject(s)
-                            memo = jo.getString("memo")
-                            if (ResChecker.checkRes("$TAG[useFarmTool]", jo)) {
-                                Log.farm("使用了道具🎭[" + toolType.nickName() + "]#剩余" + (toolCount - 1) + "张")
-                                if (toolType == ToolType.FENCETOOL) {
-                                    hasFence = true
-                                    fenceCountDown = 86400
-                                }
-                                listFarmTool()
-                                return true
-                            } else {
-                                // 针对加速卡：当日达到上限(resultCode=3D16)后，设置当日标记，避免后续重复尝试
-                                val resultCode = jo.optString("resultCode")
-                                if (toolType == ToolType.ACCELERATETOOL && resultCode == "3D16") {
-                                    Status.setFlagToday("farm::accelerateLimit")
-                                }
-                                Log.runtime(memo)
-                            }
-                            Log.runtime(s)
-                        }
-                        break
-                    }
-                }
-            } else {
-                Log.runtime(memo)
-                Log.runtime(s)
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "useFarmTool err:",t)
-        }
-        return false
-    }
-
-    private suspend fun feedFriend() {
-        try {
-            val feedFriendAnimalMap: Map<String?, Int?> = feedFriendAnimalList!!.value
-            for (entry in feedFriendAnimalMap.entries) {
-                val userId: String = entry.key!!
-                val maxDailyCount: Int = entry.value!!
-
-                // 智能冲突避免：如果是自己的账号
-                if (userId == UserMap.currentUid) {
-                    if (feedAnimal!!.value) {
-                        // 已开启"自动喂小鸡" → 优先使用蹲点机制（更精准），跳过好友列表喂食
-                        Toast.show(
-                            "⚠️ 配置冲突提醒\n" +
-                                    "已开启「自动喂小鸡」，将使用蹲点机制（精准时间）\n" +
-                                    "好友列表中的自己（配置${maxDailyCount}次）已被忽略\n" +
-                                    "建议：无需在好友列表中添加自己"
-                        )
-                        continue
-                    } else {
-                        // 未开启"自动喂小鸡" → 使用好友列表机制（尊重次数限制）
-                        // 继续执行后续逻辑
-                    }
-                }
-
-                if (!Status.canFeedFriendToday(userId, maxDailyCount)) continue
-                val jo = JSONObject(AntFarmRpcCall.enterFarm(userId, userId))
-                delay(3 * 1000L) //延迟3秒
-                if (ResChecker.checkRes("$TAG[enterFarmFeedFriend]", jo)) {
-                    val subFarmVOjo = jo.getJSONObject("farmVO").getJSONObject("subFarmVO")
-                    val friendFarmId = subFarmVOjo.getString("farmId")
-                    val jaAnimals = subFarmVOjo.getJSONArray("animals")
-                    for (j in 0..<jaAnimals.length()) {
-                        val animalsjo = jaAnimals.getJSONObject(j)
-
-                        val masterFarmId = animalsjo.getString("masterFarmId")
-                        if (masterFarmId == friendFarmId) { //遍历到的鸡 如果在自己的庄园
-                            val animalStatusVO = animalsjo.getJSONObject("animalStatusVO")
-                            val animalInteractStatus =
-                                animalStatusVO.getString("animalInteractStatus") //动物互动状态
-                            val animalFeedStatus =
-                                animalStatusVO.getString("animalFeedStatus") //动物饲料状态
-                            if (AnimalInteractStatus.HOME.name == animalInteractStatus && AnimalFeedStatus.HUNGRY.name == animalFeedStatus) { //状态是饥饿 并且在庄园
-                                val user = UserMap.getMaskName(userId) //喂 给我喂
-                                if (foodStock < 180) {
-                                    if (unreceiveTaskAward > 0) {
-                                        Log.runtime(TAG, "✨还有待领取的饲料")
-                                        receiveFarmAwards() //先去领个饲料
-                                    }
-                                }
-                                //第二次检查
-                                if (foodStock >= 180) {
-                                    if (Status.hasFlagToday("farm::feedFriendLimit")) {
-                                        return
-                                    }
-                                    val feedFriendAnimaljo =
-                                        JSONObject(AntFarmRpcCall.feedFriendAnimal(friendFarmId))
-                                    if (ResChecker.checkRes("$TAG[feedFriendAnimal]", feedFriendAnimaljo)) {
-                                        foodStock = feedFriendAnimaljo.getInt("foodStock")
-                                        Log.farm("帮喂好友🥣[" + user + "]的小鸡[180g]#剩余" + foodStock + "g")
-                                        Status.feedFriendToday(
-                                            AntFarmRpcCall.farmId2UserId(
-                                                friendFarmId
-                                            )
-                                        )
-                                    } else {
-                                        Log.error(
-                                            TAG,
-                                            "😞喂[$user]的鸡失败$feedFriendAnimaljo"
-                                        )
-                                        Status.setFlagToday("farm::feedFriendLimit")
-                                        break
-                                    }
-                                } else {
-                                    Log.runtime(TAG, "😞喂鸡[$user]饲料不足")
-                                }
-                            }
-                            break
-                        }
-                    }
-                }else{
-                    val username=UserMap.getMaskName(userId)
-                    Log.error(TAG, "😞进入用户 $userId[$username] 的庄园失败> $jo")
-                }
-            }
-        } catch (e: CancellationException) {
-            // 协程取消异常必须重新抛出，不能吞掉
-            Log.runtime(TAG, "feedFriend 协程被取消")
-            throw e
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "feedFriendAnimal err:", t)
-        }
-    }
-
-
-    private fun notifyFriend() {
-        if (foodStock >= foodStockLimit) return
-        try {
-            var hasNext = false
-            var pageStartSum = 0
-            var s: String?
-            var jo: JSONObject
-            do {
-                s = AntFarmRpcCall.rankingList(pageStartSum)
-                // 检查空响应
-                if (s.isNullOrEmpty()) {
-                    Log.runtime(TAG, "notifyFriend.rankingList: 收到空响应，终止通知")
-                    break // 跳出do-while循环
-                }
-                jo = JSONObject(s)
-                var memo = jo.getString("memo")
-                if (ResChecker.checkRes("$TAG[rankingList]", jo)) {
-                    hasNext = jo.getBoolean("hasNext")
-                    val jaRankingList = jo.getJSONArray("rankingList")
-                    pageStartSum += jaRankingList.length()
-                    for (i in 0..<jaRankingList.length()) {
-                        jo = jaRankingList.getJSONObject(i)
-                        val userId = jo.getString("userId")
-                        val userName = UserMap.getMaskName(userId)
-                        var isNotifyFriend = notifyFriendList!!.value.contains(userId)
-                        if (notifyFriendType!!.value == NotifyFriendType.DONT_NOTIFY) {
-                            isNotifyFriend = !isNotifyFriend
-                        }
-                        if (!isNotifyFriend || userId == UserMap.currentUid) {
-                            continue
-                        }
-                        val starve =
-                            jo.has("actionType") && "starve_action" == jo.getString("actionType")
-                        if (jo.getBoolean("stealingAnimal") && !starve) {
-                            s = AntFarmRpcCall.enterFarm(userId, userId)
-                            // 循环内的空响应检查：静默跳过该好友，继续处理下一个
-                            if (s.isNullOrEmpty()) {
-                                continue // 跳过当前好友，处理下一个
-                            }
-                            jo = JSONObject(s)
-                            memo = jo.getString("memo")
-                            if (ResChecker.checkRes("$TAG[enterFarmNotify]", jo)) {
-                                jo = jo.getJSONObject("farmVO").getJSONObject("subFarmVO")
-                                val friendFarmId = jo.getString("farmId")
-                                val jaAnimals = jo.getJSONArray("animals")
-                                var notified = (notifyFriend!!.value)
-                                for (j in 0..<jaAnimals.length()) {
-                                    jo = jaAnimals.getJSONObject(j)
-                                    val animalId = jo.getString("animalId")
-                                    val masterFarmId = jo.getString("masterFarmId")
-                                    if (masterFarmId != friendFarmId && masterFarmId != ownerFarmId) {
-                                        if (notified) continue
-                                        jo = jo.getJSONObject("animalStatusVO")
-                                        notified =
-                                            notifyFriend(jo, friendFarmId, animalId, userName)
-                                    }
-                                }
-                            } else {
-                                Log.runtime(memo)
-                                Log.runtime(s)
-                            }
-                        }
-                    }
-                } else {
-                    Log.runtime(memo)
-                    Log.runtime(s)
-                }
-            } while (hasNext)
-            Log.runtime(TAG, "饲料剩余[" + foodStock + "g]")
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "notifyFriend err:",t)
-        }
-    }
-
-    private fun notifyFriend(
-        joAnimalStatusVO: JSONObject,
-        friendFarmId: String?,
-        animalId: String?,
-        user: String?
-    ): Boolean {
-        try {
-            if (AnimalInteractStatus.STEALING.name == joAnimalStatusVO.getString("animalInteractStatus") && AnimalFeedStatus.EATING.name == joAnimalStatusVO.getString(
-                    "animalFeedStatus"
-                )
-            ) {
-                val jo = JSONObject(AntFarmRpcCall.notifyFriend(animalId, friendFarmId))
-                if (ResChecker.checkRes("$TAG[notifyFriend]", jo)) {
-                    val rewardCount = jo.getDouble("rewardCount")
-                    if (jo.getBoolean("refreshFoodStock")) foodStock =
-                        jo.getDouble("finalFoodStock").toInt()
-                    else add2FoodStock(rewardCount.toInt())
-                    Log.farm("通知好友📧[" + user + "]被偷吃#奖励" + rewardCount + "g")
-                    return true
-                }
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "notifyFriend err:", t)
-        }
-        return false
-    }
+    private fun notifyFriend() = friendTask.notifyFriend()
 
     /**
      * 解析同步响应状态
@@ -2830,7 +2313,7 @@ class AntFarm : ModelTask() {
         var time: String? = null
     }
 
-    private class FarmTool {
+    internal class FarmTool {
         var toolType: ToolType? = null
         var toolId: String? = null
         var toolCount: Int = 0
