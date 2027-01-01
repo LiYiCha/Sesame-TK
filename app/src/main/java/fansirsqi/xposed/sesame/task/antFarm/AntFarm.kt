@@ -231,7 +231,7 @@ class AntFarm : ModelTask() {
     internal var notifyFriendType: ChoiceModelField? = null
     internal var notifyFriendList: SelectModelField? = null
     private var acceptGift: BooleanModelField? = null
-    private var visitFriendList: SelectAndCountModelField? = null
+    internal var visitFriendList: SelectAndCountModelField? = null
     private var chickenDiary: BooleanModelField? = null
     private var diaryTietie: BooleanModelField? = null
     private var collectChickenDiary: ChoiceModelField? = null
@@ -1998,86 +1998,9 @@ class AntFarm : ModelTask() {
     /**
      * 送麦子
      */
-    private suspend fun visit() {
-        try {
-            val map: Map<String?, Int?> = visitFriendList!!.value
-            if (map.isEmpty()) return
-            val currentUid = UserMap.currentUid
-            for (entry in map.entries) {
-                val userId: String = entry.key!!
-                val count: Int = entry.value!!
-                // 跳过自己和非法数量
-                if (userId == currentUid || count <= 0) continue
-                // 限制最大访问次数
-                val visitCount = min(count, 3)
-                // 如果今天还可以访问
-                if (Status.canVisitFriendToday(userId, visitCount)) {
-                    val remaining = visitFriend(userId, visitCount)
-                    if (remaining > 0) {
-                        Status.visitFriendToday(userId, remaining)
-                    }
-                }
-            }
-        } catch (e: CancellationException) {
-            // 协程取消异常必须重新抛出，不能吞掉
-            Log.runtime(TAG, "visit 协程被取消")
-            throw e
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "visit err:",t)
-        }
-    }
+    private suspend fun visit() = friendTask.visit()
 
-
-    private suspend fun visitFriend(userId: String?, count: Int): Int {
-        var visitedTimes = 0
-        try {
-            var jo = JSONObject(AntFarmRpcCall.enterFarm(userId, userId))
-            if (ResChecker.checkRes("$TAG[enterFarmVisit]", jo)) {
-                val farmVO = jo.getJSONObject("farmVO")
-                foodStock = farmVO.getInt("foodStock")
-                val subFarmVO = farmVO.getJSONObject("subFarmVO")
-                if (subFarmVO.optBoolean("visitedToday", true)) return 3
-                val farmId = subFarmVO.getString("farmId")
-                for (i in 0..<count) {
-                    if (foodStock < 10) break
-                    jo = JSONObject(AntFarmRpcCall.visitFriend(farmId))
-                    if (ResChecker.checkRes("$TAG[visitFriend]", jo)) {
-                        foodStock = jo.getInt("foodStock")
-                        Log.farm("赠送麦子🌾[" + UserMap.getMaskName(userId) + "]#" + jo.getInt("giveFoodNum") + "g")
-                        visitedTimes++
-                        if (jo.optBoolean("isReachLimit")) {
-                            Log.runtime(
-                                TAG,
-                                "今日给[" + UserMap.getMaskName(userId) + "]送麦子已达上限"
-                            )
-                            visitedTimes = 3
-                            break
-                        }
-                    }
-                    delay(800L)
-                }
-            }
-        } catch (e: CancellationException) {
-            // 协程取消异常必须重新抛出，不能吞掉
-            Log.runtime(TAG, "visitFriend 协程被取消")
-            throw e
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "visitFriend err:",t)
-        }
-        return visitedTimes
-    }
-
-    private fun acceptGift() {
-        try {
-            val jo = JSONObject(AntFarmRpcCall.acceptGift())
-            if (ResChecker.checkRes("$TAG[acceptGift]", jo)) {
-                val receiveFoodNum = jo.getInt("receiveFoodNum")
-                Log.farm("收取麦子🌾[" + receiveFoodNum + "g]")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "acceptGift err:",t)
-        }
-    }
+    private fun acceptGift() = friendTask.acceptGift()
 
     /** 小鸡日记（已抽离至 AntFarmDiaryTask） */
     private suspend fun doChickenDiary() {

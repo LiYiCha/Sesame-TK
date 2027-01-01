@@ -8,6 +8,7 @@ import fansirsqi.xposed.sesame.util.maps.UserMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import kotlin.math.min
 
 /**
  * 帮喂好友小鸡与通知好友被偷吃任务执行器。
@@ -210,4 +211,86 @@ internal class AntFarmFriendTask(private val host: AntFarm) {
         }
         return false
     }
+
+    suspend fun visit() {
+        try {
+            val map: Map<String?, Int?> = host.visitFriendList!!.value
+            if (map.isEmpty()) return
+            val currentUid = UserMap.currentUid
+            for (entry in map.entries) {
+                val userId: String = entry.key!!
+                val count: Int = entry.value!!
+                // 跳过自己和非法数量
+                if (userId == currentUid || count <= 0) continue
+                // 限制最大访问次数
+                val visitCount = min(count, 3)
+                // 如果今天还可以访问
+                if (Status.canVisitFriendToday(userId, visitCount)) {
+                    val remaining = visitFriend(userId, visitCount)
+                    if (remaining > 0) {
+                        Status.visitFriendToday(userId, remaining)
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            // 协程取消异常必须重新抛出，不能吞掉
+            Log.runtime(TAG, "visit 协程被取消")
+            throw e
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "visit err:",t)
+        }
+    }
+
+
+    private suspend fun visitFriend(userId: String?, count: Int): Int {
+        var visitedTimes = 0
+        try {
+            var jo = JSONObject(AntFarmRpcCall.enterFarm(userId, userId))
+            if (ResChecker.checkRes("$TAG[enterFarmVisit]", jo)) {
+                val farmVO = jo.getJSONObject("farmVO")
+                AntFarm.foodStock = farmVO.getInt("foodStock")
+                val subFarmVO = farmVO.getJSONObject("subFarmVO")
+                if (subFarmVO.optBoolean("visitedToday", true)) return 3
+                val farmId = subFarmVO.getString("farmId")
+                for (i in 0..<count) {
+                    if (AntFarm.foodStock < 10) break
+                    jo = JSONObject(AntFarmRpcCall.visitFriend(farmId))
+                    if (ResChecker.checkRes("$TAG[visitFriend]", jo)) {
+                        AntFarm.foodStock = jo.getInt("foodStock")
+                        Log.farm("赠送麦子🌾[" + UserMap.getMaskName(userId) + "]#" + jo.getInt("giveFoodNum") + "g")
+                        visitedTimes++
+                        if (jo.optBoolean("isReachLimit")) {
+                            Log.runtime(
+                                TAG,
+                                "今日给[" + UserMap.getMaskName(userId) + "]送麦子已达上限"
+                            )
+                            visitedTimes = 3
+                            break
+                        }
+                    }
+                    delay(800L)
+                }
+            }
+        } catch (e: CancellationException) {
+            // 协程取消异常必须重新抛出，不能吞掉
+            Log.runtime(TAG, "visitFriend 协程被取消")
+            throw e
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "visitFriend err:",t)
+        }
+        return visitedTimes
+    }
+
+    fun acceptGift() {
+        try {
+            val jo = JSONObject(AntFarmRpcCall.acceptGift())
+            if (ResChecker.checkRes("$TAG[acceptGift]", jo)) {
+                val receiveFoodNum = jo.getInt("receiveFoodNum")
+                Log.farm("收取麦子🌾[" + receiveFoodNum + "g]")
+            }
+        } catch (t: Throwable) {
+            Log.printStackTrace(TAG, "acceptGift err:",t)
+        }
+    }
+
 }

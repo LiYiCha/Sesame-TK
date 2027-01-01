@@ -827,182 +827,27 @@ object EnergyWaitingManager {
         return waitingTasks.size
     }
 
-    /**
-     * 获取蹲点任务详细状态（仅显示最近的3个）
-     */
-    fun getWaitingTasksStatus(): String {
-        val currentTime = System.currentTimeMillis()
-        if (waitingTasks.isEmpty()) {
-            return "无蹲点任务"
-        }
+    /** 获取蹲点任务详细状态（已抽离至 EnergyWaitingMaintenance） */
+    fun getWaitingTasksStatus(): String = EnergyWaitingMaintenance.formatWaitingTasksStatus(waitingTasks)
 
-        val statusBuilder = StringBuilder()
-        val sortedTasks = waitingTasks.values.sortedBy { it.produceTime }
-        val displayCount = minOf(3, sortedTasks.size)
+    /** 重新验证所有蹲点任务的有效性（已抽离至 EnergyWaitingMaintenance） */
+    private fun revalidateAllWaitingTasks() =
+        EnergyWaitingMaintenance.revalidateAllWaitingTasks(TAG, managerScope, taskMutex, waitingTasks)
 
-//        statusBuilder.append("蹲点任务状态 (${waitingTasks.size}个，显示最近${displayCount}个):\n")
-
-        sortedTasks.take(displayCount).forEach { task ->
-            val status = formatTimeStatus(currentTime, task.produceTime)
-            val executeTime = TimeUtil.getCommonDate(task.produceTime)
-
-            val protectionEndTime = task.getProtectionEndTime()
-            val hasProtection = protectionEndTime > currentTime
-            val protectionInfo = if (hasProtection) {
-                val protectionStatus = formatTimeStatus(currentTime, protectionEndTime)
-                " (保护${protectionStatus.removePrefix("剩余")})"
-            } else {
-                ""
-            }
-
-            statusBuilder.append("  - [${task.userName}] 球[${task.bubbleId}] $status$protectionInfo → $executeTime\n")
-        }
-
-        if (sortedTasks.size > displayCount) {
-            statusBuilder.append("  ... 还有${sortedTasks.size - displayCount}个任务")
-        }
-
-        return statusBuilder.toString().trimEnd()
-    }
-
-    /**
-     * 重新验证所有蹲点任务的有效性（第2层防护）
-     * 适用于管理器启动或任务恢复后的场景，确保移除已有保护罩覆盖的任务
-     */
-    private fun revalidateAllWaitingTasks() {
-        managerScope.launch {
-            taskMutex.withLock {
-                if (waitingTasks.isEmpty()) {
-//                    Log.runtime(TAG, "无需验证：当前无蹲点任务")
-                    return@withLock
-                }
-
-                val tasksToRevalidate = waitingTasks.values.toList()
-                val tasksToRemove = mutableListOf<String>()
-
-//                Log.runtime(TAG, "🔄 开始重新验证${tasksToRevalidate.size}个蹲点任务...")
-
-                tasksToRevalidate.forEach { task ->
-                    try {
-                        // 自己的账号：无论是否有保护罩都保留（到时间后直接收取）
-                        if (task.isSelf()) {
-                            Log.runtime(TAG, "  ⭐️ 保留[${task.getUserTypeTag()}${task.userName}]球[${task.bubbleId}]：到时间直接收取")
-                            return@forEach
-                        }
-
-                        // 好友账号：重新查询用户主页以获取最新的保护罩状态
-                        val userHomeResponse = AntForestRpcCall.queryFriendHomePage(task.userId, task.fromTag)
-
-                        if (userHomeResponse.isNullOrEmpty()) {
-                            Log.runtime(TAG, "  验证[${task.getUserTypeTag()}${task.userName}]：无法获取主页信息，保留任务")
-                            return@forEach
-                        }
-
-                        val userHomeObj = JSONObject(userHomeResponse)
-
-                        // 好友账号：如果保护罩覆盖能量成熟期则移除
-                        if (ForestUtil.shouldSkipWaitingDueToProtection(userHomeObj, task.produceTime)) {
-                            val protectionEndTime = ForestUtil.getProtectionEndTime(userHomeObj)
-                            val timeDifference = protectionEndTime - task.produceTime
-                            val formattedTimeDifference = formatTime(timeDifference)
-
-                            Log.runtime(
-                                TAG,
-                                "  ❌ 移除[${task.getUserTypeTag()}${task.userName}]球[${task.bubbleId}]：保护罩覆盖能量成熟期($formattedTimeDifference)"
-                            )
-                            tasksToRemove.add(task.taskId)
-                        } else {
-                            Log.runtime(TAG, "  ✅ 保留[${task.getUserTypeTag()}${task.userName}]球[${task.bubbleId}]：可正常收取")
-                        }
-
-                        // 添加短暂延迟，避免请求过快
-                        delay(200)
-                    } catch (e: Exception) {
-                        Log.runtime(TAG, "  验证任务[${task.taskId}]时出错: ${e.message}，保留任务")
-                    }
-                }
-
-                // 批量移除无效任务
-                tasksToRemove.forEach { taskId ->
-                    waitingTasks.remove(taskId)
-                }
-
-                val validCount = tasksToRevalidate.size - tasksToRemove.size
-                if (tasksToRemove.isNotEmpty()) {
-                    Log.runtime(TAG, "🧹 验证完成：移除${tasksToRemove.size}个无效任务，保留${validCount}个有效任务")
-                    EnergyWaitingPersistence.saveTasks(waitingTasks) // 保存更新
-                } else {
-                    Log.runtime(TAG, "✅ 验证完成：所有${validCount}个任务均有效")
-                }
-            }
-        }
-    }
-
-    /**
-     * 格式化时间为人性化的字符串
-     * @param milliseconds 毫秒数
-     * @return 格式化后的时间字符串
-     */
     private fun formatTime(milliseconds: Long): String = EnergyWaitingFormatters.formatTime(milliseconds)
 
     private fun formatTimeStatus(currentTime: Long, targetTime: Long): String =
         EnergyWaitingFormatters.formatTimeStatus(currentTime, targetTime)
 
-    /**
-     * 从持久化存储恢复蹲点任务（内部方法）
-     */
-    private fun restoreTasksFromPersistence() {
-        managerScope.launch {
-            try {
-                // 延迟5秒，确保主任务和回调已初始化
-                delay(5000)
-
-                // 加载持久化的任务
-                val loadedTasks = EnergyWaitingPersistence.loadTasks()
-
-                if (loadedTasks.isEmpty()) {
-//                    Log.runtime(TAG, "持久化存储中无任务需要恢复")
-                    return@launch
-                }
-
-//                Log.runtime(TAG, "🔄 从持久化存储恢复${loadedTasks.size}个蹲点任务...")
-
-                // 验证并重新添加任务
-                val restoredCount = EnergyWaitingPersistence.validateAndRestoreTasks(loadedTasks) { task ->
-                    taskMutex.withLock {
-                        try {
-                            // 检查任务是否已经存在（避免重复添加）
-                            if (waitingTasks.containsKey(task.taskId)) {
-                                //Log.runtime(TAG, "任务[${task.taskId}]已存在，跳过重复添加")
-                                return@withLock false
-                            }
-
-                            // 添加任务到内存
-                            waitingTasks[task.taskId] = task
-
-                            // 启动蹲点协程
-                            startPreciseWaitingCoroutine(task)
-
-                            true
-                        } catch (e: Exception) {
-                            Log.error(TAG, "恢复任务[${task.taskId}]失败: ${e.message}")
-                            false
-                        }
-                    }
-                }
-
-                if (restoredCount > 0) {
-//                    Log.runtime(TAG, "✅ 成功恢复${restoredCount}个蹲点任务，避免重新遍历好友")
-                    // 保存更新后的任务列表
-                    EnergyWaitingPersistence.saveTasks(waitingTasks)
-                }
-
-            } catch (e: Exception) {
-                Log.error(TAG, "恢复蹲点任务失败: ${e.message}")
-                Log.printStackTrace(TAG, e)
-            }
-        }
-    }
+    /** 从持久化存储恢复蹲点任务（已抽离至 EnergyWaitingMaintenance） */
+    private fun restoreTasksFromPersistence() =
+        EnergyWaitingMaintenance.restoreTasksFromPersistence(
+            TAG,
+            managerScope,
+            taskMutex,
+            waitingTasks,
+            ::startPreciseWaitingCoroutine
+        )
 
     init {
         // 启动定期清理任务
