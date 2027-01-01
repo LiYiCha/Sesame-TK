@@ -87,7 +87,7 @@ import kotlin.math.min
 class AntForest : ModelTask(), EnergyCollectCallback {
     private val taskCount = AtomicInteger(0)
     private val isEnergyLoopRunning = AtomicBoolean(false)
-    private var selfId: String? = null
+    internal var selfId: String? = null
     private var tryCountInt: Int? = null
     private var retryIntervalInt: Int? = null
     private var collectIntervalEntity: IntervalLimit? = null
@@ -97,19 +97,19 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 双击卡结束时间
      */
     @Volatile
-    private var doubleEndTime: Long = 0
+    internal var doubleEndTime: Long = 0
 
     /**
      * 隐身卡结束时间
      */
     @Volatile
-    private var stealthEndTime: Long = 0
+    internal var stealthEndTime: Long = 0
 
     /**
      * 保护罩结束时间
      */
     @Volatile
-    private var shieldEndTime: Long = 0
+    internal var shieldEndTime: Long = 0
 
     /**
      * 炸弹卡结束时间
@@ -121,7 +121,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 1.1倍能量卡结束时间
      */
     @Volatile
-    private var robExpandCardEndTime: Long = 0
+    internal var robExpandCardEndTime: Long = 0
 
     /** 背包缺卡后的短时退避截止时间，避免收集每个好友时重复查询背包与首页 */
     @Volatile
@@ -170,15 +170,15 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     private var queryInterval: StringModelField? = null // 查询间隔时间
     private var collectInterval: StringModelField? = null // 收取间隔时间
     private var doubleCollectInterval: StringModelField? = null // 双击间隔时间
-    private var doubleCard: ChoiceModelField? = null // 双击卡类型选择
+    internal var doubleCard: ChoiceModelField? = null // 双击卡类型选择
     private var doubleCardTime: ListJoinCommaToStringModelField? = null // 双击卡使用时间列表
     var doubleCountLimit: IntegerModelField? = null // 双击卡使用次数限制
 
-    private var doubleCardConstant: BooleanModelField? = null // 双击卡永动机
+    internal var doubleCardConstant: BooleanModelField? = null // 双击卡永动机
     private var stealthCard: ChoiceModelField? = null // 隐身卡
-    private var stealthCardConstant: BooleanModelField? = null // 隐身卡永动机
-    private var shieldCard: ChoiceModelField? = null // 保护罩
-    private var shieldCardConstant: BooleanModelField? = null // 限时保护永动机
+    internal var stealthCardConstant: BooleanModelField? = null // 隐身卡永动机
+    internal var shieldCard: ChoiceModelField? = null // 保护罩
+    internal var shieldCardConstant: BooleanModelField? = null // 限时保护永动机
     private var helpFriendCollectType: ChoiceModelField? = null
     private var helpFriendCollectList: SelectModelField? = null
 
@@ -187,7 +187,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     // 显示背包内容
     private var showBagList: BooleanModelField? = null
 
-    private var vitalityExchangeList: SelectAndCountModelField? = null
+    internal var vitalityExchangeList: SelectAndCountModelField? = null
     private var returnWater33: IntegerModelField? = null
     private var returnWater18: IntegerModelField? = null
     private var returnWater10: IntegerModelField? = null
@@ -204,10 +204,10 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     private var greenRent: BooleanModelField? = null
     private var combineAnimalPiece: BooleanModelField? = null
     private var consumeAnimalProp: BooleanModelField? = null
-    private var whoYouWantToGiveTo: SelectModelField? = null
+    internal var whoYouWantToGiveTo: SelectModelField? = null
     private var dailyCheckIn: BooleanModelField? = null //青春特权签到
     private var bubbleBoostCard: ChoiceModelField? = null //加速卡
-    private var youthPrivilege: BooleanModelField? = null //青春特权 森林道具
+    internal var youthPrivilege: BooleanModelField? = null //青春特权 森林道具
     private var ecoLife: BooleanModelField? = null
     private var ecoLifeTime: StringModelField? = null // 绿色行动执行时间
     private var giveProp: BooleanModelField? = null
@@ -274,8 +274,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     )
     private val random = Random()
 
-    private var cachedBagObject: JSONObject? = null
-    private var lastQueryPropListTime: Long = 0
+    private val propManager by lazy { AntForestPropManager(this) }
 
     // {{接口定义：收自己能量的方式 }}
     interface CollectSelfType {
@@ -1444,33 +1443,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
         }
     }
 
-    private fun handleVitalityExchange() {
-        try {
-//            JSONObject bag = getBag();
-
-            Vitality.initVitality("SC_ASSETS")
-            val exchangeList = vitalityExchangeList!!.value
-            //            Map<String, Integer> maxLimitList = vitalityExchangeMaxList.value;
-            for (entry in exchangeList.entries) {
-                val skuId = entry.key
-                val count = entry.value
-                if (count == null || count <= 0) {
-                    Log.runtime(TAG, "无效的count值: skuId=$skuId, count=$count")
-                    continue
-                }
-                // 处理活力值兑换
-                while (Status.canVitalityExchangeToday(skuId, count)) {
-                    if (!Vitality.handleVitalityExchange(skuId)) {
-                        Log.runtime(TAG, "活力值兑换失败: " + getNameById(skuId))
-                        break
-                    }
-                    GlobalThreadPools.sleepCompat(1000L)
-                }
-            }
-        } catch (t: Throwable) {
-            handleException("handleVitalityExchange", t)
-        }
-    }
+    private fun handleVitalityExchange() = propManager.handleVitalityExchange()
 
     private fun notifyMain() {
         if (taskCount.decrementAndGet() < 1) {
@@ -1485,7 +1458,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      *
      * @return 用户的主页信息，如果发生错误则返回null。
      */
-    private fun querySelfHome(): JSONObject? {
+    internal fun querySelfHome(): JSONObject? {
         var userHomeObj: JSONObject? = null
         try {
             val start = System.currentTimeMillis()
@@ -1560,40 +1533,12 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 检查并处理6秒拼手速逻辑（每天主动执行一次）
      */
     private fun checkAndHandleWhackMole() {
-        try {
-            // 获取当前选择的索引 (0, 1, 或 2)
-            val modeIndex = whackMoleMode?.value ?: 0
-
-            // 如果索引为 0 (关闭)，直接返回
-            if (modeIndex == 0) return
-
-            // 检查执行时间
-            val targetTime = whackMoleTime?.value ?: "0820"
-            if (TaskTimeChecker.isTimeReached(targetTime, "0820")) {
-
-                val whackMoleFlag = "forest::whackMole::executed"
-                if (Status.hasFlagToday(whackMoleFlag)) return
-
-                // 根据索引匹配模式
-                when (modeIndex) {
-                    1 -> { // 兼容模式
-                        Log.runtime(TAG, "🎮 触发拼手速任务: 兼容模式")
-                        WhackMole.setTotalGames(1)
-                        WhackMole.setMoleCount(whackMoleMoleCount?.value ?: 15)
-                        WhackMole.start(WhackMole.Mode.COMPATIBLE)
-                    }
-
-                    2 -> { // 激进模式
-                        Log.runtime(TAG, "🎮 触发拼手速任务: 激进模式")
-                        val configGames = whackMoleGames?.value ?: 5
-                        WhackMole.setTotalGames(configGames)
-                        WhackMole.start(WhackMole.Mode.AGGRESSIVE)
-                    }
-                }
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, t)
-        }
+        AntForestGamesTask.checkAndHandleWhackMole(
+            modeIndex = whackMoleMode?.value ?: 0,
+            targetTime = whackMoleTime?.value ?: "0820",
+            moleCount = whackMoleMoleCount?.value ?: 15,
+            configGames = whackMoleGames?.value ?: 5
+        )
     }
 
     /**
@@ -2964,7 +2909,7 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 更新使用中的的道具剩余时间
      */
     @Throws(JSONException::class)
-    private fun updateSelfHomePage() {
+    internal fun updateSelfHomePage() {
         val s = AntForestRpcCall.queryHomePage()
         GlobalThreadPools.sleepCompat(100)
         val joHomePage = JSONObject(s)
@@ -3158,285 +3103,17 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 限时 CR20230517000497  CR20230516000370  166
      * 永久 CR20230517000497  CR20230516000371  500
      */
-    private fun exchangeEnergyShield(): Boolean {
-        val spuId = "CR20230517000497"
-        val skuId = "CR20230516000370"
-        if (!Status.canVitalityExchangeToday(skuId, 1)) {
-            return false
-        }
-        return Vitality.VitalityExchange(spuId, skuId, "保护罩")
-    }
+    private fun exchangeEnergyShield(): Boolean = propManager.exchangeEnergyShield()
 
-    /**
-     * 兑换隐身卡
-     */
-    private fun exchangeStealthCard(): Boolean {
-        val skuId = "SK20230521000206"
-        val spuId = "SP20230521000082"
-        if (!Status.canVitalityExchangeToday(skuId, 1)) {
-            return false
-        }
-        return Vitality.VitalityExchange(spuId, skuId, "隐身卡")
-    }
+    private fun exchangeStealthCard(): Boolean = propManager.exchangeStealthCard()
 
-    /**
-     * 兑换双击卡
-     * 优先兑换31天双击卡，失败后尝试限时双击卡
-     */
-    private fun exchangeDoubleCard(): Boolean {
-        // 尝试兑换31天双击卡
-        if (Vitality.handleVitalityExchange("SK20240805004754")) {
-            return true
-        }
-        // 失败后尝试兑换限时双击卡
-        return Vitality.handleVitalityExchange("CR20230516000363")
-    }
+    private fun exchangeDoubleCard(): Boolean = propManager.exchangeDoubleCard()
 
-    /**
-     * 执行当天森林签到任务
-     *
-     * @param forestSignVOList 森林签到列表
-     * @return 获得的能量，如果签到失败或已签到则返回 0
-     */
-    private fun dailyTask(forestSignVOList: JSONArray): Int {
-        try {
-            val forestSignVO = forestSignVOList.getJSONObject(0)
-            val currentSignKey = forestSignVO.getString("currentSignKey") // 当前签到的 key
-            val signId = forestSignVO.getString("signId") // 签到ID
-            val sceneCode = forestSignVO.getString("sceneCode") // 场景代码
-            val signRecords = forestSignVO.getJSONArray("signRecords") // 签到记录
-            for (i in 0..<signRecords.length()) { //遍历签到记录
-                val signRecord = signRecords.getJSONObject(i)
-                val signKey = signRecord.getString("signKey")
-                val awardCount = signRecord.optInt("awardCount", 0)
-                if (signKey == currentSignKey && !signRecord.getBoolean("signed")) {
-                    val joSign = JSONObject(
-                        AntForestRpcCall.antiepSign(
-                            signId,
-                            UserMap.currentUid,
-                            sceneCode
-                        )
-                    )
-                    GlobalThreadPools.sleepCompat(300) // 等待300毫秒
-                    if (ResChecker.checkRes(TAG + "森林签到失败:", joSign)) {
-                        Log.forest("森林签到📆成功")
-                        return awardCount
-                    }
-                    break
-                }
-            }
-            return 0 // 如果没有签到，则返回 0
-        } catch (e: Exception) {
-            Log.printStackTrace(e)
-            return 0
-        }
-    }
+    private fun dailyTask(forestSignVOList: JSONArray): Int =
+        AntForestTaskRewardTask.dailyTask(forestSignVOList)
 
-    /**
-     * 森林任务:
-     * 逛目标应用会员,去森林寻宝抽1t能量
-     * 防治荒漠化和干旱日,给随机好友一键浇水
-     * 开通高德活动领,去吉祥林许个愿
-     * 逛森林集市得能量,逛一逛618会场
-     * 逛一逛点淘得红包,去一淘签到领红包
-     */
-    private fun receiveTaskAward() {
-        try {
-            // 使用统一的任务黑名单管理器，包含默认黑名单和用户自定义黑名单
-            while (true) {
-                var doubleCheck = false // 标记是否需要再次检查任务
-                val s = AntForestRpcCall.queryTaskList() // 查询任务列表
-                val jo = JSONObject(s) // 解析响应为 JSON 对象
-
-                if (!ResChecker.checkRes(TAG + "查询森林任务失败:", jo)) {
-                    Log.runtime(jo.getString("resultDesc")) // 记录失败描述
-                    //Log.runtime(s) // 打印响应内容
-                    break
-                }
-                // 提取森林任务列表
-                val forestSignVOList = jo.getJSONArray("forestSignVOList")
-                var sumawardCount = 0
-                val dailyawardCount = dailyTask(forestSignVOList) // 执行每日任务
-                sumawardCount += dailyawardCount
-
-                // 提取森林任务
-                val forestTasksNew = jo.optJSONArray("forestTasksNew")
-                if (forestTasksNew == null || forestTasksNew.length() == 0) {
-                    break // 如果没有新任务，则返回
-                }
-
-                // 遍历任务
-                for (i in 0..<forestTasksNew.length()) {
-                    val forestTask = forestTasksNew.getJSONObject(i)
-                    val taskInfoList = forestTask.getJSONArray("taskInfoList") // 获取任务信息列表
-
-                    for (j in 0..<taskInfoList.length()) {
-                        val taskInfo = taskInfoList.getJSONObject(j)
-                        val taskBaseInfo = taskInfo.getJSONObject("taskBaseInfo") // 获取任务基本信息
-                        val taskType = taskBaseInfo.getString("taskType") // 获取任务类型
-                        val sceneCode = taskBaseInfo.getString("sceneCode") // 获取场景代码
-                        val taskStatus = taskBaseInfo.getString("taskStatus") // 获取任务状态
-
-                        val bizInfo = JSONObject(taskBaseInfo.getString("bizInfo")) // 获取业务信息
-                        val taskTitle = bizInfo.optString("taskTitle", taskType) // 获取任务标题
-
-                        val taskRights = JSONObject(taskInfo.getString("taskRights")) // 获取任务权益
-                        val awardCount = taskRights.optInt("awardCount", 0) // 获取奖励数量
-
-                        // 判断任务状态
-                        if (TaskStatus.FINISHED.name == taskStatus) {
-                            // 领取任务奖励
-                            val joAward = JSONObject(
-                                AntForestRpcCall.receiveTaskAward(
-                                    sceneCode,
-                                    taskType
-                                )
-                            ) // 领取奖励请求
-                            if (ResChecker.checkRes(TAG + "领取森林任务奖励失败:", joAward)) {
-                                Log.forest("森林奖励🎖️[" + taskTitle + "]# " + awardCount + "活力值")
-                                sumawardCount += awardCount
-                                doubleCheck = true // 标记需要重新检查任务
-                            } else {
-                                Log.error(TAG, "领取失败: $taskTitle") // 记录领取失败信息
-                                Log.error(joAward.toString()) // 打印奖励响应
-                            }
-                            GlobalThreadPools.sleepCompat(500)
-                        } else if (TaskStatus.TODO.name == taskStatus) {
-                            // 跳过已在黑名单中的任务（支持任务Code与任务中文名称过滤）
-                            if (TaskBlacklist.isTaskInBlacklist(taskType) || TaskBlacklist.isTaskInBlacklist(taskTitle)) continue
-                            // 执行待完成任务
-                            val bizKey = sceneCode + "_" + taskType
-                            val count = forestTaskTryCount
-                                .computeIfAbsent(bizKey) { _: String? ->
-                                    AtomicInteger(0)
-                                }
-                                .incrementAndGet()
-                            // 完成任务请求
-                            val joFinishTask = JSONObject(
-                                AntForestRpcCall.finishTask(sceneCode, taskType)
-                            )
-
-                            // 检查任务执行结果
-                            if (!ResChecker.checkRes(TAG + "完成森林任务失败:", joFinishTask)) {
-                                // 获取错误码并尝试自动加入黑名单
-                                val errorCode = joFinishTask.optString("code", "")
-                                val errorDesc = joFinishTask.optString("desc", "未知错误")
-                                TaskBlacklist.autoAddToBlacklist(taskType, taskTitle, errorCode, errorDesc)
-                                // 如果重试次数超过1次，手动加入黑名单
-                                if (count > 1) {
-                                    TaskBlacklist.addToBlacklist(taskType, taskTitle)
-                                }
-                            } else {
-                                Log.forest("森林任务🧾️[$taskTitle]")
-                                doubleCheck = true // 标记需要重新检查任务
-                            }
-                            GlobalThreadPools.sleepCompat(RandomUtil.nextInt(3000, 4001).toLong())
-                        }
-
-                        // 如果是游戏任务类型，查询并处理游戏任务
-                        if ("mokuai_senlin_hlz" == taskType) {
-                            // 游戏任务跳转
-                            val gameUrl = bizInfo.getString("taskJumpUrl")
-                            Log.runtime(TAG, "跳转到游戏: $gameUrl")
-                            // 模拟跳转游戏任务URL（根据需要可能需要在客户端实际触发）
-                            Log.runtime(TAG, "等待30S")
-                            GlobalThreadPools.sleepCompat(30000) // 等待任务完成
-                            // 完成任务请求
-                            val joFinishTask = JSONObject(
-                                AntForestRpcCall.finishTask(
-                                    sceneCode,
-                                    taskType
-                                )
-                            ) // 完成任务请求
-
-                            val error = joFinishTask.optString("code", "")
-                            val errorMsg = joFinishTask.optString("desc", joFinishTask.optString("errorMessage", ""))
-                            if (ResChecker.checkRes(TAG + "完成游戏任务失败:", joFinishTask)) {
-                                Log.forest("游戏任务完成 🎮️[" + taskTitle + "]# " + awardCount + "活力值")
-                                sumawardCount += awardCount
-                                doubleCheck = true // 标记需要重新检查任务
-                            } else {
-                                TaskBlacklist.autoAddToBlacklist(taskType, taskTitle, error, errorMsg)
-                            }
-                            GlobalThreadPools.sleepCompat(RandomUtil.nextInt(3000, 4001).toLong())
-                        }
-                    }
-                }
-                if (!doubleCheck) break
-            }
-
-            // 新RPC接口任务 (com.alipay.antieptask.listTaskopengreen)
-            // 注意：listTaskopengreen查询的任务，finish和receive仍然使用老的H5接口
-            while (true) {
-                var doubleCheck = false
-                val s = AntForestRpcCall.listTaskopengreen(
-                    "ANTFOREST_VITALITY_TASK",
-                    "chInfo_ch_appcenter__chsub_9patch"
-                )
-                val jo = JSONObject(s)
-                if (!ResChecker.checkRes(TAG + "查询新森林任务失败:", jo)) {
-                    Log.error(jo.optString("desc", "未知错误"))
-                    break
-                }
-                val taskInfoList = jo.optJSONArray("taskInfoList")
-                if (taskInfoList == null || taskInfoList.length() == 0) break
-
-                for (j in 0..<taskInfoList.length()) {
-                    val taskInfo = taskInfoList.getJSONObject(j)
-                    val taskBaseInfo = taskInfo.optJSONObject("taskBaseInfo") ?: continue
-                    val taskType = taskBaseInfo.optString("taskType", "")
-                    val sceneCode = taskBaseInfo.optString("sceneCode", "")
-                    val taskStatus = taskBaseInfo.optString("taskStatus", "")
-                    if (taskType.isEmpty()) continue
-
-                    val bizInfoStr = taskBaseInfo.optString("bizInfo", "{}")
-                    val bizInfo = JSONObject(bizInfoStr)
-                    val taskTitle = bizInfo.optString("taskTitle", taskType)
-
-                    val taskRights = taskInfo.optJSONObject("taskRights") ?: JSONObject()
-                    val awardCount = taskRights.optInt("awardCount", 0)
-
-                    if (TaskStatus.FINISHED.name == taskStatus) {
-                        val joAward = JSONObject(
-                            AntForestRpcCall.receiveTaskAward(sceneCode, taskType)
-                        )
-                        if (ResChecker.checkRes(TAG + "领取新森林任务奖励失败:", joAward)) {
-                            Log.forest("森林奖励🎖️[$taskTitle]# $awardCount 活力值")
-                            doubleCheck = true
-                        } else {
-                            Log.error(TAG, "领取失败: $taskTitle")
-                            Log.runtime(joAward.toString())
-                        }
-                        GlobalThreadPools.sleepCompat(500)
-                    } else if (TaskStatus.TODO.name == taskStatus) {
-                        if (TaskBlacklist.isTaskInBlacklist(taskType) || TaskBlacklist.isTaskInBlacklist(taskTitle)) continue
-                        val bizKey = sceneCode + "_" + taskType
-                        val count = forestTaskTryCount
-                            .computeIfAbsent(bizKey) { AtomicInteger(0) }
-                            .incrementAndGet()
-                        val joFinishTask = JSONObject(
-                            AntForestRpcCall.finishTask(sceneCode, taskType)
-                        )
-                        if (!ResChecker.checkRes(TAG + "完成新森林任务失败:", joFinishTask)) {
-                            val errorCode = joFinishTask.optString("code", "")
-                            val errorDesc = joFinishTask.optString("desc", "未知错误")
-                            TaskBlacklist.autoAddToBlacklist(taskType, taskTitle, errorCode, errorDesc)
-                            if (count > 1) {
-                                TaskBlacklist.addToBlacklist(taskType, taskTitle)
-                            }
-                        } else {
-                            Log.forest("森林任务🧾️[$taskTitle]")
-                            doubleCheck = true
-                        }
-                        GlobalThreadPools.sleepCompat(RandomUtil.nextInt(3000, 4001).toLong())
-                    }
-                }
-                if (!doubleCheck) break
-            }
-        } catch (t: Throwable) {
-            handleException("receiveTaskAward", t)
-        }
-    }
+    private fun receiveTaskAward() =
+        AntForestTaskRewardTask.receiveTaskAward(forestTaskTryCount, ::handleException)
 
     /**
      * 森林绿植浇水：按可用水壶档位循环浇水并回查累计进度
@@ -3592,229 +3269,28 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 未指定库存到期时间时只判断官方延期窗口（剩余不足7天即可续用）；
      * 选定库存后再检查续用阈值（整数 HHmm，如 2355 表示 23小时55分）和临期条件。
      */
-    @SuppressLint("DefaultLocale")
-    private fun shouldRenewShield(shieldEnd: Long, nowMillis: Long, propExpireTime: Long? = null): Boolean {
-        if (shieldEnd <= nowMillis) {
-            return true
-        }
-        val remain = shieldEnd - nowMillis
-        if (remain >= 7 * TimeFormatter.ONE_DAY_MS) {
-            return false
-        }
-        if (propExpireTime == null) {
-            return true
-        }
-        // 解析阈值配置
-        var hours: Int
-        var minutes: Int
-        try {
-            val abs = abs(SHIELD_RENEW_THRESHOLD_HHMM)
-            hours = abs / 100
-            minutes = abs % 100
-            if (minutes > 59) {
-                hours = 23
-                minutes = 59
-            }
-        } catch (e: Exception) {
-            hours = 23
-            minutes = 59
-        }
-        val thresholdMs = hours * TimeFormatter.ONE_HOUR_MS + minutes * TimeFormatter.ONE_MINUTE_MS
-        // 剩余时间低于阈值正常续用；库存会在正常续用前过期时提前使用临期卡
-        return remain < thresholdMs || propExpireTime <= shieldEnd - thresholdMs
-    }
+    private fun shouldRenewShield(shieldEnd: Long, nowMillis: Long, propExpireTime: Long? = null): Boolean =
+        propManager.shouldRenewShield(shieldEnd, nowMillis, propExpireTime)
 
-    /**
-     * 炸弹卡剩余时间判断
-     * 当炸弹卡剩余时间低于3天时，需要续用
-     * 最多可续用到4天
-     */
-    @SuppressLint("DefaultLocale")
-    private fun shouldRenewEnergyBomb(bombEnd: Long, nowMillis: Long): Boolean {
-        // 炸弹卡最长有效期为4天
-        val maxBombDuration = 4 * TimeFormatter.ONE_DAY_MS
-        // 炸弹卡续用阈值为3天
-        val bombRenewThreshold = 3 * TimeFormatter.ONE_DAY_MS
-        // 检测异常数据
-        if (bombEnd > 0 && bombEnd < nowMillis - 365 * TimeFormatter.ONE_DAY_MS) {
-            Log.runtime(TAG, "[炸弹卡] ⚠️ 检测到异常时间数据(${TimeUtil.getCommonDate(bombEnd)})，跳过检查")
-            return false
-        }
+    private fun shouldRenewEnergyBomb(bombEnd: Long, nowMillis: Long): Boolean =
+        propManager.shouldRenewEnergyBomb(bombEnd, nowMillis)
 
-        if (bombEnd in 1..nowMillis) { // 已过期
-            Log.runtime(
-                TAG,
-                "[炸弹卡] 已过期，立即续写；end=" + TimeUtil.getCommonDate(bombEnd) + ", now=" + TimeUtil.getCommonDate(
-                    nowMillis
-                )
-            )
-            return true
-        }
-
-        if (bombEnd == 0L) { // 未生效
-            Log.runtime(TAG, "[炸弹卡] 未生效，尝试使用")
-            return true
-        }
-        val remain = bombEnd - nowMillis
-        // 如果剩余时间小于阈值且续写后总时长未超过最大有效期，则需要续用
-        // 续写后结束时间 = bombEnd + 1天，续写后总时长 = 续写后结束时间 - 现在时间
-        val renewDuration = TimeFormatter.ONE_DAY_MS // 每次续写增加1天
-        val afterRenewRemain = remain + renewDuration // 续写后的剩余时间
-        val needRenew =
-            remain <= bombRenewThreshold && afterRenewRemain <= maxBombDuration
-
-        val remainTimeStr = TimeFormatter.formatRemainingTime(remain)
-        val thresholdTimeStr = TimeFormatter.formatRemainingTime(bombRenewThreshold)
-
-        if (needRenew) {
-            Log.runtime(
-                TAG, String.format(
-                    "[炸弹卡] 🔄 需要续写 - 剩余时间[%s] ≤ 续写阈值[%s]",
-                    remainTimeStr, thresholdTimeStr
-                )
-            )
-        } else {
-            Log.runtime(
-                TAG, String.format(
-                    "[炸弹卡] ✅ 无需续写 - 剩余时间[%s] > 续写阈值[%s]",
-                    remainTimeStr, thresholdTimeStr
-                )
-            )
-        }
-        return needRenew
-    }
-
-    /**
-     * 双击卡剩余时间判断
-     * 当双击卡剩余时间低于31天时，需要续用
-     * 最多可续用到31+31天，但不建议，因为平时有5分钟、3天、7天等短期双击卡
-     */
-    @SuppressLint("DefaultLocale")
-    private fun shouldRenewDoubleCard(doubleEnd: Long, nowMillis: Long): Boolean {
-        // 双击卡最长有效期为62天（31+31）
-        // 双击卡续用阈值为31天
-        val doubleRenewThreshold = 31 * TimeFormatter.ONE_DAY_MS  // 改为小写开头
-
-        // 如果doubleEnd为0或很久以前的时间（超过1年），说明数据未初始化或有问题
-        if (doubleEnd > 0 && doubleEnd < nowMillis - 365 * TimeFormatter.ONE_DAY_MS) {
-            Log.runtime(TAG, "[双击卡] ⚠️ 检测到异常时间数据(${TimeUtil.getCommonDate(doubleEnd)})，跳过检查")
-            return false // 数据异常，不续用
-        }
-
-        if (doubleEnd in 1..nowMillis) { // 已过期
-            Log.runtime(
-                TAG,
-                "[双击卡] 已过期，立即续写；end=" + TimeUtil.getCommonDate(doubleEnd) + ", now=" + TimeUtil.getCommonDate(
-                    nowMillis
-                )
-            )
-            return true
-        }
-
-        if (doubleEnd == 0L) { // 未生效（初始值）
-            Log.runtime(TAG, "[双击卡] 未生效，尝试使用")
-            return true
-        }
-
-        val remain = doubleEnd - nowMillis
-        // 如果剩余时间小于阈值，则需要续用
-        val needRenew = remain <= doubleRenewThreshold  // 使用修正后的变量名
-        val remainTimeStr = TimeFormatter.formatRemainingTime(remain)
-        val thresholdTimeStr = TimeFormatter.formatRemainingTime(doubleRenewThreshold)  // 使用修正后的变量名
-
-        if (needRenew) {
-            Log.runtime(
-                TAG, String.format(
-                    "[双击卡] 🔄 需要续写 - 剩余时间[%s] ≤ 续写阈值[%s]",
-                    remainTimeStr, thresholdTimeStr
-                )
-            )
-        } else {
-            Log.runtime(
-                TAG, String.format(
-                    "[双击卡] ✅ 无需续写 - 剩余时间[%s] > 续写阈值[%s]",
-                    remainTimeStr, thresholdTimeStr
-                )
-            )
-        }
-        return needRenew
-    }
+    private fun shouldRenewDoubleCard(doubleEnd: Long, nowMillis: Long): Boolean =
+        propManager.shouldRenewDoubleCard(doubleEnd, nowMillis)
 
     /**
      * 检查当前时间是否在设置的使用双击卡时间内
      *
      * @return 如果当前时间在双击卡的有效时间范围内，返回true；否则返回false。
      */
-    private fun hasDoubleCardTime(): Boolean {
+    internal fun hasDoubleCardTime(): Boolean {
         val currentTimeMillis = System.currentTimeMillis()
         return TimeUtil.checkInTimeRange(currentTimeMillis, doubleCardTime!!.value)
     }
 
-    private fun giveProp() {
-        val set = whoYouWantToGiveTo!!.value
-        if (!set.isEmpty()) {
-            for (userId in set) {
-                if (selfId != userId) {
-                    giveProp(userId)
-                    break
-                }
-            }
-        }
-    }
+    private fun giveProp() = propManager.giveProp()
 
-    /**
-     * 向指定用户赠送道具。 这个方法首先查询可用的道具列表，然后选择一个道具赠送给目标用户。 如果有多个道具可用，会尝试继续赠送，直到所有道具都赠送完毕。
-     *
-     * @param targetUserId 目标用户的ID。
-     */
-    private fun giveProp(targetUserId: String?) {
-        try {
-            do {
-                // 查询道具列表
-                val propListJo = JSONObject(AntForestRpcCall.queryPropList(true))
-                if (ResChecker.checkRes(TAG + "查询道具列表失败:", propListJo)) {
-                    val forestPropVOList = propListJo.optJSONArray("forestPropVOList")
-                    if (forestPropVOList != null && forestPropVOList.length() > 0) {
-                        val propJo = forestPropVOList.getJSONObject(0)
-                        val giveConfigId =
-                            propJo.getJSONObject("giveConfigVO").getString("giveConfigId")
-                        val holdsNum = propJo.optInt("holdsNum", 0)
-                        val propName = propJo.getJSONObject("propConfigVO").getString("propName")
-                        val propId = propJo.getJSONArray("propIdList").getString(0)
-                        val giveResultJo = JSONObject(
-                            AntForestRpcCall.giveProp(
-                                giveConfigId,
-                                propId,
-                                targetUserId
-                            )
-                        )
-                        if (ResChecker.checkRes(TAG + "赠送道具失败:", giveResultJo)) {
-                            Log.forest("赠送道具🎭[" + UserMap.getMaskName(targetUserId) + "]#" + propName)
-                            GlobalThreadPools.sleepCompat(1500)
-                        } else {
-                            val rt = giveResultJo.getString("resultDesc")
-                            Log.runtime(rt)
-                            Log.runtime(giveResultJo.toString())
-                            if (rt.contains("异常")) {
-                                return
-                            }
-                        }
-                        // 如果持有数量大于1或道具列表中有多于一个道具，则继续赠送
-                        if (holdsNum <= 1 && forestPropVOList.length() == 1) {
-                            break
-                        }
-                    }
-                } else {
-                    // 如果查询道具列表失败，则记录失败的日志
-                    Log.runtime(TAG, "赠送道具查询结果" + propListJo.getString("resultDesc"))
-                }
-                // 等待1.5秒后再继续
-            } while (true)
-        } catch (th: Throwable) {
-            // 打印异常信息
-            Log.printStackTrace(TAG, "giveProp err", th)
-        }
-    }
+    private fun giveProp(targetUserId: String?) = propManager.giveProp(targetUserId)
 
     /**
      * 查询并管理用户巡护任务
@@ -3828,204 +3304,17 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 获取背包信息
      */
-    private fun queryPropList(): JSONObject? {
-        return queryPropList(false)
-    }
+    private fun queryPropList(): JSONObject? = propManager.queryPropList()
 
-    @Synchronized
-    private fun queryPropList(forceRefresh: Boolean): JSONObject? {
-        val now = System.currentTimeMillis()
-        if (!forceRefresh && cachedBagObject != null && now - lastQueryPropListTime < 5000) {
-            return cachedBagObject
-        }
-        try {
-            val response = AntForestRpcCall.queryPropList(false)
-            // 检查响应是否为空，避免解析空字符串导致异常
-            if (response.isNullOrBlank()) {
-                return null
-            }
-            val bagObject = JSONObject(response)
-            if (bagObject.optBoolean("success")) {
-                cachedBagObject = bagObject
-                lastQueryPropListTime = now
-                return bagObject
-            } else {
-                Log.runtime(TAG, "刷新背包失败: " + bagObject.optString("resultDesc"))
-            }
-        } catch (th: Throwable) {
-            handleException("queryPropList", th)
-        }
-        return null
-    }
+    private fun queryPropList(forceRefresh: Boolean): JSONObject? = propManager.queryPropList(forceRefresh)
 
-    /**
-     * 查找背包道具
-     *
-     * @param bagObject 背包对象
-     * @param propType  道具类型 LIMIT_TIME_ENERGY_SHIELD_TREE,...
-     */
-    private fun findPropBag(bagObject: JSONObject?, propType: String): JSONObject? {
-        if (Objects.isNull(bagObject)) {
-            return null
-        }
-        try {
-            val forestPropVOList = bagObject!!.getJSONArray("forestPropVOList")
-            for (i in 0..<forestPropVOList.length()) {
-                val forestPropVO = forestPropVOList.getJSONObject(i)
-                val propConfigVO = forestPropVO.getJSONObject("propConfigVO")
-                val currentPropType = propConfigVO.getString("propType")
-                // String propName = propConfigVO.getString("propName");
-                if (propType == currentPropType) {
-                    return forestPropVO // 找到后直接返回
-                }
-            }
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "findPropBag err", e)
-        }
+    private fun findPropBag(bagObject: JSONObject?, propType: String): JSONObject? =
+        propManager.findPropBag(bagObject, propType)
 
-        return null // 未找到或出错时返回 null
-    }
+    private fun showBag() = propManager.showBag()
 
-    /**
-     * 返回背包道具信息
-     */
-    private fun showBag() {
-        val bagObject = queryPropList(true)
-        if (Objects.isNull(bagObject)) {
-            return
-        }
-        try {
-            val forestPropVOList = bagObject?.optJSONArray("forestPropVOList") ?: return
-
-            val logBuilder = StringBuilder("\n======= 背包道具列表 =======\n")
-            for (i in 0..<forestPropVOList.length()) {
-                val prop = forestPropVOList.optJSONObject(i) ?: continue
-
-                val propConfig = prop.optJSONObject("propConfigVO") ?: continue
-
-                val propName = propConfig.optString("propName")
-                val propType = prop.optString("propType")
-                val holdsNum = prop.optInt("holdsNum")
-                val expireTime = prop.optLong("recentExpireTime", 0)
-                logBuilder.append("道具: ").append(propName)
-                    .append(" | 数量: ").append(holdsNum)
-                    .append(" | 类型: ").append(propType)
-                if (expireTime > 0) {
-                    val formattedDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-                        .format(Date(expireTime))
-                    logBuilder.append(" | 过期时间: ").append(formattedDate)
-                }
-                logBuilder.append("\n")
-            }
-            logBuilder.append("==========================")
-            Log.runtime(TAG, logBuilder.toString())
-        } catch (e: Exception) {
-            Log.printStackTrace(TAG, "showBag err", e)
-        }
-    }
-
-    /**
-     * 使用背包道具
-     *
-     * @param propJsonObj 道具对象
-     * @param needRefreshHome 是否需要刷新主页（默认true。加速卡等紧接着会查询主页的场景可设为false以优化延迟）
-     */
-    private fun usePropBag(propJsonObj: JSONObject?, needRefreshHome: Boolean = true): Boolean {
-        if (propJsonObj == null) {
-            Log.runtime(TAG, "要使用的道具不存在！")
-            return false
-        }
-        try {
-            val propId = propJsonObj.getJSONArray("propIdList").getString(0)
-            val propConfigVO = propJsonObj.getJSONObject("propConfigVO")
-            val propType = propConfigVO.getString("propType")
-            val holdsNum = propJsonObj.optInt("holdsNum") // 当前持有数量
-            val propName = propConfigVO.getString("propName")
-            propEmoji(propName)
-            val propExpireTime = propJsonObj.optLong("recentExpireTime", 0L).takeIf { it > 0L } ?: Long.MAX_VALUE
-            if (propExpireTime <= System.currentTimeMillis()) {
-                Log.runtime(TAG, "道具[$propName]已过期，跳过使用")
-                return false
-            }
-            val previousShieldEnd = shieldEndTime
-            val jo: JSONObject?
-            val propGroup = AntForestRpcCall.getPropGroup(propType)
-            val isRenewable = propGroup == "shield" || isRenewableProp(propType)
-            Log.runtime(
-                TAG,
-                "道具 $propName (类型: $propType), 是否可续用: $isRenewable, 当前持有数量: $holdsNum"
-            )
-            if (isRenewable) {
-                // 第一步：发送检查/尝试使用请求 (secondConfirm=false)
-                val checkResponseStr = AntForestRpcCall.consumeProp(propGroup, propId, propType, false)
-                val checkResponse = JSONObject(checkResponseStr)
-                var resData = checkResponse.optJSONObject("resData")
-                if (resData == null) {
-                    resData = checkResponse
-                }
-                val status = resData.optString("usePropStatus")
-                if (status.startsWith("NEED_CONFIRM") ||
-                    ("REPLACE" == status && resData.optJSONObject("userPropVO") == null)
-                ) {
-                    // 二次确认（真正地续写）前复核续用条件，条件已变则不消耗库存
-                    if (propGroup == "shield" &&
-                        !shouldRenewShield(shieldEndTime, System.currentTimeMillis(), propExpireTime)
-                    ) {
-                        Log.runtime(TAG, "保护罩已不满足当前续用条件，停止二次确认")
-                        return false
-                    }
-                    Log.runtime(TAG, propName + "需要二次确认，发送确认请求...")
-                    GlobalThreadPools.sleepCompat(2000)
-                    val confirmResponseStr =
-                        AntForestRpcCall.consumeProp(propGroup, propId, propType, true)
-                    jo = JSONObject(confirmResponseStr)
-                } else {
-                    // 其他所有情况都视为最终结果，通常是失败
-                    jo = checkResponse
-                }
-            } else {
-                // 非续用类道具，直接使用
-                val consumeResponse = AntForestRpcCall.consumeProp2(propGroup, propId, propType)
-                jo = JSONObject(consumeResponse)
-            }
-
-            // 统一结果处理
-            if (ResChecker.checkRes(TAG + "使用道具失败:", jo)) {
-                // 优先采用响应中回报的实际生效时间
-                val userProp = jo.optJSONObject("userPropVO")
-                val reportedEndTime = userProp?.optLong("endTime", 0L) ?: 0L
-                if (propGroup == "shield" && reportedEndTime > System.currentTimeMillis()) {
-                    shieldEndTime = reportedEndTime
-                }
-                if (needRefreshHome) {
-                    updateSelfHomePage()
-                }
-                // 保护罩以响应或主页中的实际生效状态确认成功，未确认则不计消耗
-                if (propGroup == "shield") {
-                    val confirmNow = System.currentTimeMillis()
-                    if (shieldEndTime <= maxOf(previousShieldEnd, confirmNow)) {
-                        Log.error(TAG, "道具[$propName]响应成功但生效状态未确认，停止本轮使用")
-                        return false
-                    }
-                }
-                val usedPropName = userProp?.optString("propName")?.takeIf { it.isNotBlank() } ?: propName
-                Log.runtime(TAG, "已使用$usedPropName")
-                return true
-            } else {
-                var errorData = jo.optJSONObject("resData")
-                if (errorData == null) {
-                    errorData = jo
-                }
-                val resultDesc = errorData.optString("resultDesc", "未知错误")
-                Log.runtime("使用道具失败: $resultDesc")
-                Toast.show(resultDesc)
-                return false
-            }
-        } catch (th: Throwable) {
-            Log.printStackTrace(TAG, "usePropBag err", th)
-            return false
-        }
-    }
+    private fun usePropBag(propJsonObj: JSONObject?, needRefreshHome: Boolean = true): Boolean =
+        propManager.usePropBag(propJsonObj, needRefreshHome)
 
     /**
      * 判断是否是可续用类道具
@@ -4038,323 +3327,18 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      *
      * @param bagObject 背包的JSON对象
      */
-    private fun useDoubleCard(bagObject: JSONObject) {
-        try {
-            // 前置检查1: 检查今日使用次数是否已达上限
-            if (!Status.canDoubleToday()) {
-                Log.runtime(TAG, "双击卡使用条件检查: 今日次数已达上限")
-                return
-            }
-            // 前置检查2: 校验背包数据是否有效
-            if (!bagObject.optBoolean("success")) {
-                Log.runtime(TAG, "背包数据异常，无法使用双击卡$bagObject")
-                return
-            }
+    private fun useDoubleCard(bagObject: JSONObject) = propManager.useDoubleCard(bagObject)
 
-            val forestPropVOList = bagObject.optJSONArray("forestPropVOList") ?: return
+    private fun useStealthCard(bagObject: JSONObject?): Boolean = propManager.useStealthCard(bagObject)
 
-            // 永动机逻辑：如果背包内没有双击卡且开启了永动机，尝试兑换
-            var hasProp = false
-            for (i in 0..<forestPropVOList.length()) {
-                val prop = forestPropVOList.optJSONObject(i)
-                if (prop != null && "doubleClick" == prop.optString("propGroup")) {
-                    hasProp = true
-                    break
-                }
-            }
+    private fun useShieldCard(bagObject: JSONObject?) = propManager.useShieldCard(bagObject)
 
-            if (!hasProp && doubleCardConstant!!.value) {
-                Log.runtime(TAG, "背包中没有双击卡，尝试兑换...")
-                if (exchangeDoubleCard()) {
-                    // 重新获取背包数据
-                    val newBagObject = queryPropList()
-                    if (newBagObject != null) {
-                        val newForestPropVOList = newBagObject.optJSONArray("forestPropVOList")
-                        if (newForestPropVOList != null) {
-                            // 递归调用，使用新的背包数据
-                            useDoubleCard(newBagObject)
-                            return
-                        }
-                    }
-                }
-            }
-
-            // 步骤1: 根据用户UI设置，筛选出需要使用的双击卡
-            val doubleClickProps: MutableList<JSONObject> = ArrayList()
-            val choice = doubleCard!!.value
-            for (i in 0..<forestPropVOList.length()) {
-                val prop = forestPropVOList.optJSONObject(i)
-                if (prop != null && "doubleClick" == prop.optString("propGroup")) {
-                    if (choice == ApplyPropType.ALL) {
-                        // 设置为"所有道具": 添加所有双击卡
-                        doubleClickProps.add(prop)
-                    } else if (choice == ApplyPropType.ONLY_LIMIT_TIME) {
-                        // 设置为"限时道具": 只添加用于续期的卡 (名字含LIMIT_TIME或DAYS)
-                        val propType = prop.optString("propType")
-                        if (propType.contains("LIMIT_TIME") || propType.contains("DAYS")) {
-                            doubleClickProps.add(prop)
-                        }
-                    }
-                }
-            }
-            if (doubleClickProps.isEmpty()) {
-                Log.runtime(TAG, "根据设置，背包中没有需要使用的双击卡")
-                return
-            }
-
-            // 步骤2: 按过期时间升序排序，，避免浪费
-            Collections.sort(
-                doubleClickProps,
-                Comparator { p1: JSONObject?, p2: JSONObject? ->
-                    val expireTime1 = p1!!.optLong("recentExpireTime", Long.MAX_VALUE)
-                    val expireTime2 = p2!!.optLong("recentExpireTime", Long.MAX_VALUE)
-                    expireTime1.compareTo(expireTime2)
-                })
-
-            Log.runtime(TAG, "扫描到" + doubleClickProps.size + "种双击卡，将按过期顺序尝试使用...")
-
-            // 步骤3: 遍历筛选并排序后的列表，逐个尝试使用
-            var success = false
-            for (propObj in doubleClickProps) {
-                val propType = propObj.optString("propType")
-                val propName =
-                    propObj.optJSONObject("propConfigVO")?.optString("propName") ?: ""
-
-                // 特定条件检查1: 如果是普通的5分钟卡，需要检查是否在指定时间段内
-                if ("ENERGY_DOUBLE_CLICK" == propType && !hasDoubleCardTime()) {
-                    //Log.runtime(TAG, "跳过[$propName]，当前不在指定使用时间段内")
-                    continue  // 跳过，尝试下一张
-                }
-
-                if ("LIMIT_TIME_ENERGY_DOUBLE_CLICK" == propType && choice == ApplyPropType.ONLY_LIMIT_TIME) {
-                    val expireTime = propObj.optLong("recentExpireTime", 0)
-                    // 修改：24 改为 48 小时，日志信息同步更新
-                    if (expireTime > 0 && (expireTime - System.currentTimeMillis() > 2 * 24 * 60 * 60 * 1000L)) {
-                       // Log.runtime(TAG, "跳过[$propName]，该卡有效期剩余超过2天 (仅限时模式)")
-                        continue  // 跳过，尝试下一张
-                    }
-                }
-
-                // 尝试使用道具
-                Log.runtime(TAG, "尝试使用卡: $propName")
-                if (usePropBag(propObj)) {
-                    // 使用成功，更新状态并结束循环
-                    doubleEndTime = System.currentTimeMillis() + 5 * TimeFormatter.ONE_MINUTE_MS
-                    Status.doubleToday()
-                    success = true
-                    break
-                }
-            }
-
-            if (!success) {
-                Log.runtime(TAG, "所有可用的双击卡均不满足使用条件")
-            }
-        } catch (th: Throwable) {
-            handleException("useDoubleCard", th)
-        }
-    }
-
-    /**
-     * 使用隐身卡道具
-     * 功能：隐藏收取行为，避免被好友发现偷取能量
-     *
-     * @param bagObject 背包的JSON对象
-     */
-    private fun useStealthCard(bagObject: JSONObject?): Boolean {
-        val config = PropConfig(
-            "隐身卡",
-            arrayOf<String>("LIMIT_TIME_STEALTH_CARD", "STEALTH_CARD"),
-            null,  // 无特殊条件
-            { this.exchangeStealthCard() },
-            { time: Long? -> stealthEndTime = time!! + TimeFormatter.ONE_DAY_MS }
-        )
-        return usePropTemplate(bagObject, config, stealthCardConstant!!.value)
-    }
-
-
-    /**
-     * 使用保护罩道具
-     * 功能：保护自己的能量不被好友偷取，防止能量被收走。
-     * 优先使用即将过期的限时保护罩，避免浪费。
-     * 支持来源：
-     *   - 背包中已有的多种类型保护罩
-     *   - 青春特权自动领取（若开启）
-     *   - 活力值兑换（若开启且兑换成功）
-     *
-     * @param bagObject 当前背包的 JSON 对象（可能为 null）
-     */
-    private fun useShieldCard(bagObject: JSONObject?) {
-        try {
-            val now = System.currentTimeMillis()
-            val choice = shieldCard?.value ?: ApplyPropType.CLOSE
-            Log.runtime(TAG, "尝试使用保护罩...")
-
-            // 定义支持的保护罩类型
-            val shieldTypes = listOf(
-                "LIMIT_TIME_ENERGY_SHIELD_TREE",   // 限时森林保护罩（通常来自活动/青春特权）
-                "LIMIT_TIME_ENERGY_SHIELD",        // 限时能量保护罩
-                "ENERGY_SHIELD_YONGJIU",           // 限时能量保护罩（可能为旧版道具）
-                "RUIHE_ENERGY_SHIELD",             // 瑞和能量保护罩（合作方专属？）
-                "PK_SEASON1_ENERGY_SHIELD_TREE",   // PK赛限定保护罩
-                "ENERGY_SHIELD"                    // 通用能量保护罩
-            )
-
-            // 步骤1: 从背包中收集符合条件的保护罩（过滤过期、仅限时模式与续用时机）
-            val availableShields: MutableList<JSONObject> = ArrayList()
-            val forestPropVOList = bagObject?.optJSONArray("forestPropVOList")
-
-            if (forestPropVOList != null) {
-                for (i in 0..<forestPropVOList.length()) {
-                    val prop = forestPropVOList.optJSONObject(i) ?: continue
-                    val propType = prop.optJSONObject("propConfigVO")?.optString("propType") ?: ""
-
-                    if (!shieldTypes.contains(propType)) {
-                        continue
-                    }
-                    val expireTime = prop.optLong("recentExpireTime", 0L).takeIf { it > 0L } ?: Long.MAX_VALUE
-                    if (expireTime <= now ||
-                        (choice == ApplyPropType.ONLY_LIMIT_TIME && expireTime == Long.MAX_VALUE) ||
-                        !shouldRenewShield(shieldEndTime, now, expireTime)
-                    ) {
-                        continue
-                    }
-                    availableShields.add(prop)
-                }
-            }
-
-            // 步骤2: 仅在正常续用时机补货，不为提前延期额外兑换道具
-            if (availableShields.isEmpty()) {
-                if (!shouldRenewShield(shieldEndTime, now, Long.MAX_VALUE)) {
-                    Log.runtime(TAG, "保护罩未到正常续用时机，且无需要提前使用的临期库存")
-                    return
-                }
-                // 2.1 若青春特权开启 → 尝试领取并重新查找
-                if (youthPrivilege?.value == true) {
-                    Log.runtime(TAG, "尝试通过青春特权获取保护罩...")
-                    if (youthPrivilege()) {
-                        val freshBag = querySelfHome()
-                        val freshPropList = freshBag?.optJSONArray("forestPropVOList")
-                        if (freshPropList != null) {
-                            for (i in 0..<freshPropList.length()) {
-                                val prop = freshPropList.optJSONObject(i) ?: continue
-                                val propType = prop.optJSONObject("propConfigVO")?.optString("propType") ?: ""
-
-                                if ("LIMIT_TIME_ENERGY_SHIELD_TREE" == propType) {
-                                    availableShields.add(prop)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 2.2 若仍未找到，且活力值兑换开启 → 尝试兑换
-                if (availableShields.isEmpty() && shieldCardConstant?.value == true) {
-                    Log.runtime(TAG, "尝试通过活力值兑换保护罩...")
-                    if (exchangeEnergyShield()) {
-                        // 兑换后通常获得的是 LIMIT_TIME_ENERGY_SHIELD
-                        val exchangeBag = querySelfHome()
-                        val exchangePropList = exchangeBag?.optJSONArray("forestPropVOList")
-                        if (exchangePropList != null) {
-                            for (i in 0..<exchangePropList.length()) {
-                                val prop = exchangePropList.optJSONObject(i) ?: continue
-                                val propType = prop.optJSONObject("propConfigVO")?.optString("propType") ?: ""
-
-                                if ("LIMIT_TIME_ENERGY_SHIELD" == propType) {
-                                    availableShields.add(prop)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 步骤3: 仅尝试最早到期的一张；结果不明时不继续消耗其他库存
-            val shieldObj = availableShields.minByOrNull {
-                it.optLong("recentExpireTime", 0L).takeIf { expiry -> expiry > 0L } ?: Long.MAX_VALUE
-            }
-            if (shieldObj != null) {
-                val propName = shieldObj.optJSONObject("propConfigVO")?.optString("propName")
-                    ?: shieldObj.optJSONObject("propConfigVO")?.optString("propType") ?: ""
-                Log.runtime(TAG, "尝试使用保护罩: $propName")
-                if (usePropBag(shieldObj)) {
-                    Log.runtime(TAG, "保护罩使用成功: $propName")
-                } else {
-                    Log.runtime(TAG, "保护罩使用未确认: $propName，等待下轮状态回查")
-                }
-                return
-            }
-            Log.runtime(TAG, "背包中未找到符合设置的可用保护罩")
-
-        } catch (th: Throwable) {
-            Log.printStackTrace(TAG, "useShieldCard err", th)
-        }
-    }
-
-    /**
-     * 使用加速卡道具
-     * 功能：加速能量球成熟时间，让等待中的能量球提前成熟，并立即收取自己的能量
-     */
-    private fun useBubbleBoostCard(bag: JSONObject? = queryPropList()) {
-        try {
-            // 先检查自己是否有未成熟的能量球
-            val selfHomeObj = querySelfHome()
-            if (selfHomeObj == null) {
-                Log.runtime(TAG, "无法获取自己主页信息，跳过使用加速卡")
-                return
-            }
-            // 检查是否有未来才会成熟的能量球（bubbleCount > 0且produceTime > serverTime）
-            val serverTime = selfHomeObj.optLong("now", System.currentTimeMillis())
-            val bubbles = selfHomeObj.optJSONArray("bubbles")
-            var hasWaitingBubbles = false
-            if (bubbles != null && bubbles.length() > 0) {
-                for (i in 0..<bubbles.length()) {
-                    val bubble = bubbles.getJSONObject(i)
-                    val bubbleCount = bubble.getInt("fullEnergy")
-                    if (bubbleCount <= 0) {
-                        continue // 跳过能量为0的能量球
-                    }
-                    val produceTime = bubble.optLong("produceTime", 0L)
-                    // 判断是否有未来才会成熟的能量球（produceTime > 0 且 > serverTime）
-                    if (produceTime > 0 && produceTime > serverTime) {
-                        hasWaitingBubbles = true
-                        break
-                    }
-                }
-            }
-            if (!hasWaitingBubbles) {
-                Log.runtime(TAG, "自己当前没有未来才会成熟的能量球，不使用加速卡")
-                return
-            }
-
-            // 在背包中查询限时加速器
-            var jo = findPropBag(bag, "LIMIT_TIME_ENERGY_BUBBLE_BOOST")
-            if (jo == null) {
-                youthPrivilege()
-                jo = findPropBag(queryPropList(), "LIMIT_TIME_ENERGY_BUBBLE_BOOST")
-                if (jo == null) {
-                    jo = findPropBag(bag, "BUBBLE_BOOST")
-                }
-            }
-            if (jo != null) {
-                val propName = jo.getJSONObject("propConfigVO").getString("propName")
-                // ⚡ 优化点：传入 needRefreshHome = false，避免重复请求和等待
-                // 因为紧接着调用的 collectSelfEnergyImmediately 会再次查询主页，那次查询会包含最新的道具状态和能量球状态
-                if (usePropBag(jo, needRefreshHome = false)) {
-                    Log.forest("使用加速卡🌪[$propName]")
-                    collectSelfEnergyImmediately("加速卡")
-                }
-            } else {
-                Log.runtime(TAG, "背包中无可用加速卡")
-            }
-        } catch (th: Throwable) {
-            Log.printStackTrace(TAG, "useBubbleBoostCard err", th)
-        }
-    }
+    private fun useBubbleBoostCard(bag: JSONObject? = queryPropList()) = propManager.useBubbleBoostCard(bag)
 
     /**
      * 立即收取自己能量（专用方法）
      */
-    private fun collectSelfEnergyImmediately(tag: String = "立即收取") {
+    internal fun collectSelfEnergyImmediately(tag: String = "立即收取") {
         try {
             // querySelfHome 内部会处理 updateSelfHomePage 逻辑，确保道具倒计时等状态同步
             val selfHomeObj = querySelfHome()
@@ -4387,155 +3371,15 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * 使用1.1倍能量卡道具
      * 功能：增加能量收取倍数，收取好友能量时获得1.1倍效果
      */
-    private fun userobExpandCard(bag: JSONObject? = queryPropList()): Boolean {
-        var used = false
-        try {
-            var jo = findPropBag(bag, "VITALITY_ROB_EXPAND_CARD_1.1_3DAYS")
-            if (jo != null && usePropBag(jo)) {
-                robExpandCardEndTime = System.currentTimeMillis() + 1000 * 60 * 5
-                used = true
-            }
-            jo = findPropBag(bag, "SHAMO_ROB_EXPAND_CARD_1.5_1DAYS")
-            if (jo != null && usePropBag(jo)) {
-                robExpandCardEndTime = System.currentTimeMillis() + 1000 * 60 * 5
-                used = true
-            }
-        } catch (th: Throwable) {
-            Log.printStackTrace(TAG, "userobExpandCard err", th)
-        }
-        return used
-    }
+    private fun userobExpandCard(bag: JSONObject? = queryPropList()): Boolean =
+        propManager.userobExpandCard(bag)
 
-    private suspend fun useEnergyRainChanceCard() {
-        try {
-            if (Status.hasFlagToday("AntForest::useEnergyRainChanceCard")) {
-                return
-            }
-            val propTypes = arrayOf("LIMIT_TIME_ENERGY_RAIN_CHANCE", "ENERGY_RAIN_CHANCE")
-            for (propType in propTypes) {
-                while (true) {
-                    val jo = findPropBag(queryPropList(true), propType) ?: break
-                    if (usePropBag(jo)) {
-                        Log.runtime(TAG, "成功使用一个能量雨道具: $propType")
-                        delay(2000)
-                    } else {
-                        break
-                    }
-                }
+    private suspend fun useEnergyRainChanceCard() = propManager.useEnergyRainChanceCard()
 
-                if (propType == "LIMIT_TIME_ENERGY_RAIN_CHANCE") {
-                    val skuInfo = Vitality.findSkuInfoBySkuName("能量雨次卡")
-                    if (skuInfo != null) {
-                        val skuId = skuInfo.getString("skuId")
-                        if (Status.canVitalityExchangeToday(skuId, 1)) {
-                            if (Vitality.VitalityExchange(
-                                    skuInfo.getString("spuId"),
-                                    skuId,
-                                    "限时能量雨机会"
-                                )
-                            ) {
-                                delay(1000)
-                                val joExchanged = findPropBag(queryPropList(true), propType)
-                                if (joExchanged != null && usePropBag(joExchanged)) {
-                                    delay(1000)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Status.setFlagToday("AntForest::useEnergyRainChanceCard")
-            Log.runtime(TAG, "所有能量雨卡已处理完毕")
-        } catch (th: Throwable) {
-            Log.printStackTrace(TAG, "useEnergyRainChanceCard err", th)
-        }
-    }
+    private fun useEnergyBombCard(bagObject: JSONObject?) = propManager.useEnergyBombCard(bagObject)
 
-    /**
-     * 使用炸弹卡道具
-     * 功能：对有保护罩的好友使用，可以破坏其保护罩并收取能量
-     * 注意：与保护罩功能冲突，通常二选一使用
-     *
-     * @param bagObject 背包的JSON对象
-     */
-    private fun useEnergyBombCard(bagObject: JSONObject?) {
-        try {
-            Log.runtime(TAG, "尝试使用炸弹卡...")
-            var jo = findPropBag(bagObject, "ENERGY_BOMB_CARD")
-            if (jo == null) {
-                Log.runtime(TAG, "背包中没有炸弹卡，尝试兑换...")
-                val skuInfo = Vitality.findSkuInfoBySkuName("能量炸弹卡")
-                if (skuInfo == null) {
-                    Log.runtime(TAG, "活力值商店中未找到炸弹卡。")
-                    return
-                }
+    fun doforestgame() = AntForestGamesTask.doforestgame()
 
-                val skuId = skuInfo.getString("skuId")
-                if (Status.canVitalityExchangeToday(skuId, 1)) {
-                    if (Vitality.VitalityExchange(
-                            skuInfo.getString("spuId"),
-                            skuId,
-                            "能量炸弹卡"
-                        )
-                    ) {
-                        jo = findPropBag(queryPropList(), "ENERGY_BOMB_CARD")
-                    }
-                } else {
-                    Log.runtime(TAG, "今日炸弹卡兑换次数已达上限。")
-                }
-            }
-
-            if (jo != null) {
-                Log.runtime(TAG, "找到炸弹卡，准备使用: $jo")
-                if (usePropBag(jo)) {
-                    // 使用成功后刷新真实结束时间
-                    updateSelfHomePage()
-                    Log.runtime(TAG, "能量炸弹卡使用成功，已刷新结束时间")
-                }
-            } else {
-                Log.runtime(TAG, "背包中未找到任何可用炸弹卡。")
-                updateSelfHomePage()
-            }
-        } catch (th: Throwable) {
-            Log.printStackTrace(TAG, "useEnergyBombCard err", th)
-        }
-    }
-
-
-    fun doforestgame() {
-        try {
-            val rights = ForestGameCenter.queryDrawRights() ?: return
-
-            //Log.runtime(TAG, "游戏中心状态: 待开 ${rights.canUse} 个, 已得 ${rights.used}/${rights.limit}")
-
-            // 1. 处理待开启奖励 (批量开启)
-            if (rights.canUse > 0) {
-                Log.runtime(TAG, "正在一次性开启 ${rights.canUse} 个宝箱...")
-                ForestGameCenter.openBoxes(rights.canUse)
-            }
-
-            // 2. 额度不足则上报小游戏补齐；上报后必须再领取一次，否则新产生的额度会一直挂着
-            val remainToTask = rights.remain
-            if (remainToTask > 0) {
-                // 使用后台协程异步执行，避免阻塞森林主流程
-                GlobalThreadPools.execute(Dispatchers.IO) {
-                    try {
-                        ForestGameCenter.reportAndDraw(remainToTask)
-                    } catch (_: CancellationException) {
-                    } catch (e: Exception) {
-                        Log.error(TAG, "森林小游戏上报异常: ${e.message}")
-                    }
-                }
-            } else {
-                // Log.runtime(TAG, "今日游戏中心任务已满额")
-            }
-
-        } catch (e: CancellationException) {
-            throw e
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "doforestgame 流程异常", t)
-        }
-    }
     /**
      * 收取状态的枚举类型
      */
@@ -4591,101 +3435,13 @@ class AntForest : ModelTask(), EnergyCollectCallback {
      * @param operation 操作名称
      * @param throwable 异常对象
      */
-    private fun handleException(operation: String?, throwable: Throwable) {
+    internal fun handleException(operation: String?, throwable: Throwable) {
         if (throwable is JSONException) {
             // JSON解析错误通常是网络响应问题，只记录错误信息不打印堆栈，避免刷屏
             Log.error(TAG, operation + " JSON解析错误: " + throwable.message)
         } else {
             Log.error(TAG, operation + " 错误: " + throwable.message)
             Log.printStackTrace(TAG, throwable)
-        }
-    }
-
-    /**
-     * 道具使用配置类
-     */
-    @JvmRecord
-    private data class PropConfig(
-        val propName: String?, val propTypes: Array<String>?,
-        val condition: Supplier<Boolean?>?,
-        val exchangeFunction: Supplier<Boolean?>?,
-        val endTimeUpdater: Consumer<Long?>?
-    ) {
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (javaClass != other?.javaClass) return false
-            other as PropConfig
-            if (propName != other.propName) return false
-            if (!propTypes.contentEquals(other.propTypes)) return false
-            if (condition != other.condition) return false
-            if (exchangeFunction != other.exchangeFunction) return false
-            if (endTimeUpdater != other.endTimeUpdater) return false
-            return true
-        }
-
-        override fun hashCode(): Int {
-            var result = propName?.hashCode() ?: 0
-            result = 31 * result + (propTypes?.contentHashCode() ?: 0)
-            result = 31 * result + (condition?.hashCode() ?: 0)
-            result = 31 * result + (exchangeFunction?.hashCode() ?: 0)
-            result = 31 * result + (endTimeUpdater?.hashCode() ?: 0)
-            return result
-        }
-    }
-
-    /**
-     * 通用道具使用模板方法
-     *
-     * @param bagObject    背包对象
-     * @param config       道具配置
-     * @param constantMode 是否开启永动机模式
-     */
-    private fun usePropTemplate(bagObject: JSONObject?, config: PropConfig, constantMode: Boolean): Boolean {
-        try {
-            if (config.condition != null && !config.condition.get()!!) {
-                Log.runtime(TAG, "不满足使用" + config.propName + "的条件")
-                return false
-            }
-            Log.runtime(TAG, "尝试使用" + config.propName + "...")
-            // 按优先级查找道具
-            var propObj: JSONObject? = null
-            for (propType in config.propTypes!!) {
-                propObj = findPropBag(bagObject, propType)
-                if (propObj != null) break
-            }
-            // 如果背包中没有道具且开启永动机，尝试兑换
-            if (propObj == null && constantMode && config.exchangeFunction != null) {
-                Log.runtime(TAG, "背包中没有" + config.propName + "，尝试兑换...")
-                if (config.exchangeFunction.get() == true) {
-                    // 重新查找兑换后的道具
-                    for (propType in config.propTypes) {
-                        propObj = findPropBag(queryPropList(), propType)
-                        if (propObj != null) break
-                    }
-                }
-            }
-            if (propObj != null) {
-                // 针对限时双击卡的时间检查
-                if ("双击卡" == config.propName) {
-                    val propType = propObj.optString("propType")
-                    if ("ENERGY_DOUBLE_CLICK" == propType && !hasDoubleCardTime()) {
-                        Log.runtime(TAG, "跳过双击卡[$propType]，当前不在指定使用时间段内")
-                        return false
-                    }
-                }
-                Log.runtime(TAG, "找到" + config.propName + "，准备使用: " + propObj)
-                if (usePropBag(propObj)) {
-                    config.endTimeUpdater?.accept(System.currentTimeMillis())
-                    return true
-                }
-                return false
-            } else {
-                Log.runtime(TAG, "背包中未找到任何可用的" + config.propName)
-                return false
-            }
-        } catch (th: Throwable) {
-            handleException("use" + config.propName, th)
-            return false
         }
     }
 
@@ -4958,54 +3714,22 @@ class AntForest : ModelTask(), EnergyCollectCallback {
     /**
      * 手动触发森林打地鼠
      */
-    suspend fun manualWhackMole(modeIndex: Int, games: Int) {
-        try {
-            val obj = querySelfHome()
-            if (obj != null) {
-                // 确定模式：1 为兼容，2 为激进
-                val mode = if (modeIndex == 2) WhackMole.Mode.AGGRESSIVE else WhackMole.Mode.COMPATIBLE
-
-                // 设置本次执行的总局数
-                WhackMole.setTotalGames(games)
-                WhackMole.setMoleCount(whackMoleMoleCount?.value ?: 15)
-
-                Log.runtime(
-                    TAG,
-                    "🎮 手动触发拼手速任务: ${if (mode == WhackMole.Mode.AGGRESSIVE) "激进模式" else "兼容模式"}, 目标局数: $games"
-                )
-
-                // 执行游戏
-                WhackMole.startSuspend(mode)
-            } else {
-                Log.runtime(TAG, "无法获取自己主页信息")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, t)
-        }
-    }
+    suspend fun manualWhackMole(modeIndex: Int, games: Int) =
+        AntForestGamesTask.manualWhackMole(
+            modeIndex = modeIndex,
+            games = games,
+            moleCount = whackMoleMoleCount?.value ?: 15,
+            querySelfHome = ::querySelfHome
+        )
 
     /**
      * 手动运行能量雨逻辑
      * @param exchange 是否先尝试兑换并使用能量雨卡
      */
-    suspend fun manualUseEnergyRain(exchange: Boolean) {
-        try {
-            Log.runtime(TAG, "🚀 开始执行手动能量雨任务...")
-            val obj = querySelfHome()
-            if (obj != null) {
-
-                if (exchange) {
-                    Log.runtime(TAG, "尝试兑换并激活能量雨卡...")
-                    useEnergyRainChanceCard()
-                }
-
-                EnergyRainCoroutine.execEnergyRainCompat()
-                Log.runtime(TAG, "✅ 手动能量雨任务处理完毕")
-            } else {
-                Log.runtime(TAG, "无法获取自己主页信息")
-            }
-        } catch (t: Throwable) {
-            Log.printStackTrace(TAG, "manualUseEnergyRain 异常:", t)
-        }
-    }
+    suspend fun manualUseEnergyRain(exchange: Boolean) =
+        AntForestGamesTask.manualUseEnergyRain(
+            exchange = exchange,
+            querySelfHome = ::querySelfHome,
+            useEnergyRainChanceCard = ::useEnergyRainChanceCard
+        )
 }
