@@ -19,6 +19,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class GameCenterGold : BaseCommTask() {
+    internal val logTag: String get() = TAG
+    private val play60sTask by lazy { GameCenterGoldPlay60sTask(this) }
 
     companion object {
         private const val GIT = "9e159d58cce04c13a"
@@ -30,7 +32,7 @@ class GameCenterGold : BaseCommTask() {
         private const val P2E_VERSION = ""
 
         @Volatile
-        private var playJob: Job? = null
+        internal var playJob: Job? = null
 
         /**
          * 停止60s玩游戏后台协程
@@ -133,7 +135,7 @@ class GameCenterGold : BaseCommTask() {
     /**
      * 1. 访问首页 RPC
      */
-    private fun queryHomePage(source: String = SOURCE_HOME): String {
+    internal fun queryHomePage(source: String = SOURCE_HOME): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.queryHomePage"
         val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"canAddHome\":false,\"deviceLevel\":\"high\",\"frontEndVersion\":\"$FRONT_END_VERSION\",\"p2eVersion\":\"$P2E_VERSION\",\"screenType\":10,\"source\":\"$source\",\"subscribePanelCheck\":true,\"unityDeviceLevel\":\"high\"}]"
         return RequestManager.requestString(method, params)
@@ -142,7 +144,7 @@ class GameCenterGold : BaseCommTask() {
     /**
      * 2. 获取任务列表 RPC
      */
-    private fun queryTaskList(source: String = SOURCE_P2E, sessionId: String = System.currentTimeMillis().toString()): String {
+    internal fun queryTaskList(source: String = SOURCE_P2E, sessionId: String = System.currentTimeMillis().toString()): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.queryTaskList"
         val params = "[{\"__git\":\"$GIT\",\"appId\":\"$APP_ID\",\"deviceLevel\":\"high\",\"frontEndVersion\":\"$FRONT_END_VERSION\",\"p2eVersion\":\"$P2E_VERSION\",\"panelLaunchableCheckMap\":{\"SET_HEAD_TASK\":true},\"sessionId\":\"$sessionId\",\"setHeadPanelCheck\":true,\"source\":\"$source\",\"subscribePanelCheck\":true,\"unityDeviceLevel\":\"high\"}]"
         return RequestManager.requestString(method, params)
@@ -220,7 +222,7 @@ class GameCenterGold : BaseCommTask() {
     /**
      * 7. 60秒游戏咨询 (启动游戏)
      */
-    private fun gameP2eFloatingBallConsult(gameId: String, gameModuleId: String): String {
+    internal fun gameP2eFloatingBallConsult(gameId: String, gameModuleId: String): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.gameP2eFloatingBallConsult"
         val body = JSONObject()
             .put("__git", GIT)
@@ -236,7 +238,7 @@ class GameCenterGold : BaseCommTask() {
     /**
      * 8. 60秒游戏结算 RPC
      */
-    private fun gameP2eFloatingBallComplete(gameId: String, gameModuleId: String): String {
+    internal fun gameP2eFloatingBallComplete(gameId: String, gameModuleId: String): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.p2e.gameP2eFloatingBallComplete"
         val body = JSONObject()
             .put("appId", APP_ID)
@@ -253,7 +255,7 @@ class GameCenterGold : BaseCommTask() {
     /**
      * 9. 时长上报 RPC
      */
-    private fun submitUserPlayDurationAction(gameAppId: String, playTime: Int, source: String = SOURCE): String {
+    internal fun submitUserPlayDurationAction(gameAppId: String, playTime: Int, source: String = SOURCE): String {
         val method = "com.alipay.gamecenteruprod.biz.rpc.v3.submitUserPlayDurationAction"
         val params = "[{\"gameAppId\":\"$gameAppId\",\"playTime\":$playTime,\"source\":\"$source\",\"statisticTag\":\"\"}]"
         return RequestManager.requestString(method, params)
@@ -490,211 +492,9 @@ class GameCenterGold : BaseCommTask() {
         }
     }
 
-    /**
-     * 检查是否存在待完成的60秒玩游戏任务槽位
-     * 若全部槽位已完成，自动设置当日完成标记并返回 false
-     */
-    private fun hasPendingPlay60sTask(): Boolean {
-        return try {
-            val listRes = queryTaskList()
-            if (listRes.isNullOrEmpty()) return false
-            val listJson = JSONObject(listRes)
-            if (!listJson.optBoolean("success")) return false
-            val data = listJson.optJSONObject("data") ?: return false
-            val adTaskModule = data.optJSONObject("adTaskModule") ?: return false
-            val gameModuleId = adTaskModule.optString("gameModuleId")
-            if (gameModuleId.isEmpty()) return false
-            val taskProgress = adTaskModule.optJSONObject("taskProgress") ?: return false
-            val slots = taskProgress.optJSONArray("slots") ?: return false
+    private fun hasPendingPlay60sTask(): Boolean = play60sTask.hasPendingPlay60sTask()
 
-            var hasUnfinished = false
-            for (i in 0 until slots.length()) {
-                val slot = slots.getJSONObject(i)
-                val status = slot.optString("status")
-                if (status != "FINISHED") {
-                    hasUnfinished = true
-                    break
-                }
-            }
-
-            if (!hasUnfinished && slots.length() > 0) {
-                Status.setFlagToday("GameCenterGold_Play60s_Completed")
-                return false
-            }
-            hasUnfinished
-        } catch (e: Exception) {
-            Log.error(TAG, "检查60s游戏任务状态失败: ${e.message}")
-            false
-        }
-    }
-
-    /**
-     * 启动60s玩游戏后台协程
-     */
-    private fun launchPlay60sTasksAsync() {
-        if (playJob?.isActive == true) {
-            Log.runtime(TAG, "$displayName: 60s游戏任务后台协程正在运行中，跳过重复启动")
-            return
-        }
-
-        playJob = ModuleScope.launch(Dispatchers.IO) {
-            try {
-                Log.runtime(TAG, "$displayName: 启动60s游戏任务后台协程")
-                processPlay60sTasks()
-                handleMilestoneRewards()
-            } catch (_: CancellationException) {
-                Log.runtime(TAG, "$displayName: 60s游戏任务后台协程已取消")
-            } catch (e: Exception) {
-                Log.error(TAG, "$displayName: 60s游戏任务协程异常: ${e.message}")
-            } finally {
-                playJob = null
-            }
-        }
-    }
-
-    /**
-     * 处理玩游戏60秒任务（协程挂起非阻塞）
-     */
-    private suspend fun processPlay60sTasks() {
-        val maxIterations = 20
-        var loopCount = 0
-
-        while (loopCount < maxIterations) {
-            loopCount++
-            try {
-                val listRes = queryTaskList()
-                if (listRes.isNullOrEmpty()) break
-                val listJson = JSONObject(listRes)
-                if (!listJson.optBoolean("success")) break
-
-                val data = listJson.optJSONObject("data") ?: break
-                val adTaskModule = data.optJSONObject("adTaskModule") ?: break
-                val gameModuleId = adTaskModule.optString("gameModuleId")
-                if (gameModuleId.isEmpty()) break
-
-                val taskProgress = adTaskModule.optJSONObject("taskProgress") ?: break
-                val slots = taskProgress.optJSONArray("slots") ?: break
-
-                var allFinished = true
-                var targetSlotIdx = -1
-                for (i in 0 until slots.length()) {
-                    val slot = slots.getJSONObject(i)
-                    val status = slot.optString("status")
-                    if (status != "FINISHED") {
-                        allFinished = false
-                        if (targetSlotIdx == -1) {
-                            targetSlotIdx = i
-                        }
-                    }
-                }
-
-                if (allFinished) {
-                    Log.other("$displayName: 60s游戏任务全部槽位已完成")
-                    Status.setFlagToday("GameCenterGold_Play60s_Completed")
-                    break
-                }
-
-                if (targetSlotIdx == -1) break
-
-                val slotDesc = slots.getJSONObject(targetSlotIdx).optString("desc")
-
-                // 收集可玩游戏列表
-                val gameIds = mutableListOf<String>()
-                val gameIdToAppId = mutableMapOf<String, String>()
-                val platformGameTaskModule = data.optJSONObject("platformGameTaskModule")
-                if (platformGameTaskModule != null) {
-                    val gameTaskList = platformGameTaskModule.optJSONArray("gameTaskList")
-                    if (gameTaskList != null) {
-                        for (i in 0 until gameTaskList.length()) {
-                            val game = gameTaskList.getJSONObject(i)
-                            val gameId = game.optString("gameId")
-                            val appId = game.optString("appId")
-                            if (gameId.isNotEmpty()) {
-                                if (!gameIds.contains(gameId)) gameIds.add(gameId)
-                                if (appId.isNotEmpty()) gameIdToAppId[gameId] = appId
-                            }
-                        }
-                    }
-                }
-
-                val storeKey = "GameCenterGold_Play60s_UsedGamesMap"
-                val today = TimeUtil.getFormatDate()
-                val uid = UserMap.currentUid ?: ""
-                val mapKey = "${uid}_$today"
-                val usedMap = DataStore.getOrCreate<MutableMap<String, List<String>>>(storeKey)
-
-                // 移除历史天数据
-                val iterator = usedMap.entries.iterator()
-                while (iterator.hasNext()) {
-                    val entry = iterator.next()
-                    if (!entry.key.endsWith("_$today")) {
-                        iterator.remove()
-                    }
-                }
-
-                val todayPlayedGames = (usedMap[mapKey] ?: emptyList()).toMutableList()
-                var selectedGameId = ""
-                for (gid in gameIds) {
-                    if (!todayPlayedGames.contains(gid)) {
-                        selectedGameId = gid
-                        break
-                    }
-                }
-
-                if (selectedGameId.isEmpty()) {
-                    Log.other("$displayName: 今日暂无可用的新游戏，结束60s任务")
-                    break
-                }
-
-                val appId = gameIdToAppId[selectedGameId] ?: ""
-                if (appId.isEmpty()) {
-                    todayPlayedGames.add(selectedGameId)
-                    usedMap[mapKey] = todayPlayedGames
-                    DataStore.put(storeKey, usedMap)
-                    continue
-                }
-
-                Log.other("$displayName: 启动游戏[$selectedGameId] (槽位: $slotDesc)...")
-
-                val consultRes = gameP2eFloatingBallConsult(selectedGameId, gameModuleId)
-                if (consultRes.isNotEmpty() && JSONObject(consultRes).optBoolean("success")) {
-                    delay(30000)
-                    submitUserPlayDurationAction(appId, 30)
-
-                    val remainTime = RandomUtil.nextLong(32000, 35000)
-                    val playTimeSec = (remainTime / 1000).toInt()
-                    delay(remainTime)
-                    submitUserPlayDurationAction(appId, playTimeSec)
-
-                    val completeRes = gameP2eFloatingBallComplete(selectedGameId, gameModuleId)
-                    if (completeRes.isNotEmpty() && JSONObject(completeRes).optBoolean("success")) {
-                        Log.other("$displayName: 槽位[$slotDesc]玩游戏60s任务完成✅")
-                        todayPlayedGames.add(selectedGameId)
-                        usedMap[mapKey] = todayPlayedGames
-                        DataStore.put(storeKey, usedMap)
-                        handleMilestoneRewards()
-                    } else {
-                        Log.error(TAG, "槽位[$slotDesc]提交完成RPC失败: $completeRes")
-                    }
-
-                    queryHomePage()
-                    delay(RandomUtil.nextLong(1000, 2000))
-                } else {
-                    Log.other("$displayName: 游戏 $selectedGameId 启动咨询失败，跳过该游戏")
-                    todayPlayedGames.add(selectedGameId)
-                    usedMap[mapKey] = todayPlayedGames
-                    DataStore.put(storeKey, usedMap)
-                    delay(3000)
-                }
-
-            } catch (_: CancellationException) {
-                throw CancellationException()
-            } catch (e: Exception) {
-                Log.error(TAG, "$displayName: 处理60s游戏任务单次异常: ${e.message}")
-                delay(3000)
-            }
-        }
-    }
+    private fun launchPlay60sTasksAsync() = play60sTask.launchPlay60sTasksAsync()
 
     /**
      * 自动兑换提现现金红包 (独立开关: gameCenterGoldCashExchange)
@@ -883,7 +683,7 @@ class GameCenterGold : BaseCommTask() {
         }
     }
 
-    private fun handleMilestoneRewards() {
+    internal fun handleMilestoneRewards() {
         try {
             val handledIds = mutableSetOf<String>()
             for (respStr in listOf(queryTaskList(SOURCE_P2E), queryHomePage(SOURCE_HOME))) {
