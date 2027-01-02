@@ -317,4 +317,12 @@ public class BaseModel extends Model {
         int PROGRAM = 1;
         String[] nickNames = {"🤖系统计时", "📦程序计时"};
     }
+
+    static {
+        fansirsqi.xposed.sesame.util.RuntimeHooks.registerLogPolicy(
+                () -> Boolean.TRUE.equals(recordLog.getValue()),
+                () -> Boolean.TRUE.equals(testLog.getValue()),
+                () -> Boolean.TRUE.equals(errNotify.value)
+        );
+    }
 }

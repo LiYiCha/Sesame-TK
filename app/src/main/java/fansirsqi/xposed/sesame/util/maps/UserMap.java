@@ -6,7 +6,6 @@ import fansirsqi.xposed.sesame.util.JsonUtil;
 import fansirsqi.xposed.sesame.util.Log;
 import lombok.Getter;
 import fansirsqi.xposed.sesame.entity.UserEntity;
-import fansirsqi.xposed.sesame.hook.ApplicationHook;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.util.*;

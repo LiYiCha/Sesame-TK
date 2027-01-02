@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fansirsqi.xposed.sesame.R
 import fansirsqi.xposed.sesame.ui.extra.Callbacks
-import fansirsqi.xposed.sesame.ui.extra.RequestItem
+import fansirsqi.xposed.sesame.entity.RequestItem
 import fansirsqi.xposed.sesame.ui.extra.viewmodel.RpcDebugViewModel
 import fansirsqi.xposed.sesame.util.ToastUtil
 

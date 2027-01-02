@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import fansirsqi.xposed.sesame.ui.logviewer.LogViewerComposeActivity
 import fansirsqi.xposed.sesame.data.ViewAppInfo
 import fansirsqi.xposed.sesame.ui.extra.Callbacks
-import fansirsqi.xposed.sesame.ui.extra.RequestItem
+import fansirsqi.xposed.sesame.entity.RequestItem
 import fansirsqi.xposed.sesame.ui.extra.viewmodel.RpcDebugViewModel
 import fansirsqi.xposed.sesame.ui.extra.ui.RpcDebugScreenBinder
 import fansirsqi.xposed.sesame.util.Files

@@ -36,7 +36,7 @@ import com.updater.config.UpdaterConfigManager
 import fansirsqi.xposed.sesame.BuildConfig
 import fansirsqi.xposed.sesame.ui.BaseActivity
 import fansirsqi.xposed.sesame.ui.theme.app.SesameTheme
-import fansirsqi.xposed.sesame.util.AppUpdaterManager
+import fansirsqi.xposed.sesame.ui.AppUpdaterManager
 import fansirsqi.xposed.sesame.util.Files
 import fansirsqi.xposed.sesame.util.PermissionUtil
 import java.io.File

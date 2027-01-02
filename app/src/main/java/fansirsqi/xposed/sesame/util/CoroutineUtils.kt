@@ -1,7 +1,5 @@
 package fansirsqi.xposed.sesame.util
 
-import fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler
-import fansirsqi.xposed.sesame.task.ModelTask
 import kotlinx.coroutines.*
 
 /**
@@ -20,13 +18,13 @@ object CoroutineUtils {
      */
     @JvmStatic
     suspend fun delayCompat(millis: Long) {
-        if (TaskScheduler.isStopped()) {
+        if (RuntimeHooks.isTaskStopped()) {
             throw CancellationException("任务已被用户停止，终止延迟等待")
         }
         try {
-            ModelTask.touchCurrentActivity()
+            RuntimeHooks.touchTaskActivity()
             delay(millis)
-            ModelTask.touchCurrentActivity()
+            RuntimeHooks.touchTaskActivity()
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -51,10 +49,10 @@ object CoroutineUtils {
     fun sleepCompat(millis: Long) {
         var remaining = millis
         while (remaining > 0) {
-            if (TaskScheduler.isStopped()) {
+            if (RuntimeHooks.isTaskStopped()) {
                 throw CancellationException("任务已被用户停止，终止延迟等待")
             }
-            ModelTask.touchCurrentActivity()
+            RuntimeHooks.touchTaskActivity()
             val step = if (remaining > SLEEP_CHUNK_MS) SLEEP_CHUNK_MS else remaining
             try {
                 Thread.sleep(step)

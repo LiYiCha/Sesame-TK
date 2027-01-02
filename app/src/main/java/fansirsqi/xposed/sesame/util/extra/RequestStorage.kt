@@ -4,7 +4,7 @@ import android.content.Context
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.tencent.mmkv.MMKV
-import fansirsqi.xposed.sesame.ui.extra.RequestItem
+import fansirsqi.xposed.sesame.entity.RequestItem
 
 /**
  * 请求存储工具类

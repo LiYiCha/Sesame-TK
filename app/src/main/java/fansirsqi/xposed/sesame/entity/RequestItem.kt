@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.ui.extra
+package fansirsqi.xposed.sesame.entity
 
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty

@@ -22,6 +22,7 @@ import fansirsqi.xposed.sesame.task.ModelTask;
 import fansirsqi.xposed.sesame.task.TaskCommon;
 import fansirsqi.xposed.sesame.util.Log;
 import fansirsqi.xposed.sesame.util.Notify;
+import fansirsqi.xposed.sesame.util.RuntimeHooks;
 import fansirsqi.xposed.sesame.util.TimeUtil;
 import fansirsqi.xposed.sesame.util.maps.UserMap;
 
@@ -47,6 +48,16 @@ public class TaskScheduler {
     private static final AtomicBoolean isShuttingDown = new AtomicBoolean(false);
     private static final AtomicBoolean isPaused = new AtomicBoolean(false);
     private static final AtomicBoolean isStopped = new AtomicBoolean(false);
+
+    static {
+        RuntimeHooks.registerTaskHooks(
+                TaskScheduler::isStopped,
+                () -> {
+                    ModelTask.touchCurrentActivity();
+                    return kotlin.Unit.INSTANCE;
+                }
+        );
+    }
 
     // 当前正在执行的主任务句柄：停止时用于立即中断（引用由下次提交覆盖，不在任务 finally 中清空以避免误清新任务）
     private static volatile Future<?> executingTask;

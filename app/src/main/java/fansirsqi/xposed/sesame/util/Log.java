@@ -4,8 +4,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import fansirsqi.xposed.sesame.BuildConfig;
-import fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler;
-import fansirsqi.xposed.sesame.model.BaseModel;
 
 /**
  * 日志工具类，负责初始化和管理各种类型的日志记录器，并提供日志输出方法。
@@ -51,7 +49,7 @@ public class Log {
     }
 
     public static void runtime(String message) {
-        if (!Boolean.TRUE.equals(BaseModel.getRecordLog().getValue())) {
+        if (!RuntimeHooks.isRecordLogEnabled()) {
             return;
         }
         system(message);
@@ -101,7 +99,7 @@ public class Log {
     }
 
     public static void debug(String message) {
-        if (!Boolean.TRUE.equals(BaseModel.getTestLog().getValue())) {
+        if (!RuntimeHooks.isTestLogEnabled()) {
             return;
         }
         debugForce(message);
@@ -122,11 +120,11 @@ public class Log {
     public static void error(String message) {
         // 停止态静默：任务停止期间产生的异常（多为中断/取消导致）降级为 runtime 日志，
         // 不发通知、不写 error 日志，避免停止时刷异常栈
-        if (TaskScheduler.isStopped()) {
+        if (RuntimeHooks.isTaskStopped()) {
             runtime(message);
             return;
         }
-        if (BaseModel.errNotify.value) {
+        if (RuntimeHooks.isErrNotifyEnabled()) {
             Notify.sendNewNotification("‼️芝麻粒运行时发生异常，详情查看异常日志", message);
         }
         runtime(message);

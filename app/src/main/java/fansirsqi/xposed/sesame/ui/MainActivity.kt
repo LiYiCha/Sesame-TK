@@ -48,7 +48,6 @@ import fansirsqi.xposed.sesame.util.PermissionUtil
 import fansirsqi.xposed.sesame.util.ToastUtil
 import fansirsqi.xposed.sesame.util.XpFrameworkDetector
 import fansirsqi.xposed.sesame.util.maps.UserMap
-import fansirsqi.xposed.sesame.util.AppUpdaterManager
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.util
+package fansirsqi.xposed.sesame.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -9,6 +9,7 @@ import com.updater.utils.IUpdaterLogger
 import com.updater.utils.UpdaterLog
 import fansirsqi.xposed.sesame.data.General
 import fansirsqi.xposed.sesame.ui.theme.app.HolidayTheme
+import fansirsqi.xposed.sesame.util.Log
 
 /**
  * 芝麻粒更新管理门面

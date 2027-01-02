@@ -1,5 +1,4 @@
 package fansirsqi.xposed.sesame.util;
-import fansirsqi.xposed.sesame.hook.scheduler.TaskScheduler;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -32,7 +31,7 @@ public class ThreadUtil {
      * @param millis 毫秒数。
      */
     public static void sleep(long millis) {
-        boolean stopped = TaskScheduler.isStopped();
+        boolean stopped = RuntimeHooks.isTaskStopped();
         if (Thread.currentThread().isInterrupted()) {
             if (stopped) {
                 Log.runtime("ThreadUtil", "任务已停止，跳过 sleep");
@@ -42,13 +41,13 @@ public class ThreadUtil {
             return;
         }
         try {
-            fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
+            RuntimeHooks.touchTaskActivity();
             Thread.sleep(millis);
-            fansirsqi.xposed.sesame.task.ModelTask.touchCurrentActivity();
+            RuntimeHooks.touchTaskActivity();
         } catch (InterruptedException e) {
             // 恢复中断状态，让调用方可以检测到中断
             Thread.currentThread().interrupt();
-            if (TaskScheduler.isStopped()) {
+            if (RuntimeHooks.isTaskStopped()) {
                 Log.runtime("ThreadUtil", "任务已停止，sleep 被中断");
             } else {
                 Log.printStackTrace("ThreadUtil Thread sleep interrupted", e);

@@ -5,7 +5,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fansirsqi.xposed.sesame.hook.rpc.debug.RpcScheduleManager
-import fansirsqi.xposed.sesame.ui.extra.RequestItem
+import fansirsqi.xposed.sesame.entity.RequestItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
