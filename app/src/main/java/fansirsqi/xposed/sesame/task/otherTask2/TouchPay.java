@@ -353,7 +353,7 @@ public  class TouchPay extends BaseCommTask {
             }
             TimeUtil.sleep(RandomUtil.nextInt(1000, 2000));
             // 动态生成日期
-            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd");
+            java.text.SimpleDateFormat sdf = fansirsqi.xposed.sesame.util.TimeUtil.DATE_FORMAT_THREAD_LOCAL.get();
             String currentDate = sdf.format(new java.util.Date());
             String batchTaskId = "PENGYIXIA_SPECIAL_ACTIVITIES-" + currentDate;
             long sceneStartTime = System.currentTimeMillis();

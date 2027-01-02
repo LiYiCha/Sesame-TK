@@ -3,7 +3,7 @@ package fansirsqi.xposed.sesame.task.exchange
 import fansirsqi.xposed.sesame.model.ModelGroup
 import fansirsqi.xposed.sesame.model.modelFieldExt.BooleanModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.IntegerModelField
-import fansirsqi.xposed.sesame.task.otherTask2.GameCenterGoldRpc
+import fansirsqi.xposed.sesame.task.otherTask2.gameCenter.GameCenterGoldRpc
 import fansirsqi.xposed.sesame.util.Log
 import org.json.JSONArray
 import org.json.JSONObject

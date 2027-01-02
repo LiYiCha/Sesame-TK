@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.task.otherTask2
+package fansirsqi.xposed.sesame.task.otherTask2.gameCenter
 
 import fansirsqi.xposed.sesame.hook.RequestManager
 import org.json.JSONArray

@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.task.otherTask2
+package fansirsqi.xposed.sesame.task.otherTask2.gameCenter
 
 import fansirsqi.xposed.sesame.data.Status
 import fansirsqi.xposed.sesame.hook.RequestManager
@@ -6,6 +6,7 @@ import fansirsqi.xposed.sesame.hook.core.ModuleScope
 import fansirsqi.xposed.sesame.task.otherTask.BaseCommTask
 import fansirsqi.xposed.sesame.task.otherTask.CompletedKeyEnum
 import fansirsqi.xposed.sesame.util.DataStore
+import fansirsqi.xposed.sesame.task.otherTask2.OtherTask2
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.RandomUtil
 import fansirsqi.xposed.sesame.util.TimeUtil
@@ -52,7 +53,7 @@ class GameCenterGold : BaseCommTask() {
         keyEnum = CompletedKeyEnum.GameCenterGoldTask
     }
 
-    override fun handle() {
+    public override fun handle() {
         try {
             val isTaskEnabled = OtherTask2.getGameCenterGold().value
             val isCashExchangeEnabled = OtherTask2.getGameCenterGoldCashExchange().value

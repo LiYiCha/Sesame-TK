@@ -512,7 +512,7 @@ object ThemeHookV2 {
             // 生成过期日期（100年后）
             val calendar = Calendar.getInstance()
             calendar.add(Calendar.YEAR, 100)
-            val expireDate = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val expireDate = fansirsqi.xposed.sesame.util.TimeUtil.DATE_FORMAT_THREAD_LOCAL.get()!!
                 .format(calendar.time)
 
             return ThemeInfo(

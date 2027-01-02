@@ -182,7 +182,7 @@ class CommonRequest {
     @SuppressLint("SimpleDateFormat")
     fun rceduSignIn(userCode: String) :JSONObject{
         val method = "com.alipay.rceduservice.master.triggerActivity"
-        val currentDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(Date())
+        val currentDate = fansirsqi.xposed.sesame.util.TimeUtil.getFormatDateTime()
         val params = "[{\"activityCode\":\"20211115RAC000001\",\"params\":" +
                 "{\"DLSignDate\":\"$currentDate\"},\"rewardFlag\":\"PRE_REWARDS\"," +
                 "\"userCode\":\"$userCode\"}]"

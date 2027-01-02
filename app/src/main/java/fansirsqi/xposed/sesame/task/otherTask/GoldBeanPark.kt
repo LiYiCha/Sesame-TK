@@ -259,7 +259,7 @@ class GoldBeanPark @JvmOverloads constructor(
     private suspend fun doSign() {
         if (Status.hasFlagToday("${scene.flagPrefix}::sign")) return
         try {
-            val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            val todayStr = fansirsqi.xposed.sesame.util.TimeUtil.getDateStr2()
             val signRes = goldenBeanSign(todayStr)
             if (signRes.optBoolean("success")) {
                 Status.setFlagToday("${scene.flagPrefix}::sign")

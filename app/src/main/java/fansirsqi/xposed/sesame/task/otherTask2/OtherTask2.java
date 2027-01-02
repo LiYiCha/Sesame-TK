@@ -1,5 +1,8 @@
 package fansirsqi.xposed.sesame.task.otherTask2;
 
+import fansirsqi.xposed.sesame.task.otherTask2.alchemy.SesameAlchemy;
+import fansirsqi.xposed.sesame.task.otherTask2.gameCenter.GameCenterGold;
+
 import fansirsqi.xposed.sesame.task.antMember.memberNew.MemberNew;
 
 import java.util.ArrayList;

@@ -480,7 +480,7 @@ object ElemeAuth {
                 val username = dataObj?.optString("username").orEmpty()
                 if (username.isNotEmpty()) DataStore.put(keyUsername, username)
 
-                Log.runtime(TAG, "已成功刷新饿了么登录态，有效期至: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(expires))}")
+                Log.runtime(TAG, "已成功刷新饿了么登录态，有效期至: ${fansirsqi.xposed.sesame.util.TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get()!!.format(java.util.Date(expires))}")
                 return finalCookie
             } else {
                 if (iframeRedirect) {

@@ -121,7 +121,7 @@ public class ElemeRiskTaskEntity extends MapperEntity {
         String cleanId = id.trim();
         String cleanTitle = (name != null && !name.trim().isEmpty()) ? name.trim() : ("任务_" + cleanId);
         String cleanReason = (reason != null && !reason.trim().isEmpty()) ? reason.trim() : "405::行为受限";
-        String timeStr = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(new Date());
+        String timeStr = fansirsqi.xposed.sesame.util.TimeUtil.getFormattedDate("MM-dd HH:mm", new Date());
 
         RiskItem existing = KNOWN_RISK_TASKS.get(cleanId);
         if (existing == null || !existing.reason.equals(cleanReason)) {

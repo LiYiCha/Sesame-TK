@@ -216,7 +216,7 @@ object CustomSettings {
             isEnabled = false
             if (enableLog) Log.runtime("自动单次运行触发: 现在处于自动全量运行时段，本次将运行所有已开启的任务")
         } else if (enableLog && autoHandleOnceDaily.value) {
-            val sdf = SimpleDateFormat("HHmm", Locale.getDefault())
+            val sdf = java.text.SimpleDateFormat("HHmm", Locale.getDefault())
             val ranges = autoHandleOnceDailyTimes.value.mapNotNull { timeStr ->
                 TimeUtil.getTodayCalendarByTimeStr(timeStr)?.let {
                     val endTime = it.timeInMillis + interval

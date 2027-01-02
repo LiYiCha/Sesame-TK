@@ -170,7 +170,7 @@ public class MemberNew extends BaseCommTask {
             Long nextAvailableTime = Status.getTemporaryStatusExpiry(MEMBER_EXECUTION_COOLDOWN_FLAG);
             if (nextAvailableTime != null) {
                 Log.other(TAG, "会员积分任务执行完成（" + cooldownReason + "），下次可执行时间：" +
-                          new SimpleDateFormat("HH:mm:ss").format(new java.util.Date(nextAvailableTime)));
+                          fansirsqi.xposed.sesame.util.TimeUtil.getFormattedDate("HH:mm:ss", new java.util.Date(nextAvailableTime)));
             }
 
         } catch (Throwable th) {

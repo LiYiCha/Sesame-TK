@@ -320,7 +320,7 @@ internal class AntForestPropManager(private val host: AntForest) {
                     .append(" | 数量: ").append(holdsNum)
                     .append(" | 类型: ").append(propType)
                 if (expireTime > 0) {
-                    val formattedDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+                    val formattedDate = TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get()!!
                         .format(Date(expireTime))
                     logBuilder.append(" | 过期时间: ").append(formattedDate)
                 }

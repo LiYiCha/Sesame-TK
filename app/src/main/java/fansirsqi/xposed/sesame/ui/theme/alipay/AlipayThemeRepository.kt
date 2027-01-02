@@ -310,7 +310,7 @@ class AlipayThemeRepository(private val context: Context) {
             val md5 = calculateThemeMd5(dir)
             val calendar = java.util.Calendar.getInstance()
             calendar.add(java.util.Calendar.YEAR, 100)
-            val expireDate = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+            val expireDate = fansirsqi.xposed.sesame.util.TimeUtil.DATE_FORMAT_THREAD_LOCAL.get()!!
                 .format(calendar.time)
 
             val themeInfo = fansirsqi.xposed.sesame.hook.theme.ThemeInfo(

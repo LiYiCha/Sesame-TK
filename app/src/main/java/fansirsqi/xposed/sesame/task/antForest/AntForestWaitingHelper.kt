@@ -70,7 +70,7 @@ internal class AntForestWaitingHelper(private val host: AntForest) {
             val hasProtection = hasShield || hasBomb
 
             if (hasProtection && !isSelf) {
-                Log.runtime(TAG, "蹲点收取：用户[${userName}] 处在保护中(结束时间: ${if (shieldEndTime > 0) SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(shieldEndTime)) else "炸弹卡"})，已跳过")
+                Log.runtime(TAG, "蹲点收取：用户[${userName}] 处在保护中(结束时间: ${if (shieldEndTime > 0) fansirsqi.xposed.sesame.util.TimeUtil.getFormattedDate("HH:mm:ss", Date(shieldEndTime)) else "炸弹卡"})，已跳过")
             }
 
             // 只对好友账号进行保护检查，主号无视保护罩

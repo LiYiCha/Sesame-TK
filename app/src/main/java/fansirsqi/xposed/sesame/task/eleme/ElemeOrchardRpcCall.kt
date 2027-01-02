@@ -91,7 +91,7 @@ object ElemeOrchardRpcCall {
     fun receiveSignInAward(
         cookie: String,
         prizeNumId: String,
-        signInDate: String = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
+        signInDate: String = fansirsqi.xposed.sesame.util.TimeUtil.getDateStrNoSplite()
     ): ElemeMtopUtil.MtopResult {
         val (lat, lng) = latLng()
         val extInfo = JSONObject().apply {
