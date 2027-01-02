@@ -154,7 +154,7 @@ fun SeckillScreen(
     var selectedExchangeStart by remember { mutableStateOf(0L) }
 
     val scheduleTimePrefill: (Long) -> Unit = { startMillis ->
-        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+        val sdf = fansirsqi.xposed.sesame.util.TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get()!!
         if (startMillis > System.currentTimeMillis()) {
             onScheduleTimeStrChange(sdf.format(java.util.Date(startMillis)))
         } else {
@@ -525,7 +525,7 @@ fun SeckillScreen(
                                         Spacer(modifier = Modifier.height(2.dp))
                                         if (good.exchangeStartTime > 0) {
                                             Text(
-                                                "开抢: ${SimpleDateFormat("MM-dd HH:mm", LocalLocale.current.platformLocale).format(java.util.Date(good.exchangeStartTime))}",
+                                                "开抢: ${fansirsqi.xposed.sesame.util.TimeUtil.getFormattedDate("MM-dd HH:mm", java.util.Date(good.exchangeStartTime))}",
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
                                                 color = if (good.exchangeStartTime > System.currentTimeMillis()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -786,7 +786,7 @@ fun SeckillScreen(
                         cal.set(Calendar.HOUR_OF_DAY, hour)
                         cal.set(Calendar.MINUTE, 0)
                         cal.set(Calendar.SECOND, 0)
-                        onScheduleTimeStrChange(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(cal.time))
+                        onScheduleTimeStrChange(fansirsqi.xposed.sesame.util.TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get()!!.format(cal.time))
                     }
 
                     Text("快速选择时间：", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Start))
@@ -831,7 +831,7 @@ fun SeckillScreen(
                         Button(
                             onClick = {
                                 try {
-                                    val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+                                    val sdf = fansirsqi.xposed.sesame.util.TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get()!!
                                     val date = sdf.parse(scheduleTimeStr)
                                     if (date == null) {
                                         Toast.makeText(context, "日期格式错误", Toast.LENGTH_SHORT).show()

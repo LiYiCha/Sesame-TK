@@ -235,7 +235,7 @@ object ThemeManager {
 
             // 查找第一个数字开头的目录（用户ID通常是数字）
             val userDirs = skinCenterDir.listFiles { file ->
-                file.isDirectory && file.name.matches(Regex("^\\d+$"))
+                file.isDirectory && file.name.isNotEmpty() && file.name.all { it.isDigit() }
             }
 
             if (userDirs != null && userDirs.isNotEmpty()) {

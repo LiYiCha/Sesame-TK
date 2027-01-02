@@ -226,7 +226,7 @@ object AlipayAccountBackup {
     fun backupFromHostContext(hostContext: Context): OpResult {
         cancelRequested.set(false)
         val startedAt = System.currentTimeMillis()
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(startedAt))
+        val timeStamp = TimeUtil.getFormattedDate("yyyyMMdd_HHmmss", Date(startedAt))
         val outZip = File(getBackupDir(), "alipay_acct_$timeStamp.zip")
         val tmpZip = File(getBackupDir(), "alipay_acct_$timeStamp.zip.tmp")
         val dataDir = hostContext.applicationInfo.dataDir.let { File(it) }
@@ -429,7 +429,7 @@ object AlipayAccountBackup {
             return OpResult(false, "未检测到 Root (su) 权限：请在 KernelSU/Magisk 中授予本应用 Root 权限后再备份")
         }
         val startedAt = System.currentTimeMillis()
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(startedAt))
+        val timeStamp = TimeUtil.getFormattedDate("yyyyMMdd_HHmmss", Date(startedAt))
         val backupDir = getBackupDir()
         val stageDir = File(context.cacheDir, "alipay_backup_stage_$timeStamp")
         val outZip = File(backupDir, "alipay_acct_$timeStamp.zip")
@@ -711,7 +711,7 @@ object AlipayAccountBackup {
     }
 
     private fun formatTime(ms: Long): String =
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(ms))
+        TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get()!!.format(Date(ms))
 
     fun formatBytes(bytes: Long): String {
         if (bytes < 1024) return "${bytes}B"

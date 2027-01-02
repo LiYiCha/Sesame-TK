@@ -154,7 +154,7 @@ public class Finedu {
                 if (expiredContent != null) {
                     String expiredTime = expiredContent.optString("expiredTime", "");
                     if (!expiredTime.isEmpty()) {
-                        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
+                        SimpleDateFormat sdf = fansirsqi.xposed.sesame.util.TimeUtil.DATE_FORMAT_THREAD_LOCAL.get();
                         Date expireDate = sdf.parse(expiredTime);
                         Date currentDate = new Date();
 
@@ -333,7 +333,7 @@ public class Finedu {
         }
 
         // 获取当前日期并查找未签到记录
-        String today = new SimpleDateFormat("yyyyMMdd").format(new Date());
+        String today = fansirsqi.xposed.sesame.util.TimeUtil.getDateStrNoSplite();
         String knowledgeId = findUnattendedRecord(content, today);
 
         if (knowledgeId == null) {

@@ -59,17 +59,20 @@ final class PuzzleSampleArchive {
             return null;
         }
         byte[] data = buffer.toByteArray();
-        String name = tag + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(new Date()) + ".png";
+        String name = tag + "-" + SAMPLE_TS_FORMAT.get().format(new Date()) + ".png";
         return saveBytes(name, data);
     }
 
     /** 把验证成功后补齐缺口的完整图保存为 ZIP 内的 puzzle-complete/ 条目。 */
+    private static final ThreadLocal<SimpleDateFormat> SAMPLE_TS_FORMAT =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US));
+
     static String saveComplete(byte[] data) {
         if (data == null || data.length == 0) {
             return null;
         }
         String name = COMPLETE_PREFIX + "complete-"
-                + new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(new Date()) + ".png";
+                + SAMPLE_TS_FORMAT.get().format(new Date()) + ".png";
         return saveBytes(name, data);
     }
 

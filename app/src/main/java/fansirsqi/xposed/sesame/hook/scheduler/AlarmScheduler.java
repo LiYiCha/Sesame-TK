@@ -135,7 +135,7 @@ public class AlarmScheduler {
                 alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAtMillis, operation);
             }
             Log.debug("setAlarmTask triggerAtMillis:" +
-                new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(triggerAtMillis) +
+                fansirsqi.xposed.sesame.util.TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get().format(triggerAtMillis) +
                 " operation:" + operation);
             return true;
         } catch (Throwable th) {
@@ -204,7 +204,7 @@ public class AlarmScheduler {
             }
 
             Log.debug("scheduleExactAlarm: " + taskId + " at " +
-                new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(triggerAtMillis));
+                fansirsqi.xposed.sesame.util.TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get().format(triggerAtMillis));
             return true;
         } catch (Throwable th) {
             Log.error(TAG, "scheduleExactAlarm err: " + th.getMessage());

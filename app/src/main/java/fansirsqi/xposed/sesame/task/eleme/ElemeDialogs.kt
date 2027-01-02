@@ -92,7 +92,7 @@ object ElemeDialogs {
 
         // CK 凭据状态描述
         val cookieStatus = ElemeAuth.getCookieStatus()
-        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+        val fmt = fansirsqi.xposed.sesame.util.TimeUtil.DATE_TIME_FORMAT_THREAD_LOCAL.get()!!
         val ckText = when {
             !cookieStatus.exists -> "不存在（尚未绑定或从未刷新过）"
             cookieStatus.valid -> {
@@ -253,7 +253,7 @@ object ElemeDialogs {
             val starDisplay = if (cachedStars >= 0) "$cachedStars" else "未获取（点「拉取最新」获取）"
             val refreshMs = fansirsqi.xposed.sesame.entity.ElemeMallEntity.getLastRefreshTime()
             val refreshDisplay = if (refreshMs > 0) {
-                java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(refreshMs))
+                fansirsqi.xposed.sesame.util.TimeUtil.getFormattedDate("MM-dd HH:mm", java.util.Date(refreshMs))
             } else {
                 "从未刷新"
             }
@@ -340,7 +340,7 @@ object ElemeDialogs {
                     runCatching { progressDialog?.dismiss() }
                     if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) return@post
                     runCatching {
-                        val nowDisplay = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+                        val nowDisplay = fansirsqi.xposed.sesame.util.TimeUtil.getFormattedDate("MM-dd HH:mm")
                         showMallContentDialog(context, isNight, "$starAmount", mallItems, nowDisplay)
                     }
                 }

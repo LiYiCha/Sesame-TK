@@ -203,11 +203,13 @@ class OpenAIService(
         return requestJson
     }
 
+    private val CONTROL_CHAR_REGEX = Regex("\\p{Cntrl}&&[^\n\t]")
+
     /**
      * 移除控制字符（保留换行与制表符）
      */
     private fun removeControlCharacters(text: String): String =
-        text.replace(Regex("\\p{Cntrl}&&[^\n\t]"), "")
+        text.replace(CONTROL_CHAR_REGEX, "")
 
     override fun getAnswer(title: String, answerList: List<String>): Int {
         if (title.isEmpty() || answerList.isEmpty()) {

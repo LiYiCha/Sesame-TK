@@ -81,7 +81,7 @@ internal class SportsWalkTask(private val host: AntSports) {
     private fun walkGo(pathId: String, useStepCount: Int, pathName: String) {
         try {
             val date = Date()
-            @SuppressLint("SimpleDateFormat") val sdf = SimpleDateFormat("yyyy-MM-dd")
+            val sdf = fansirsqi.xposed.sesame.util.TimeUtil.DATE_FORMAT_THREAD_LOCAL.get()!!
             val jo = JSONObject(AntSportsRpcCall.walkGo(sdf.format(date), pathId, useStepCount))
             if (ResChecker.checkRes(TAG, jo)) {
                 Log.other(TAG, "行走路线🚶🏻‍♂️路线[$pathName]#前进了${useStepCount}步")
@@ -162,7 +162,7 @@ internal class SportsWalkTask(private val host: AntSports) {
     //这里会返回路线详情
     private fun queryPath(pathId: String): JSONObject? {
         try {
-            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+            val dateStr = fansirsqi.xposed.sesame.util.TimeUtil.getDateStr2()
             val response = AntSportsRpcCall.queryPath(dateStr, pathId)
             val jo = JSONObject(response)
 

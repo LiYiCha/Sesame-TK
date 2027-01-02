@@ -620,6 +620,9 @@ internal object MemberZhimaTreeTask {
         }
     }
 
+    private val ENERGY_PRIZE_PATTERN: Pattern = Pattern.compile("(森林)?能量(\\d+g?)")
+    private val PURIFY_PRIZE_PATTERN: Pattern = Pattern.compile("(\\d+净化值|净化值\\d+)")
+
     private fun getPrizeName(task: JSONObject): String {
         var prizeName = ""
         try {
@@ -633,12 +636,10 @@ internal object MemberZhimaTreeTask {
                 if (prizeBase != null) {
                     val rawName = prizeBase.optString("prizeName", "")
                     if (rawName.contains("能量")) {
-                        val p = Pattern.compile("(森林)?能量(\\d+g?)")
-                        val m = p.matcher(rawName)
+                        val m = ENERGY_PRIZE_PATTERN.matcher(rawName)
                         prizeName = if (m.find()) m.group(0) ?: "" else rawName
                     } else if (rawName.contains("净化值")) {
-                        val p = Pattern.compile("(\\d+净化值|净化值\\d+)")
-                        val m = p.matcher(rawName)
+                        val m = PURIFY_PRIZE_PATTERN.matcher(rawName)
                         prizeName = if (m.find()) m.group(1) ?: "" else rawName
                     } else {
                         prizeName = rawName
