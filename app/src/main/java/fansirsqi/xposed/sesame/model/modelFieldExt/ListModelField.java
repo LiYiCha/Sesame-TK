@@ -1,23 +1,13 @@
 package fansirsqi.xposed.sesame.model.modelFieldExt;
 
-import android.content.Context;
-import android.graphics.drawable.Drawable;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.LinearLayout;
 
-import androidx.core.content.ContextCompat;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import fansirsqi.xposed.sesame.R;
 import fansirsqi.xposed.sesame.model.ModelField;
-import fansirsqi.xposed.sesame.ui.StringDialog;
 /**
  * 表示一个存储字符串列表的字段模型，用于管理和展示列表数据。
  * 提供基本的获取类型、配置值以及视图展示的方法。
@@ -50,25 +40,6 @@ public class ListModelField extends ModelField<List<String>> {
      * @param context 上下文环境
      * @return 返回一个按钮视图，用于触发编辑功能
      */
-    @Override
-    public View getView(Context context) {
-        Button btn = new Button(context);
-        btn.setText(getName());
-        btn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        btn.setTextColor(ContextCompat.getColor(context, R.color.selection_color));
-        // 根据API版本选择合适的方法获取Drawable资源
-        Drawable drawable;
-        drawable = context.getResources().getDrawable(R.drawable.dialog_list_button, context.getTheme());
-        btn.setBackground(drawable);
-        btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        btn.setMinHeight(150);
-        btn.setMaxHeight(180);
-        btn.setPaddingRelative(40, 0, 40, 0);
-        btn.setAllCaps(false);
-        // 设置按钮点击事件，打开编辑对话框
-        btn.setOnClickListener(v -> StringDialog.showEditDialog(v.getContext(), ((Button) v).getText(), this));
-        return btn;
-    }
     /**
      * 一个子类，用于将字符串列表转换为逗号分隔的字符串，并实现相应的设置和获取功能。
      */

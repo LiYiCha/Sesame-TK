@@ -156,7 +156,7 @@ public class ContentPagerAdapter extends FragmentStateAdapter {
             LinearLayout container = holder.itemView.findViewById(R.id.item_container);
             container.removeAllViews();
             try {
-                View fieldView = modelFields.get(position).getView(container.getContext());
+                View fieldView = fansirsqi.xposed.sesame.ui.field.ModelFieldViewFactory.createView(container.getContext(), modelFields.get(position));
                 if (fieldView != null) {
                     container.addView(fieldView);
                 }

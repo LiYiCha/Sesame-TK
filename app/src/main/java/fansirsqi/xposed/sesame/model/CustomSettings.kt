@@ -1,23 +1,17 @@
 package fansirsqi.xposed.sesame.model
 
-import android.content.Context
-import androidx.appcompat.app.AlertDialog
-import fansirsqi.xposed.sesame.R
 import fansirsqi.xposed.sesame.data.Status
 import fansirsqi.xposed.sesame.entity.MapperEntity
 import fansirsqi.xposed.sesame.model.modelFieldExt.BooleanModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.ListModelField.ListJoinCommaToStringModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectModelField
-import fansirsqi.xposed.sesame.ui.widget.ListDialog
 import fansirsqi.xposed.sesame.util.FansirsqiUtil
 import fansirsqi.xposed.sesame.util.Files
 import fansirsqi.xposed.sesame.util.JsonUtil
 import fansirsqi.xposed.sesame.util.ListUtil
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.TimeUtil
-import fansirsqi.xposed.sesame.util.ToastUtil
 import fansirsqi.xposed.sesame.util.maps.UserMap
-import java.lang.reflect.Field
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,7 +65,7 @@ object CustomSettings {
         )
     }
 
-    private fun getUserDisplayNameList(): Pair<List<String>, List<String>> {
+    internal fun getUserDisplayNameList(): Pair<List<String>, List<String>> {
         val uids = FansirsqiUtil.getFolderList(Files.CONFIG_DIR.absolutePath)
             .filter { Files.isUserDirectory(java.io.File(Files.CONFIG_DIR, it)) }
         val displayNames = mutableListOf<String>()
@@ -244,84 +238,6 @@ object CustomSettings {
     }
 
 
-    @JvmStatic
-    fun showSingleRunMenu(context: Context, onRefresh: () -> Unit) {
-        val (displayNames, userIds) = getUserDisplayNameList()
-        if (userIds.isEmpty()) {
-            ToastUtil.showToast(context, "未发现任何用户配置")
-            return
-        }
-        AlertDialog.Builder(context)
-            .setTitle("请选择操作目标账号")
-            .setItems(displayNames.toTypedArray()) { _, which ->
-                val selectedUid = userIds[which]
-                val selectedShowName = displayNames[which]
-                load(selectedUid)
-                showAccountOps(context, selectedUid, selectedShowName, onRefresh)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun showAccountOps(context: Context, uid: String, showName: String, onRefresh: () -> Unit) {
-        val isFinished = try {
-            Status.hasFlagToday("OnceDaily::Finished")
-        } catch (e: Throwable) {
-            false
-        }
-        val statusText = when {
-            !onlyOnceDaily.value -> "单次运行：已关闭"
-            autoHandleOnceDaily.value -> "单次运行：自动模式"
-            isFinished -> "单次运行：今日已完成"
-            else -> "单次运行：已开启"
-        }
-        val ops = arrayOf(statusText, "设置黑名单模块", "设置非单次运行的时段")
-        AlertDialog.Builder(context)
-            .setTitle("账号：$showName")
-            .setItems(ops) { _, which ->
-                if (which == 0) {
-                    val currentOnlyOnce = onlyOnceDaily.value == true
-                    val currentAuto = autoHandleOnceDaily.value == true
-                    if (!currentOnlyOnce) {
-                        onlyOnceDaily.value = true
-                        autoHandleOnceDaily.value = false
-                    } else if (!currentAuto) {
-                        autoHandleOnceDaily.value = true
-                    } else {
-                        onlyOnceDaily.value = false
-                        autoHandleOnceDaily.value = false
-                    }
-                    save(uid)
-                    onRefresh()
-                    showAccountOps(context, uid, showName, onRefresh)
-                } else if (which == 1) {
-                    ListDialog.show(context, "黑名单 | $showName", onlyOnceDailyList)
-                    try {
-                        val dialogField: Field = ListDialog::class.java.getDeclaredField("listDialog")
-                        dialogField.isAccessible = true
-                        val dialog = dialogField.get(null) as? AlertDialog
-                        dialog?.setOnDismissListener { save(uid) }
-                    } catch (e: Exception) {
-                    }
-                } else if (which == 2) {
-                    val edt = android.widget.EditText(context)
-                    edt.setText(autoHandleOnceDailyTimes.configValue)
-                    AlertDialog.Builder(context)
-                        .setTitle("设置 ${showName} 非单次运行时段")
-                        .setMessage("输入开始时间点(如0600)，多个用逗号隔开。时段为该时间点加\"设置\"中的执行间隔时间")
-                        .setView(edt)
-                        .setPositiveButton(R.string.ok) { _, _ ->
-                            autoHandleOnceDailyTimes.setConfigValue(edt.text.toString())
-                            save(uid)
-                            showAccountOps(context, uid, showName, onRefresh)
-                        }
-                        .setNegativeButton(R.string.cancel, null)
-                        .show()
-                }
-            }
-            .setNegativeButton("返回", null)
-            .show()
-    }
 }
 
 private class SimpleEntity(id: String, name: String) : MapperEntity() {

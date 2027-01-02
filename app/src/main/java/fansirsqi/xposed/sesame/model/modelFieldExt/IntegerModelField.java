@@ -1,16 +1,7 @@
 package fansirsqi.xposed.sesame.model.modelFieldExt;
-import android.content.Context;
-import android.view.Gravity;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import androidx.core.content.ContextCompat;
 import fansirsqi.xposed.sesame.util.Log;
 import lombok.Getter;
-import fansirsqi.xposed.sesame.R;
 import fansirsqi.xposed.sesame.model.ModelField;
-import fansirsqi.xposed.sesame.ui.StringDialog;
 /**
  * Integer 类型字段类，继承自 ModelField<Integer>
  * 该类用于表示具有最小值和最大值限制的整数字段。
@@ -102,31 +93,6 @@ public class IntegerModelField extends ModelField<Integer> {
      * @param context 上下文
      * @return 按钮视图
      */
-    @Override
-    public View getView(Context context) {
-        Button btn = new Button(context);
-        // 设置按钮的文本为字段名称
-        btn.setText(getName());
-        // 设置按钮的布局参数
-        btn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        // 设置按钮的文本颜色
-        btn.setTextColor(ContextCompat.getColor(context, R.color.selection_color));
-        // 设置按钮的背景
-        btn.setBackground(ContextCompat.getDrawable(context, R.drawable.dialog_list_button));
-        // 设置按钮的文本对齐方式
-        btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        // 设置按钮的最小高度
-        btn.setMinHeight(150);
-        // 设置按钮的最大高度
-        btn.setMaxHeight(180);
-        // 设置按钮的左右内边距
-        btn.setPaddingRelative(40, 0, 40, 0);
-        // 设置按钮的文本不全大写
-        btn.setAllCaps(false);
-        // 设置点击事件，弹出编辑对话框
-        btn.setOnClickListener(v -> StringDialog.showEditDialog(v.getContext(), ((Button) v).getText(), this));
-        return btn;
-    }
     /**
      * MultiplyIntegerModelField 类，继承自 IntegerModelField，处理带乘数的整数类型字段
      * 该类在设置值时会乘以指定的倍数。

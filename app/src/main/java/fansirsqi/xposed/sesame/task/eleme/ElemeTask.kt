@@ -4,7 +4,6 @@ import fansirsqi.xposed.sesame.data.Status
 import fansirsqi.xposed.sesame.entity.ElemeMallEntity
 import fansirsqi.xposed.sesame.entity.ElemeRiskTaskEntity
 import fansirsqi.xposed.sesame.model.BaseModel
-import fansirsqi.xposed.sesame.model.CustomSettings
 import fansirsqi.xposed.sesame.model.ModelFields
 import fansirsqi.xposed.sesame.model.ModelGroup
 import fansirsqi.xposed.sesame.model.modelFieldExt.BooleanModelField
