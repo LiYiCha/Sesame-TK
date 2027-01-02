@@ -339,7 +339,7 @@ class MainActivity : BaseActivity() {
             // 抓包日志
             3 -> openLogViewer(Files.getCaptureLogFile().absolutePath)
             // 高级工具
-            4 -> startActivity(Intent(this, ExtendActivity::class.java))
+            4 -> startActivity(Intent(this, AdvancedToolsActivity::class.java))
             //设置
             5 -> selectSettingUid()
             //模拟请求

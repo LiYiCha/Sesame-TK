@@ -67,7 +67,7 @@
 
         <activity
             android:configChanges="uiMode|screenSize"
-            android:name="fansirsqi.xposed.sesame.ui.ExtendActivity"
+            android:name="fansirsqi.xposed.sesame.ui.AdvancedToolsActivity"
             android:exported="true"
             android:resizeableActivity="true" />
         <activity

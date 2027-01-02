@@ -159,7 +159,7 @@ object LuckyStarTask {
                     Log.other("饿了么", "[幸运星] ❌ 签到失败: ${signRes.errorCode}::${signRes.errorMsg}")
                 }
             }
-            Thread.sleep(RandomUtil.nextGaussianLong(500, 1000))
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(500, 1000))
         } catch (e: Throwable) {
             Log.error(TAG, "幸运星签到异常: ${e.message}")
         }
@@ -199,7 +199,7 @@ object LuckyStarTask {
                         }
                     }
                 }
-                Thread.sleep(RandomUtil.nextGaussianLong(1000, 1800))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(1000, 1800))
             }
         } catch (e: Throwable) {
             Log.error(TAG, "幸运星夺宝异常: ${e.message}")

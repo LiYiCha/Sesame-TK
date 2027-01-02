@@ -578,17 +578,22 @@ private fun RpcDebugScreen(vm: RpcDebugViewModel, callbacks: Callbacks) {
 
 object RpcDebugScreenBinder {
     @SuppressLint("StateFlowValueCalledInComposition")
+    @Composable
+    fun FullScreenContent(initial: List<RequestItem>, callbacks: Callbacks) {
+        SesameTheme {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                val vm: RpcDebugViewModel = viewModel()
+                // 只在首次为空时加载初始
+                if (vm.items.value.isEmpty()) vm.load(initial)
+                RpcDebugScreen(vm, callbacks)
+            }
+        }
+    }
+
     @JvmStatic
     fun bindFullScreen(composeView: ComposeView, initial: List<RequestItem>, callbacks: Callbacks) {
         composeView.setContent {
-            SesameTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    val vm: RpcDebugViewModel = viewModel()
-                    // 只在首次为空时加载初始
-                    if (vm.items.value.isEmpty()) vm.load(initial)
-                    RpcDebugScreen(vm, callbacks)
-                }
-            }
+            FullScreenContent(initial = initial, callbacks = callbacks)
         }
     }
 }

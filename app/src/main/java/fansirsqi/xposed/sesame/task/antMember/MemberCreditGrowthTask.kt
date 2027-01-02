@@ -357,13 +357,13 @@ internal object MemberCreditGrowthTask {
                 val v3Jo = v3Raw?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
                 if (v3Jo != null && ResChecker.checkRes(TAG, v3Jo)) {
                     Log.other("成就馆🎖️[领取成功] $medalName")
-                    Thread.sleep(1000)
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(1000)
                 } else {
                     val v2Raw = AntMemberRpcCall.claimAccomplishmentV2(seriesCode)
                     val v2Jo = v2Raw?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
                     if (v2Jo != null && ResChecker.checkRes(TAG, v2Jo)) {
                         Log.other("成就馆🎖️[领取成功] $medalName")
-                        Thread.sleep(1000)
+                        fansirsqi.xposed.sesame.util.ThreadUtil.sleep(1000)
                     } else {
                         Log.error("$TAG.handleCreditAchievements", "成就馆领取失败 $medalName - v3=$v3Raw v2=$v2Raw")
                     }
@@ -416,7 +416,7 @@ internal object MemberCreditGrowthTask {
                 val activateJo = JSONObject(activateRaw)
                 if (ResChecker.checkRes(TAG, activateJo)) {
                     Log.other("通行证🎫[激活成功] $sceneName")
-                    Thread.sleep(1000)
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(1000)
                 } else {
                     Log.error("$TAG.handleCreditPassages", "通行证激活失败 $sceneName - $activateRaw")
                 }

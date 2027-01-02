@@ -362,7 +362,10 @@ class AntOrchard : ModelTask() {
         try {
             AntOrchardRpcCall.switchPlantScene(targetScene)
             CoroutineUtils.sleepCompat(500)
-        } catch (ignore: Throwable) {}
+        } catch (e: Throwable) {
+            if (Log.isCancellationOrInterrupt(e)) throw e
+            Log.debug(TAG, "切换场景失败($targetScene): ${e.message}")
+        }
 
         val sourceList = listOf(
             "DNHZ_NC_zhimajingnangSF",
@@ -463,7 +466,10 @@ class AntOrchard : ModelTask() {
         try {
             val finalIndex = JSONObject(AntOrchardRpcCall.orchardIndex())
             tryReceiveSpreadManureActivityAward(finalIndex)
-        } catch (_: Throwable) {}
+        } catch (e: Throwable) {
+            if (Log.isCancellationOrInterrupt(e)) throw e
+            Log.debug(TAG, "施肥结束回查丰收奖励失败: ${e.message}")
+        }
     }
 
     private fun receiveMoneyTreeReward() {
@@ -478,7 +484,10 @@ class AntOrchard : ModelTask() {
                 try {
                     AntOrchardRpcCall.switchPlantScene("yeb")
                     CoroutineUtils.sleepCompat(500)
-                } catch (ignore: Throwable) {}
+                } catch (e: Throwable) {
+                    if (Log.isCancellationOrInterrupt(e)) throw e
+                    Log.debug(TAG, "切换至余额宝场景失败: ${e.message}")
+                }
 
                 Log.runtime(TAG, "检测到7点已过，尝试领取摇钱树余额奖励...")
                 val res = AntOrchardRpcCall.moneyTreeTrigger()
@@ -508,7 +517,10 @@ class AntOrchard : ModelTask() {
                 try {
                     AntOrchardRpcCall.switchPlantScene("main")
                     CoroutineUtils.sleepCompat(500)
-                } catch (ignore: Throwable) {}
+                } catch (e: Throwable) {
+                    if (Log.isCancellationOrInterrupt(e)) throw e
+                    Log.debug(TAG, "切回主场景失败: ${e.message}")
+                }
             }
         } catch (t: Throwable) {
             Log.printStackTrace(TAG, "receiveMoneyTreeReward err:", t)
@@ -551,7 +563,10 @@ class AntOrchard : ModelTask() {
                 Log.farm("丰收奖励🎁[领取成功]#${awardCount}g肥料")
                 try {
                     AntOrchardRpcCall.refinedOperation(RECEIVE_SPREAD_MANURE_ACTIVITY_AWARD_ACTION)
-                } catch (_: Throwable) {}
+                } catch (e: Throwable) {
+                    if (Log.isCancellationOrInterrupt(e)) throw e
+                    Log.debug(TAG, "丰收奖励后续 refinedOperation 失败: ${e.message}")
+                }
             } else {
                 Log.error(TAG, "丰收奖励🎁领取失败: $awardResp")
             }

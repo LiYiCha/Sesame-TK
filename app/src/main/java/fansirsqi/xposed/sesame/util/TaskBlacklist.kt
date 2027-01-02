@@ -450,10 +450,16 @@ object TaskBlacklist {
      * - 孤儿记录：任务已不在永久/当日名单，直接移除
      * - 超出上限：按时间戳倒序保留最近 N 条
      */
-    private fun pruneReasonMap(map: MutableMap<String, String>, limit: Int): Boolean {
+    internal fun pruneReasonMap(map: MutableMap<String, String>, limit: Int): Boolean =
+        pruneReasonEntries(map, loadPermanent() + loadDaily(), limit)
+
+    internal fun pruneReasonEntries(
+        map: MutableMap<String, String>,
+        active: Set<String>,
+        limit: Int
+    ): Boolean {
         var changed = false
 
-        val active = loadPermanent() + loadDaily()
         val iterator = map.keys.iterator()
         while (iterator.hasNext()) {
             val key = iterator.next()
@@ -475,7 +481,7 @@ object TaskBlacklist {
         return changed
     }
 
-    private fun extractReasonTime(value: String): String =
+    internal fun extractReasonTime(value: String): String =
         REASON_TIME_REGEX.find(value)?.groupValues?.getOrNull(1) ?: ""
 
     private fun saveReason(taskInfo: String, reason: String) {

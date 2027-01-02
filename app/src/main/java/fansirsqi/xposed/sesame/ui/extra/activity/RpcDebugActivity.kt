@@ -9,9 +9,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.annotation.Nullable
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.ui.platform.ComposeView
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -69,12 +70,8 @@ class RpcDebugActivity : AppCompatActivity() {
             vm.load(requests)
         }
 
-        // 使用 ComposeView 作为根视图
-        val composeView = ComposeView(this)
-        setContentView(composeView)
-
-        // 绑定全屏 Compose 界面
-        RpcDebugScreenBinder.bindFullScreen(composeView, requests, object : Callbacks {
+        // 使用纯 Compose setContent 渲染全屏界面
+        val callbacks = object : Callbacks {
             override fun onSend(id: Int) {
                 // 主页面（id == -1）不受限制；请求库（id != -1）按卡片各自的并发开关控制，互不阻塞
                 if (id == -1) {
@@ -94,7 +91,10 @@ class RpcDebugActivity : AppCompatActivity() {
             }
             override fun onDuplicate(id: Int) { vm.duplicate(id) }
             override fun onToggle(id: Int) { viewLog(id) }
-        })
+        }
+        setContent {
+            RpcDebugScreenBinder.FullScreenContent(initial = requests, callbacks = callbacks)
+        }
 
         // 注册广播接收器，将结果写入 ViewModel
         registerRpcReceiver()
