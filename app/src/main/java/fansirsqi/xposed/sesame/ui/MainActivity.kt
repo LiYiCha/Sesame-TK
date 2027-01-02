@@ -346,14 +346,26 @@ class MainActivity : BaseActivity() {
             6 -> startActivity(Intent(this, RpcDebugActivity::class.java))
             // 抓包设置
             7 -> startActivity(Intent(this, CaptureSettingsActivity::class.java))
-            //清空配置
-            8 -> AlertDialog.Builder(this).setTitle("⚠️ 警告").setMessage("🤔 确认清除所有模块配置？").setPositiveButton(R.string.ok) { _: DialogInterface?, _: Int ->
-                if (Files.delFile(Files.CONFIG_DIR)) {
-                    Toast.makeText(this, "🙂 清空配置成功", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "😭 清空配置失败", Toast.LENGTH_SHORT).show()
+            //清空配置（二次确认）
+            8 -> AlertDialog.Builder(this)
+                .setTitle("清空配置 (1/2)")
+                .setMessage("将删除全部账号的本地模块配置目录，所有开关与参数会恢复默认，不影响支付宝账号本身。")
+                .setPositiveButton("继续清空") { _, _ ->
+                    AlertDialog.Builder(this)
+                        .setTitle("最终确认 (2/2)")
+                        .setMessage("此操作不可恢复，确定永久清空所有配置吗？")
+                        .setPositiveButton("确认永久清空") { _, _ ->
+                            if (Files.delFile(Files.CONFIG_DIR)) {
+                                Toast.makeText(this, "清空配置成功", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(this, "清空配置失败", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        .setNegativeButton(R.string.cancel) { dialog: DialogInterface, _ -> dialog.dismiss() }
+                        .show()
                 }
-            }.setNegativeButton(R.string.cancel) { dialog: DialogInterface, _: Int -> dialog.dismiss() }.create().show()
+                .setNegativeButton(R.string.cancel) { dialog: DialogInterface, _ -> dialog.dismiss() }
+                .show()
             //帮助页面
             9 -> startActivity(Intent(this, HelpActivity::class.java))
         }
@@ -361,7 +373,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun selectSettingUid() {
-        StringDialog.showSelectionDialog(this, "📌 请选择配置", userNameArray, { dialog1: DialogInterface, which: Int ->
+        StringDialog.showSelectionDialog(this, "请选择配置", userNameArray, { dialog1: DialogInterface, which: Int ->
             goSettingActivity(which)
             dialog1.dismiss()
         }, "返回", { dialog1: DialogInterface ->

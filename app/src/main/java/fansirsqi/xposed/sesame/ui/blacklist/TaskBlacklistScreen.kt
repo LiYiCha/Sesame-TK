@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,11 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import fansirsqi.xposed.sesame.ui.components.FastScrollbar
 import fansirsqi.xposed.sesame.util.defaultBlacklist
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.TaskBlacklist
@@ -146,6 +149,7 @@ private fun loadBlacklistSnapshot(): BlacklistSnapshot {
 fun TaskBlacklistScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
 
     var entries by remember { mutableStateOf<List<BlacklistEntry>>(emptyList()) }
     var reasonCount by remember { mutableStateOf(0) }
@@ -305,16 +309,28 @@ fun TaskBlacklistScreen(onBack: () -> Unit) {
                     }
                 }
 
-                else -> LazyColumn(
+                else -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .weight(1f)
                 ) {
-                    items(filtered, key = { it.key }) { entry ->
-                        BlacklistRow(entry = entry, onRemove = { removeEntry(entry) })
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.key }) { entry ->
+                            BlacklistRow(entry = entry, onRemove = { removeEntry(entry) })
+                        }
                     }
+                    FastScrollbar(
+                        lazyListState = listState,
+                        totalItems = filtered.size,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(vertical = 8.dp)
+                    )
                 }
             }
 
@@ -409,14 +425,18 @@ private fun SummaryCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "共 $total 条规则",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.merge(
+                            TextStyle(fontFeatureSettings = "tnum")
+                        ),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "永久 $permanent · 当日 $daily · 内置 $builtin",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.merge(
+                            TextStyle(fontFeatureSettings = "tnum")
+                        ),
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                     )
                 }

@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import fansirsqi.xposed.sesame.ui.components.FastScrollbar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Person
@@ -273,18 +275,29 @@ fun AlipayAccountSwitchScreen(onBack: () -> Unit) {
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 20.dp)
-                ) {
-                    items(accounts, key = { it.uid }) { item ->
-                        AccountSwitchCard(
-                            item = item,
-                            busy = busy,
-                            onSwitchClick = { confirmTarget = item }
-                        )
+                val listState = rememberLazyListState()
+                Box(modifier = Modifier.weight(1f)) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(end = 24.dp, bottom = 20.dp)
+                    ) {
+                        items(accounts, key = { it.uid }) { item ->
+                            AccountSwitchCard(
+                                item = item,
+                                busy = busy,
+                                onSwitchClick = { confirmTarget = item }
+                            )
+                        }
                     }
+                    FastScrollbar(
+                        lazyListState = listState,
+                        totalItems = accounts.size,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(vertical = 4.dp)
+                    )
                 }
             }
         }

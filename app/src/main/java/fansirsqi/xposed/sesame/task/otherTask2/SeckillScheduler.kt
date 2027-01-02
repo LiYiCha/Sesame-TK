@@ -52,10 +52,16 @@ object SeckillScheduler {
                 jo.optInt("points")
                 jo.optString("seckillTime")
                 val timeMillis = jo.optLong("timeMillis", 0)
-                val type = jo.optString("type", "H5")
+                val type = jo.optString("type", "RPC")
                 val name = jo.optString("name", "未知商品")
 
-                // 统一提前 10 秒唤醒：H5 用于冷启动 + 页面加载，RPC 唤醒后再精确校准发包时间
+                if (type.equals("H5", ignoreCase = true)) {
+                    Log.runtime(TAG, "已跳过旧版 H5 排期任务【$name】：前台 H5 秒杀已停用，请改用 RPC 排期")
+                    hasExpired = true
+                    continue
+                }
+
+                // 提前 10 秒唤醒，唤醒后再精确校准发包时间
                 val offset = 10000L
                 val alarmTriggerTime = timeMillis - offset
 
@@ -116,7 +122,7 @@ object SeckillScheduler {
                 val itemId = targetTask.optString("itemId")
                 val skuId = targetTask.optString("skuId", "-1")
                 val points = targetTask.optInt("points")
-                val type = targetTask.optString("type", "H5")
+                val type = targetTask.optString("type", "RPC")
                 val name = targetTask.optString("name", "未知商品")
                 val timeMillis = targetTask.optLong("timeMillis")
                 val number = targetTask.optInt("number", 1)
@@ -155,74 +161,52 @@ object SeckillScheduler {
         timeMillis: Long,
         number: Int = 1
     ) {
-        Log.runtime(TAG, "🚀 秒杀唤醒成功！正在执行【$name】秒杀任务，类型: $type")
-        if (type == "H5") {
-            // Foreground H5 Mode: launch scheme directly
-            val orderItemsJson = "[{\"itemId\":\"$itemId\",\"skuId\":\"$skuId\",\"number\":$number}]"
-            val encodedOrderItems = Uri.encode(orderItemsJson)
-            val extJson = "{\"requestSourceInfo\":\"来源\"}"
-            val encodedExtJson = Uri.encode(extJson)
-            val tmallUrl = "https://pages.tmall.com/wow/wt/act/lm-pages?env=&extJson=$encodedExtJson&orderItems=$encodedOrderItems&verifyPoint=$points&wh_page=buy"
-            val finalUrl = "https://pages.tmall.com/wow/z/wt/act/alipay-login?goToUrl=${Uri.encode(tmallUrl)}"
-            val alipaySchemeUrl = "alipays://platformapi/startapp?appId=20000067&url=${Uri.encode(finalUrl)}"
-
+        Log.runtime(TAG, "秒杀唤醒成功，正在执行【$name】任务，类型: $type")
+        if (type.equals("H5", ignoreCase = true)) {
+            Log.runtime(TAG, "旧版前台 H5 秒杀已停用，跳过【$name】")
+            return
+        }
+        // 后台 RPC 模式：获取唤醒锁，高精度校准时间后并发发包
+        GlobalThreadPools.execute {
+            val wakeLease = WakeLockManager.acquire(context, SECKILL_RPC_WAKELOCK_MS, "Seckill_RPC_$itemId")
             try {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(alipaySchemeUrl)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // 提前 50ms 发包以抵消网络往返延迟
+                val fireTime = timeMillis - 50L
+                Log.runtime(TAG, "后台 RPC 秒杀已保活唤醒，发包校准目标时间: ${TimeUtil.getCommonDate(fireTime)}")
+
+                while (true) {
+                    val remain = fireTime - System.currentTimeMillis()
+                    if (remain <= 0) break
+                    if (remain > 1000) {
+                        Thread.sleep(100)
+                    } else if (remain > 100) {
+                        Thread.sleep(10)
+                    } else if (remain > 10) {
+                        Thread.sleep(1)
+                    }
                 }
-                context.startActivity(intent)
-                Log.runtime(TAG, "✅ 前台 H5 秒杀: 已成功唤起支付宝至商品抢兑结算页！")
+
+                Log.runtime(TAG, "并发发送 5 次兑换 RPC 请求")
+
+                for (i in 1..5) {
+                    val requestUnid = UUID.randomUUID().toString()
+                    val params = "[{\"bizType\":\"MEMBER\",\"sourceId\":\"$benefitId\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"$requestUnid\"},\"sourceType\":\"ALIYUN\"}]"
+                    GlobalThreadPools.execute {
+                        try {
+                            val res = RequestManager.requestString(
+                                "com.alipay.alipaymember.biz.rpc.component.h5.commonlimit.commonLimit",
+                                params
+                            )
+                            Log.runtime(TAG, "并发 RPC #$i 返回结果: $res")
+                        } catch (err: Exception) {
+                            Log.error(TAG, "并发 RPC #$i 发包失败: ${err.message}")
+                        }
+                    }
+                }
             } catch (e: Exception) {
-                Log.error(TAG, "前台 H5 秒杀: 唤起支付宝失败: ${e.message}")
-            }
-        } else {
-            // Background RPC Mode: acquire WakeLock, loop precisely, and fire concurrently
-            GlobalThreadPools.execute {
-                // 独立 lease + timeout 兜底（等待发包全程通常远小于 10 分钟）
-                val wakeLease = WakeLockManager.acquire(context, SECKILL_RPC_WAKELOCK_MS, "Seckill_RPC_$itemId")
-                try {
-                    
-                    // Fire 50ms early to compensate for network roundtrip delay
-                    val fireTime = timeMillis - 50L
-                    Log.runtime(TAG, "📡 后台 RPC 秒杀已保活唤醒，发包校准目标时间: ${TimeUtil.getCommonDate(fireTime)}")
-
-                    // High precision polling wait
-                    while (true) {
-                        val remain = fireTime - System.currentTimeMillis()
-                        if (remain <= 0) break
-                        if (remain > 1000) {
-                            Thread.sleep(100)
-                        } else if (remain > 100) {
-                            Thread.sleep(10)
-                        } else if (remain > 10) {
-                            Thread.sleep(1)
-                        } else {
-                            // Spin-lock (busy wait) for the last 10 milliseconds
-                        }
-                    }
-
-                    Log.runtime(TAG, "🎯 射击时间已到！并发发送 5 次原生兑换 RPC 请求...")
-                    
-                    for (i in 1..5) {
-                        val requestUnid = UUID.randomUUID().toString()
-                        val params = "[{\"bizType\":\"MEMBER\",\"sourceId\":\"$benefitId\",\"sourcePassMap\":{\"innerSource\":\"\",\"source\":\"myTab\",\"unid\":\"$requestUnid\"},\"sourceType\":\"ALIYUN\"}]"
-                        GlobalThreadPools.execute {
-                            try {
-                                val res = RequestManager.requestString(
-                                    "com.alipay.alipaymember.biz.rpc.component.h5.commonlimit.commonLimit",
-                                    params
-                                )
-                                Log.runtime(TAG, "⚡ 并发 RPC #$i 返回结果: $res")
-                            } catch (err: Exception) {
-                                Log.error(TAG, "⚡ 并发 RPC #$i 发包失败: ${err.message}")
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.error(TAG, "后台 RPC 秒杀异常: ${e.message}")
-                } finally {
-                    wakeLease.close()
-                }
+                Log.error(TAG, "后台 RPC 秒杀异常: ${e.message}")
+            } finally {
+                wakeLease.close()
             }
         }
     }

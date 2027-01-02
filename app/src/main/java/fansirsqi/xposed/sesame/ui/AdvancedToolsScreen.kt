@@ -1,6 +1,15 @@
 package fansirsqi.xposed.sesame.ui
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,11 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forest
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PauseCircleOutline
@@ -56,7 +66,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -102,7 +114,7 @@ internal enum class RunControlAction(
         label = "重新登录",
         subtitle = "通知宿主重新刷新登录态",
         toastMessage = "已发送重新登录请求",
-        icon = Icons.Rounded.Logout,
+        icon = Icons.AutoMirrored.Rounded.Logout,
         destructive = true,
         confirmMessage = "将通知宿主执行重新登录流程，确定继续？"
     ),
@@ -114,6 +126,12 @@ internal enum class RunControlAction(
         destructive = true,
         confirmMessage = "将通知宿主重新加载模块，当前运行中的任务可能被中断，确定继续？"
     )
+}
+
+internal object AdvancedToolsSections {
+    const val TREE_QUERIES = "tree_queries"
+    const val RUN_CONTROL = "run_control"
+    const val RULES_BLACKLIST = "rules_blacklist"
 }
 
 private data class TreeQueryItem(
@@ -136,6 +154,8 @@ internal fun AdvancedToolsScreen(
     title: String,
     lastActionElapsedMs: Long,
     cooldownDurationMs: Long,
+    expandedStates: Map<String, Boolean>,
+    onToggleSection: (String) -> Unit,
     onBack: () -> Unit,
     onQueryTree: (String) -> Unit,
     onRunAction: (RunControlAction) -> Unit,
@@ -191,10 +211,16 @@ internal fun AdvancedToolsScreen(
                 .padding(innerPadding)
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "tree_queries") {
-                SectionGroup(title = "树项目查询") {
+            item(key = AdvancedToolsSections.TREE_QUERIES) {
+                val expanded = expandedStates[AdvancedToolsSections.TREE_QUERIES] ?: true
+                SectionGroup(
+                    title = "树项目查询",
+                    expanded = expanded,
+                    onToggle = { onToggleSection(AdvancedToolsSections.TREE_QUERIES) },
+                    trailingBadge = if (!expanded) "${TREE_QUERY_ITEMS.size} 项" else null
+                ) {
                     TREE_QUERY_ITEMS.forEachIndexed { index, item ->
                         ToolRow(
                             icon = item.icon,
@@ -212,9 +238,19 @@ internal fun AdvancedToolsScreen(
                 }
             }
 
-            item(key = "run_control") {
-                val badge = if (cooldownSec > 0) "冷却 ${cooldownSec}s" else null
-                SectionGroup(title = "运行控制", trailingBadge = badge) {
+            item(key = AdvancedToolsSections.RUN_CONTROL) {
+                val expanded = expandedStates[AdvancedToolsSections.RUN_CONTROL] ?: true
+                val badge = when {
+                    cooldownSec > 0 -> "冷却 ${cooldownSec}s"
+                    !expanded -> "${RunControlAction.entries.size} 项"
+                    else -> null
+                }
+                SectionGroup(
+                    title = "运行控制",
+                    expanded = expanded,
+                    onToggle = { onToggleSection(AdvancedToolsSections.RUN_CONTROL) },
+                    trailingBadge = badge
+                ) {
                     RunControlAction.entries.forEachIndexed { index, action ->
                         val tint = if (action.destructive) {
                             MaterialTheme.colorScheme.error
@@ -250,8 +286,14 @@ internal fun AdvancedToolsScreen(
                 }
             }
 
-            item(key = "rules_blacklist") {
-                SectionGroup(title = "规则与黑名单") {
+            item(key = AdvancedToolsSections.RULES_BLACKLIST) {
+                val expanded = expandedStates[AdvancedToolsSections.RULES_BLACKLIST] ?: true
+                SectionGroup(
+                    title = "规则与黑名单",
+                    expanded = expanded,
+                    onToggle = { onToggleSection(AdvancedToolsSections.RULES_BLACKLIST) },
+                    trailingBadge = if (!expanded) "1 项" else null
+                ) {
                     ToolRow(
                         icon = Icons.Rounded.Block,
                         title = "规则与黑名单管理",
@@ -305,14 +347,24 @@ internal fun AdvancedToolsScreen(
 @Composable
 private fun SectionGroup(
     title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     trailingBadge: String? = null,
     content: @Composable () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else -90f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium),
+        label = "section_chevron"
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -322,23 +374,46 @@ private fun SectionGroup(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
-            if (trailingBadge != null) {
-                Text(
-                    text = trailingBadge,
-                    style = MaterialTheme.typography.labelMedium.merge(
-                        TextStyle(fontFeatureSettings = "tnum")
-                    ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (trailingBadge != null) {
+                    Text(
+                        text = trailingBadge,
+                        style = MaterialTheme.typography.labelMedium.merge(
+                            TextStyle(fontFeatureSettings = "tnum")
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "收起$title" else "展开$title",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = chevronRotation }
                 )
             }
         }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+            ) + fadeIn(animationSpec = tween(180)),
+            exit = shrinkVertically(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)
+            ) + fadeOut(animationSpec = tween(140))
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                content()
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    content()
+                }
             }
         }
     }

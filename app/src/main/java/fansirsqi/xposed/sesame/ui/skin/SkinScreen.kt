@@ -7,7 +7,9 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import fansirsqi.xposed.sesame.ui.components.FastScrollbar
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -130,15 +132,20 @@ fun SkinScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        LazyColumn(
+        val listState = rememberLazyListState()
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(paddingValues)
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 24.dp, top = 8.dp, bottom = 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // 1. 快捷导入行
             item {
                 QuickImportRow(
@@ -224,6 +231,14 @@ fun SkinScreen(
                         .padding(top = 4.dp)
                 )
             }
+        }
+            FastScrollbar(
+                lazyListState = listState,
+                totalItems = listState.layoutInfo.totalItemsCount,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(vertical = 8.dp)
+            )
         }
     }
 

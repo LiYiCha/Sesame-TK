@@ -183,20 +183,24 @@ public class SettingActivity extends BaseActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        // 创建菜单选项
-        menu.add(0, 1, 1, "导出配置");
-        menu.add(0, 2, 2, "导入配置");
-        menu.add(0, 3, 3, "删除配置");
-        menu.add(0, 4, 4, "单向好友");
-        menu.add(0, 5, 5, "切换WEBUI");
-        menu.add(0, 6, 6, "保存");
-        menu.add(0, 7, 7, "复制ID");
-        // 自动运行：勾选=保存后自动全量重跑（原逻辑）
+        menu.add(0, 6, 1, "保存");
+        menu.add(0, MENU_RUN_ONCE, 2, "单次运行");
+        // 保存后重跑：勾选=保存后自动重启并全量重跑；关闭=仅热更新配置，不自动重跑
         boolean autoRun = !Boolean.TRUE.equals(BaseModel.getSaveHotApplyOnly().getValue());
-        MenuItem autoRunItem = menu.add(0, MENU_AUTO_RUN, 8, "自动运行");
+        MenuItem autoRunItem = menu.add(0, MENU_AUTO_RUN, 3, "保存后重跑");
         autoRunItem.setCheckable(true);
         autoRunItem.setChecked(autoRun);
-        menu.add(0, MENU_RUN_ONCE, 11, "单次运行");
+
+        SubMenu configMenu = menu.addSubMenu(0, Menu.NONE, 4, "配置管理");
+        configMenu.add(0, 1, 1, "导出配置");
+        configMenu.add(0, 2, 2, "导入配置");
+        configMenu.add(0, 3, 3, "删除配置");
+
+        menu.add(0, 5, 5, "切换WEBUI");
+
+        SubMenu toolMenu = menu.addSubMenu(0, Menu.NONE, 6, "账号工具");
+        toolMenu.add(0, 4, 1, "单向好友");
+        toolMenu.add(0, 7, 2, "复制账号ID");
         return super.onCreateOptionsMenu(menu);
     }
 
@@ -218,27 +222,8 @@ public class SettingActivity extends BaseActivity {
                 importIntent.putExtra(Intent.EXTRA_TITLE, "config_v2.json");
                 importLauncher.launch(importIntent);
                 break;
-            case 3: // 删除配置
-                new AlertDialog.Builder(this)
-                        .setTitle("警告")
-                        .setMessage("确认删除该配置？")
-                        .setPositiveButton(R.string.ok, (dialog, id) -> {
-                            File userConfigDirectoryFile;
-                            if (StringUtil.isEmpty(this.userId)) {
-                                userConfigDirectoryFile = Files.getDefaultConfigV2File();
-                            } else {
-                                userConfigDirectoryFile = Files.getUserConfigDir(this.userId);
-                            }
-                            if (Files.delFile(userConfigDirectoryFile)) {
-                                ToastUtil.makeText(this, "配置删除成功", Toast.LENGTH_SHORT).show();
-                            } else {
-                                ToastUtil.makeText(this, "配置删除失败", Toast.LENGTH_SHORT).show();
-                            }
-                            finish();
-                        })
-                        .setNegativeButton(R.string.cancel, (dialog, id) -> dialog.dismiss())
-                        .create()
-                        .show();
+            case 3: // 删除配置（二次确认）
+                ConfigMenuActions.showDeleteConfirmDialog(this, this.userId, this.userName);
                 break;
             case 4: // 查看单向好友列表
                 ListDialog.show(this, "单向好友列表", AlipayUser.getList(user -> user.getFriendStatus() != 1), SelectModelFieldFunc.newMapInstance(), false, ListDialog.ListType.SHOW);
@@ -263,7 +248,7 @@ public class SettingActivity extends BaseActivity {
                 android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                 ClipData clipData = ClipData.newPlainText("userId", this.userId);
                 cm.setPrimaryClip(clipData);
-                ToastUtil.showToastWithDelay(this, "复制成功！", 100);
+                ToastUtil.showToastWithDelay(this, "已复制账号 ID", 100);
                 break;
             case MENU_AUTO_RUN:
                 toggleAutoRun();
@@ -327,8 +312,8 @@ public class SettingActivity extends BaseActivity {
         BaseModel.getSaveHotApplyOnly().setValue(hotOnly);
         invalidateOptionsMenu();
         ToastUtil.showToastWithDelay(this, hotOnly
-                ? "已关闭：保存后仅保存配置"
-                : "已开启：保存后自动运行", 100);
+                ? "已关闭：保存后仅更新配置，不重跑任务"
+                : "已开启：保存后自动重跑任务", 100);
     }
 
     /**

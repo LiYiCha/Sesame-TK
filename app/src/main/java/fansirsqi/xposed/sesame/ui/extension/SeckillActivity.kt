@@ -11,6 +11,7 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -111,7 +112,7 @@ class SeckillActivity : ComponentActivity() {
     private val schedulePoints = mutableStateOf("")
     private val scheduleName = mutableStateOf("")
     private val scheduleTimeStr = mutableStateOf("")
-    private val scheduleType = mutableStateOf("H5")
+    private val scheduleType = mutableStateOf("RPC")
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var timeoutRunnable: Runnable? = null
@@ -237,6 +238,7 @@ class SeckillActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         
         val filter = IntentFilter().apply {
             addAction("fansirsqi.xposed.sesame.fetchMemberGoodsList.success")

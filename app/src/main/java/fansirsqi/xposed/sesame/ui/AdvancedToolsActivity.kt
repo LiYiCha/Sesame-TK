@@ -12,8 +12,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.edit
 import fansirsqi.xposed.sesame.R
 import fansirsqi.xposed.sesame.ui.blacklist.TaskBlacklistActivity
 import fansirsqi.xposed.sesame.ui.theme.app.SesameTheme
@@ -31,6 +34,8 @@ class AdvancedToolsActivity : ComponentActivity() {
         const val ACTION_RERUN = "com.eg.android.AlipayGphone.sesame.rerun"
         const val ACTION_RELOGIN = "com.eg.android.AlipayGphone.sesame.reLogin"
         const val ACTION_RESTART = "com.eg.android.AlipayGphone.sesame.restart"
+        const val PREFS_NAME = "advanced_tools_ui"
+        const val KEY_EXPANDED_PREFIX = "section_expanded_"
     }
 
     private var lastActionElapsedMs by mutableLongStateOf(0L)
@@ -41,7 +46,15 @@ class AdvancedToolsActivity : ComponentActivity() {
         enableEdgeToEdge()
         debugTips = getString(R.string.debug_tips)
 
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         setContent {
+            val expandedStates = remember {
+                mutableStateMapOf(
+                    AdvancedToolsSections.TREE_QUERIES to prefs.getBoolean(KEY_EXPANDED_PREFIX + AdvancedToolsSections.TREE_QUERIES, true),
+                    AdvancedToolsSections.RUN_CONTROL to prefs.getBoolean(KEY_EXPANDED_PREFIX + AdvancedToolsSections.RUN_CONTROL, true),
+                    AdvancedToolsSections.RULES_BLACKLIST to prefs.getBoolean(KEY_EXPANDED_PREFIX + AdvancedToolsSections.RULES_BLACKLIST, true)
+                )
+            }
             SesameTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -51,6 +64,12 @@ class AdvancedToolsActivity : ComponentActivity() {
                         title = getString(R.string.advanced_tools),
                         lastActionElapsedMs = lastActionElapsedMs,
                         cooldownDurationMs = CLICK_INTERVAL_MS,
+                        expandedStates = expandedStates,
+                        onToggleSection = { key ->
+                            val next = !(expandedStates[key] ?: true)
+                            expandedStates[key] = next
+                            prefs.edit { putBoolean(KEY_EXPANDED_PREFIX + key, next) }
+                        },
                         onBack = { finish() },
                         onQueryTree = { type ->
                             sendItemsBroadcast(type)

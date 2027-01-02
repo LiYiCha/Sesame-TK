@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -65,6 +66,7 @@ import fansirsqi.xposed.sesame.data.Config
 import fansirsqi.xposed.sesame.model.Model
 import fansirsqi.xposed.sesame.model.ModelGroup
 import fansirsqi.xposed.sesame.task.ModelTask
+import fansirsqi.xposed.sesame.ui.components.FastScrollbar
 import fansirsqi.xposed.sesame.ui.theme.app.HolidayTheme
 import fansirsqi.xposed.sesame.util.Log
 
@@ -341,14 +343,28 @@ private fun ModulePickerDialog(
                     Text("没有匹配的模块", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 380.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                val listState = rememberLazyListState()
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
                 ) {
-                    items(filtered, key = { it.javaClass.simpleName }) { model ->
-                        ModuleCard(model = model, onClick = { onSelect(model) })
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(start = 20.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filtered, key = { it.javaClass.simpleName }) { model ->
+                            ModuleCard(model = model, onClick = { onSelect(model) })
+                        }
                     }
+                    FastScrollbar(
+                        lazyListState = listState,
+                        totalItems = filtered.size,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(vertical = 4.dp)
+                    )
                 }
             }
             Row(

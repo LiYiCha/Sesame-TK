@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import fansirsqi.xposed.sesame.ui.theme.app.SesameTheme
 
@@ -47,6 +48,7 @@ class SkinDetailActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         // 获取皮肤名称
         val skinName = intent.getStringExtra("skinName") ?: run {
