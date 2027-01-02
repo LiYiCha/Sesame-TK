@@ -21,9 +21,11 @@ object CoroutineUtils {
         if (RuntimeHooks.isTaskStopped()) {
             throw CancellationException("任务已被用户停止，终止延迟等待")
         }
+        RuntimeHooks.awaitIfPausedSuspend()
         try {
             RuntimeHooks.touchTaskActivity()
             delay(millis)
+            RuntimeHooks.awaitIfPausedSuspend()
             RuntimeHooks.touchTaskActivity()
         } catch (ce: CancellationException) {
             throw ce
@@ -49,6 +51,10 @@ object CoroutineUtils {
     fun sleepCompat(millis: Long) {
         var remaining = millis
         while (remaining > 0) {
+            if (RuntimeHooks.isTaskStopped()) {
+                throw CancellationException("任务已被用户停止，终止延迟等待")
+            }
+            RuntimeHooks.awaitIfPausedBlocking()
             if (RuntimeHooks.isTaskStopped()) {
                 throw CancellationException("任务已被用户停止，终止延迟等待")
             }

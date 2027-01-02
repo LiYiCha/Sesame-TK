@@ -263,6 +263,11 @@ object CoroutineTaskRunner {
                 cancelledCount.incrementAndGet()
                 return@async
             }
+            fansirsqi.xposed.sesame.util.RuntimeHooks.awaitIfPausedSuspend()
+            if (shouldAbort(ownerUserId)) {
+                cancelledCount.incrementAndGet()
+                return@async
+            }
 
             val deferred = async { task.runRoundForRunner() }
             execJob = deferred
@@ -330,6 +335,14 @@ object CoroutineTaskRunner {
                 }
                 return TaskExecutionOutcome.CANCELLED
             }
+            if (TaskScheduler.isPaused()) {
+                // 软暂停期间冻结空闲看门狗，避免长时间挂起被误判超时
+                task.touchActivity()
+                withTimeoutOrNull(MONITOR_SLICE_MS) {
+                    deferred.join()
+                }
+                continue
+            }
             if (idleTimeoutMs > 0L && task.idleDurationMs() >= idleTimeoutMs) {
                 if (!deferred.isCompleted) {
                     Log.runtime(TAG, "⚠ [$taskName] 连续 ${idleTimeoutMs / 1000L}s 无活动心跳，仅中止本轮等待")
@@ -353,7 +366,7 @@ object CoroutineTaskRunner {
     }
 
     private fun shouldAbort(ownerUserId: String?): Boolean {
-        if (TaskScheduler.isStopped() || TaskScheduler.isPaused() || ApplicationHook.isOffline()) {
+        if (TaskScheduler.isStopped() || ApplicationHook.isOffline()) {
             return true
         }
         if (!ownerUserId.isNullOrEmpty()) {

@@ -1,6 +1,7 @@
 package fansirsqi.xposed.sesame.util
 
 import android.content.Context
+import kotlinx.coroutines.delay
 
 /**
  * 底层工具层的轻量级运行时回调注册表，避免 util 包反向依赖 hook / task / model。
@@ -36,6 +37,56 @@ object RuntimeHooks {
 
     @Volatile
     private var ongoingNotifyProvider: () -> Boolean = { false }
+
+    @Volatile
+    private var pauseChecker: () -> Boolean = { false }
+
+    private val pauseLock = Object()
+
+    @JvmStatic
+    fun registerPauseChecker(isPaused: () -> Boolean) {
+        pauseChecker = isPaused
+    }
+
+    @JvmStatic
+    fun isTaskPaused(): Boolean = pauseChecker.invoke()
+
+    @JvmStatic
+    fun notifyPauseStateChanged() {
+        synchronized(pauseLock) {
+            pauseLock.notifyAll()
+        }
+    }
+
+    /**
+     * 阻塞线程软暂停门闸：暂停态原地等待恢复，不抛中断/取消异常；
+     * 若进入停止态或线程被真正中断则立即退出。
+     */
+    @JvmStatic
+    fun awaitIfPausedBlocking() {
+        while (isTaskPaused() && !isTaskStopped()) {
+            touchTaskActivity()
+            synchronized(pauseLock) {
+                if (!isTaskPaused() || isTaskStopped()) return
+                try {
+                    pauseLock.wait(250L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+            }
+        }
+    }
+
+    /**
+     * 协程软暂停门闸：暂停态原地挂起并保活空闲心跳，恢复或停止时立即继续。
+     */
+    suspend fun awaitIfPausedSuspend() {
+        while (isTaskPaused() && !isTaskStopped()) {
+            touchTaskActivity()
+            delay(250L)
+        }
+    }
 
     @JvmStatic
     fun registerTaskHooks(isStopped: () -> Boolean, touchActivity: () -> Unit) {

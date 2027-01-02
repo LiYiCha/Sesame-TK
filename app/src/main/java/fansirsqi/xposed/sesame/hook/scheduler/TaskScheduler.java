@@ -61,6 +61,7 @@ public class TaskScheduler {
             fansirsqi.xposed.sesame.hook.Toast.show(msg);
             return kotlin.Unit.INSTANCE;
         });
+        RuntimeHooks.registerPauseChecker(TaskScheduler::isPaused);
     }
 
     // 当前正在执行的主任务句柄：停止时用于立即中断（引用由下次提交覆盖，不在任务 finally 中清空以避免误清新任务）
@@ -68,6 +69,9 @@ public class TaskScheduler {
 
     public static void setPaused(boolean paused) {
         isPaused.set(paused);
+        if (!paused) {
+            RuntimeHooks.notifyPauseStateChanged();
+        }
     }
 
     public static boolean isPaused() {
@@ -79,6 +83,9 @@ public class TaskScheduler {
      */
     public static void setStopped(boolean stopped) {
         isStopped.set(stopped);
+        if (stopped) {
+            RuntimeHooks.notifyPauseStateChanged();
+        }
     }
 
     public static boolean isStopped() {

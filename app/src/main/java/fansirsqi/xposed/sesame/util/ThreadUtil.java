@@ -41,8 +41,14 @@ public class ThreadUtil {
             return;
         }
         try {
+            RuntimeHooks.awaitIfPausedBlocking();
+            if (RuntimeHooks.isTaskStopped()) {
+                Log.runtime("ThreadUtil", "任务已停止，跳过 sleep");
+                return;
+            }
             RuntimeHooks.touchTaskActivity();
             Thread.sleep(millis);
+            RuntimeHooks.awaitIfPausedBlocking();
             RuntimeHooks.touchTaskActivity();
         } catch (InterruptedException e) {
             // 恢复中断状态，让调用方可以检测到中断

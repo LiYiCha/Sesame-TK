@@ -80,13 +80,13 @@ internal enum class RunControlAction(
     ),
     CONTINUE(
         label = "继续运行",
-        subtitle = "从暂停状态恢复任务执行",
+        subtitle = "从暂停处原地继续，未运行则启动新一轮",
         toastMessage = "已发送继续执行任务请求",
         icon = Icons.Rounded.PlayCircleOutline
     ),
     PAUSE(
         label = "暂停运行",
-        subtitle = "暂时挂起后续调度轮次",
+        subtitle = "原地挂起在途任务，不中断不报错",
         toastMessage = "已发送暂停任务请求",
         icon = Icons.Rounded.PauseCircleOutline
     ),

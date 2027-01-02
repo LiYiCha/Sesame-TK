@@ -235,22 +235,33 @@ class ExtendHandle {
                         Toast.show("任务已重新执行", true)
                     }
                     ACTION_CONTINUE -> {
+                        if (TaskScheduler.isStopped()) {
+                            Log.runtime("[ContinueRunReceiver]任务处于已停止状态，需使用重新运行")
+                            Toast.show("任务已停止，请点击「重新运行」", true)
+                            return
+                        }
+                        val wasPaused = TaskScheduler.isPaused()
                         TaskScheduler.setPaused(false)
-                        // 继续运行：检查任务是否正在运行
-                        if (!TaskScheduler.isExecuting()) {
-                            TaskScheduler.executeTask()
-                            Log.runtime("[ContinueRunReceiver]任务已继续执行✅")
-                            Toast.show("任务已继续执行", true)
-                        } else {
-                            Log.runtime("[ContinueRunReceiver]任务已在运行中")
-                            Toast.show("任务已在运行中", true)
+                        when {
+                            wasPaused && TaskScheduler.isExecuting() -> {
+                                Log.runtime("[ContinueRunReceiver]任务已从暂停处原地继续▶️")
+                                Toast.show("任务已原地继续执行", true)
+                            }
+                            !TaskScheduler.isExecuting() -> {
+                                TaskScheduler.executeTask()
+                                Log.runtime("[ContinueRunReceiver]任务已继续执行✅")
+                                Toast.show("任务已继续执行", true)
+                            }
+                            else -> {
+                                Log.runtime("[ContinueRunReceiver]任务已在运行中")
+                                Toast.show("任务已在运行中", true)
+                            }
                         }
                     }
                     ACTION_PAUSE -> {
                         TaskScheduler.setPaused(true)
-                        ModelTask.stopAllTask()
-                        Log.runtime("[PauseRunReceiver]任务已暂停⏸")
-                        Toast.show("任务已暂停", true)
+                        Log.runtime("[PauseRunReceiver]任务已软暂停⏸（原地挂起，不中断在途任务）")
+                        Toast.show("任务已暂停（原地挂起）", true)
                     }
                     ACTION_STOP -> {
                         Log.runtime("[StopRunReceiver]已发送任务停止信号，正在清理后台任务")
