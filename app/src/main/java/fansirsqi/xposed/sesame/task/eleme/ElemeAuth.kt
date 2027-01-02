@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.task.otherTask2.eleme
+package fansirsqi.xposed.sesame.task.eleme
 
 import android.webkit.CookieManager
 import fansirsqi.xposed.sesame.hook.internal.AuthCodeHelper

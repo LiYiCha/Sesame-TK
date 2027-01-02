@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.task.otherTask2;
+package fansirsqi.xposed.sesame.task.antMember.memberNew;
 
 import android.annotation.SuppressLint;
 
@@ -79,7 +79,7 @@ public class MemberNew extends BaseCommTask {
 
     @SuppressLint("SimpleDateFormat")
     @Override
-    protected void handle() {
+    public void handle() {
         // 检查冷却时间或1009服务器限流
         if (Status.hasTemporaryStatusValid(MEMBER_EXECUTION_COOLDOWN_FLAG)) {
             long remainingTime = Status.getTemporaryStatusRemainingMinutes(MEMBER_EXECUTION_COOLDOWN_FLAG);

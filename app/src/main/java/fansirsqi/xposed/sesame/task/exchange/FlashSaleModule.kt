@@ -237,7 +237,7 @@ class FlashSaleModule : BaseFlashSaleTask() {
         if (enableGoldenBeanMall.value) submitSubTask("金豆商城秒杀", goldenBeanMallEX)
         // 饿了么秒杀任务：若开启开关，或在秒杀列表/兑换商城弹窗中勾选了商品，均自动发车
         val hasElemeItems = elemeMallList.value.isNotEmpty() ||
-            (runCatching { fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeTask.getElemeExchangeItems().value }.getOrNull()?.isNotEmpty() == true)
+            (runCatching { fansirsqi.xposed.sesame.task.eleme.ElemeTask.getElemeExchangeItems().value }.getOrNull()?.isNotEmpty() == true)
         if (enableElemeMall.value || hasElemeItems) {
             submitSubTask("饿了么商城秒杀", elemeMallEX)
         }

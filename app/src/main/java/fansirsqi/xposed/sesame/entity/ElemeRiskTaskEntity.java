@@ -130,7 +130,7 @@ public class ElemeRiskTaskEntity extends MapperEntity {
         }
 
         try {
-            Set<String> selected = fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeTask.getElemeRiskTasks().getValue();
+            Set<String> selected = fansirsqi.xposed.sesame.task.eleme.ElemeTask.getElemeRiskTasks().getValue();
             if (selected != null && selected.add(cleanId)) {
                 fansirsqi.xposed.sesame.data.Config.save(fansirsqi.xposed.sesame.util.maps.UserMap.currentUid, true);
             }

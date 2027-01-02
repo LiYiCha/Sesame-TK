@@ -5,7 +5,7 @@ import fansirsqi.xposed.sesame.hook.RequestManager
 import fansirsqi.xposed.sesame.util.DataStore
 import fansirsqi.xposed.sesame.task.otherTask.GoldBeanPark
 import fansirsqi.xposed.sesame.task.otherTask.OtherTask
-import fansirsqi.xposed.sesame.task.otherTask2.MemberNewRpcCall
+import fansirsqi.xposed.sesame.task.antMember.memberNew.MemberNewRpcCall
 import fansirsqi.xposed.sesame.util.GlobalThreadPools
 import fansirsqi.xposed.sesame.util.GlobalThreadPools.sleepCompat
 import fansirsqi.xposed.sesame.util.Log

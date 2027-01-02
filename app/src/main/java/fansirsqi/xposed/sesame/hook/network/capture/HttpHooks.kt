@@ -374,10 +374,10 @@ internal object HttpHooks {
                                         val cookie = headersMap?.get("cookie")?.toString() ?: headersMap?.get("Cookie")?.toString()
                                         if (url?.contains("ele.me") == true || url?.contains("2021005151656223") == true) {
                                             if (headersMap != null) {
-                                                fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.saveCapturedHeaders(headersMap)
+                                                fansirsqi.xposed.sesame.task.eleme.ElemeAuth.saveCapturedHeaders(headersMap)
                                             }
                                             if (!cookie.isNullOrEmpty()) {
-                                                fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.saveCapturedCookie(cookie)
+                                                fansirsqi.xposed.sesame.task.eleme.ElemeAuth.saveCapturedCookie(cookie)
                                             }
                                         }
                                         if (fansirsqi.xposed.sesame.util.CaptureFilter.isNoiseUrl(url)) {

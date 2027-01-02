@@ -41,7 +41,7 @@ public class StringDialog {
     public static void showEditDialog(Context c, CharSequence title, ModelField<?> modelField, String msg) {
         StringDialog.modelField = modelField;
         if (modelField != null && "elemeCustomUa".equals(modelField.getCode())) {
-            fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.showActiveProfileDialog(c);
+            fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.showActiveProfileDialog(c);
             return;
         }
         if (modelField != null && "aiModelList".equals(modelField.getCode())) {

@@ -1,5 +1,7 @@
 package fansirsqi.xposed.sesame.task.otherTask2
 
+import fansirsqi.xposed.sesame.task.antMember.memberNew.MemberNewRpcCall
+
 import android.net.Uri
 import fansirsqi.xposed.sesame.task.common.GameCenterPlayRpcCall
 import fansirsqi.xposed.sesame.util.GlobalThreadPools.sleepCompat

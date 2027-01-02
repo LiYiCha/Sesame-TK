@@ -512,8 +512,8 @@ public class WebSettingsActivity extends BaseActivity {
                         modelField.setConfigValue(fieldValue);
                         if ("elemeCustomUa".equals(fieldCode)) {
                             // UA 字段立即持久化到配置文件，不依赖退出设置页时的统一保存，避免进程被杀导致丢失
-                            fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.recordUaHistory(fieldValue);
-                            fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.recordUaChanged();
+                            fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.recordUaHistory(fieldValue);
+                            fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.recordUaChanged();
                             try {
                                 fansirsqi.xposed.sesame.data.Config.save(userId, true);
                             } catch (Exception e) {
@@ -535,7 +535,7 @@ public class WebSettingsActivity extends BaseActivity {
         @JavascriptInterface
         public String getDeviceModelList() {
             try {
-                return fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.getDeviceModelList();
+                return fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.getDeviceModelList();
             } catch (Throwable t) {
                 Log.printStackTrace(TAG, t);
                 return "[]";
@@ -549,7 +549,7 @@ public class WebSettingsActivity extends BaseActivity {
         @JavascriptInterface
         public String generateUaByModel(String marketingName) {
             try {
-                return fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.generateUaByModel(marketingName);
+                return fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.generateUaByModel(marketingName);
             } catch (Throwable t) {
                 Log.printStackTrace(TAG, t);
                 return "";
@@ -562,7 +562,7 @@ public class WebSettingsActivity extends BaseActivity {
         @JavascriptInterface
         public String getUaHistory() {
             try {
-                return fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.getUaHistory();
+                return fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.getUaHistory();
             } catch (Throwable t) {
                 Log.printStackTrace(TAG, t);
                 return "[]";
@@ -575,7 +575,7 @@ public class WebSettingsActivity extends BaseActivity {
         @JavascriptInterface
         public void clearUaHistory() {
             try {
-                fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.clearUaHistory();
+                fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.clearUaHistory();
             } catch (Throwable t) {
                 Log.printStackTrace(TAG, t);
             }
@@ -584,7 +584,7 @@ public class WebSettingsActivity extends BaseActivity {
         @JavascriptInterface
         public String getDeviceProfileJson(String rawUa) {
             try {
-                return fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil.getProfileJson(rawUa);
+                return fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil.getProfileJson(rawUa);
             } catch (Throwable t) {
                 Log.printStackTrace(TAG, t);
                 return "{\"model\":\"系统原版默认\",\"brandModel\":\"vivo/V2238A\",\"system\":\"Android 14\",\"kernel\":\"Chrome / UC\",\"screen\":\"412|0|915\",\"alipayVer\":\"12.12.30.8000\",\"ua\":\"\",\"isCustom\":false}";

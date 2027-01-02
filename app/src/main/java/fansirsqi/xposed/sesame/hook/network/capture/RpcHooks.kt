@@ -220,7 +220,7 @@ internal object RpcHooks {
                                 runCatching {
                                     val token = org.json.JSONObject(responsePayload).optString("appToken")
                                     if (token.isNotEmpty()) {
-                                        fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.saveCapturedAppToken(token)
+                                        fansirsqi.xposed.sesame.task.eleme.ElemeAuth.saveCapturedAppToken(token)
                                     }
                                 }
                             }

@@ -17,7 +17,7 @@ import fansirsqi.xposed.sesame.task.jingTanBlessing.JingTanBlessingTask
 import fansirsqi.xposed.sesame.task.other.OtherTask0
 import fansirsqi.xposed.sesame.task.otherTask.OtherTask
 import fansirsqi.xposed.sesame.task.otherTask2.OtherTask2
-import fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeTask
+import fansirsqi.xposed.sesame.task.eleme.ElemeTask
 import fansirsqi.xposed.sesame.task.plantingFlowers.PlantingFlowers
 import fansirsqi.xposed.sesame.task.reserve.Reserve
 import fansirsqi.xposed.sesame.task.sesameDog.SesameDog

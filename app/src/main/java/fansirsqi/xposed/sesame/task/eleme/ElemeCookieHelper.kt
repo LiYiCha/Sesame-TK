@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.task.otherTask2.eleme
+package fansirsqi.xposed.sesame.task.eleme
 
 /**
  * 纯无状态 Cookie 读取、更新与 Set-Cookie 键值解析工具。

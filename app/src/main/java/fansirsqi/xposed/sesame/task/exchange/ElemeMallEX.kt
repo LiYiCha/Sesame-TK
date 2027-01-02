@@ -4,10 +4,10 @@ import fansirsqi.xposed.sesame.model.ModelGroup
 import fansirsqi.xposed.sesame.model.modelFieldExt.BooleanModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.IntegerModelField
 import fansirsqi.xposed.sesame.model.modelFieldExt.SelectModelField
-import fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth
-import fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeMtopUtil
-import fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeTask
-import fansirsqi.xposed.sesame.task.otherTask2.eleme.LuckyStarRpcCall
+import fansirsqi.xposed.sesame.task.eleme.ElemeAuth
+import fansirsqi.xposed.sesame.task.eleme.ElemeMtopUtil
+import fansirsqi.xposed.sesame.task.eleme.ElemeTask
+import fansirsqi.xposed.sesame.task.eleme.LuckyStarRpcCall
 import fansirsqi.xposed.sesame.entity.ElemeMallEntity
 import fansirsqi.xposed.sesame.entity.MemberBenefit
 import fansirsqi.xposed.sesame.util.Log
@@ -63,9 +63,9 @@ class ElemeMallEX : BaseFlashSaleTask() {
         @JvmStatic
         fun refreshItemsFromAPI(): List<MemberBenefit> {
             runCatching {
-                val init = fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.ensureCookie()
+                val init = fansirsqi.xposed.sesame.task.eleme.ElemeAuth.ensureCookie()
                 if (init.isNotEmpty()) {
-                    val cookie = fansirsqi.xposed.sesame.task.otherTask2.eleme.ElemeAuth.validateOrRefreshCookie(init) ?: init
+                    val cookie = fansirsqi.xposed.sesame.task.eleme.ElemeAuth.validateOrRefreshCookie(init) ?: init
                     val resp = LuckyStarRpcCall.queryMallList(cookie)
                     if (resp != null) {
                         ElemeMallEntity.updateFromMallResponse(resp)

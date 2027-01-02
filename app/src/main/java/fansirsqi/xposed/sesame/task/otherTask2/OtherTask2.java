@@ -1,5 +1,7 @@
 package fansirsqi.xposed.sesame.task.otherTask2;
 
+import fansirsqi.xposed.sesame.task.antMember.memberNew.MemberNew;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
