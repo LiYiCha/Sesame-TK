@@ -26,13 +26,13 @@ object RuntimeHooks {
     private var appContextProvider: () -> Context? = { null }
 
     @Volatile
-    private var toastShower: (String) -> Unit = {}
+    private var toastShower: (String) -> Unit = { msg -> ToastUtil.showToast(msg) }
 
     @Volatile
-    private var simplifiedChineseProvider: () -> Boolean = { false }
+    private var simplifiedChineseProvider: () -> Boolean = { true }
 
     @Volatile
-    private var toastOffsetYProvider: () -> Int = { 0 }
+    private var toastOffsetYProvider: () -> Int = { 99 }
 
     @Volatile
     private var ongoingNotifyProvider: () -> Boolean = { false }

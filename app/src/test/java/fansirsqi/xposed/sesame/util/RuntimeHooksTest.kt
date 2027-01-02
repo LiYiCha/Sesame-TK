@@ -16,13 +16,20 @@ class RuntimeHooksTest {
             testLog = { false },
             errNotify = { false }
         )
-        RuntimeHooks.registerToastShower {}
+        RuntimeHooks.registerToastShower { msg -> ToastUtil.showToast(msg) }
         RuntimeHooks.registerAppContextProvider { null }
         RuntimeHooks.registerUiPolicy(
-            simplifiedChinese = { false },
-            toastOffsetY = { 0 },
+            simplifiedChinese = { true },
+            toastOffsetY = { 99 },
             ongoingNotify = { false }
         )
+    }
+
+    @Test
+    fun `default ui policy matches BaseModel defaults`() {
+        assertTrue(RuntimeHooks.isSimplifiedChinese())
+        assertEquals(99, RuntimeHooks.getToastOffsetY())
+        assertEquals(false, RuntimeHooks.isOngoingNotifyEnabled())
     }
 
     @Test
