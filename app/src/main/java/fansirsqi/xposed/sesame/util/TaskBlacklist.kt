@@ -31,8 +31,15 @@ object TaskBlacklist {
     @Volatile
     private var isCacheLoaded: Boolean = false
 
+    private val chinaDateFormat = ThreadLocal.withInitial {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+    }
+    private val chinaReasonTimeFormat = ThreadLocal.withInitial {
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
+    }
+
     private fun today(): String =
-        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).format(java.util.Date())
+        chinaDateFormat.get()!!.format(java.util.Date())
 
     private fun ensureInit() {
         try {
@@ -472,8 +479,7 @@ object TaskBlacklist {
         REASON_TIME_REGEX.find(value)?.groupValues?.getOrNull(1) ?: ""
 
     private fun saveReason(taskInfo: String, reason: String) {
-        val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
-            .format(java.util.Date())
+        val time = chinaReasonTimeFormat.get()!!.format(java.util.Date())
         synchronized(reasonLock) {
             val limit = getReasonLimit()
             val map = readReasons()

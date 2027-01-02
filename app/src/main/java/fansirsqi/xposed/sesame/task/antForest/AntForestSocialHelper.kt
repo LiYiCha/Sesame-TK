@@ -402,7 +402,7 @@ internal class AntForestSocialHelper(private val host: AntForest) {
         try {
             val giftBoxInfo = userHomeObj.optJSONObject("giftBoxInfo")
             val userEnergy = userHomeObj.optJSONObject("userEnergy")
-            val userId = if (userEnergy == null) UserMap.currentUid else userEnergy.optString("userId")
+            val userId = userEnergy?.optString("userId")?.takeIf { it.isNotEmpty() } ?: return
             if (giftBoxInfo != null) {
                 val giftBoxList = giftBoxInfo.optJSONArray("giftBoxList")
                 if (giftBoxList != null && giftBoxList.length() > 0) {
@@ -493,7 +493,7 @@ internal class AntForestSocialHelper(private val host: AntForest) {
         try {
             val wateringBubbles = userHomeObj.optJSONArray("wateringBubbles")
             val userEnergy = userHomeObj.optJSONObject("userEnergy")
-            val userId = if (userEnergy == null) UserMap.currentUid else userEnergy.optString("userId")
+            val userId = userEnergy?.optString("userId")?.takeIf { it.isNotEmpty() } ?: return
             if (wateringBubbles != null && wateringBubbles.length() > 0) {
                 for (j in 0..<wateringBubbles.length()) {
                     try {

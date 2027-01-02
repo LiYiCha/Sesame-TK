@@ -2,7 +2,6 @@ package fansirsqi.xposed.sesame.util;
 import android.content.Context;
 import android.content.res.Configuration;
 import java.util.Locale;
-import fansirsqi.xposed.sesame.model.BaseModel;
 /**
  * 语言工具类，用于设置应用程序的语言环境。
  */
@@ -16,7 +15,7 @@ public class LanguageUtil {
     @SuppressWarnings("deprecation")
     public static void setLocale(Context context) {
         // 检查是否设置了简体中文
-        if (BaseModel.getLanguageSimplifiedChinese().getValue()) {
+        if (RuntimeHooks.isSimplifiedChinese()) {
             // 获取简体中文的Locale对象
             Locale locale = Locale.SIMPLIFIED_CHINESE;
             // 设置默认的Locale

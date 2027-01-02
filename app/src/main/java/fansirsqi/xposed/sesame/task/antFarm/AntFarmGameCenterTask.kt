@@ -70,8 +70,6 @@ internal object AntFarmGameCenterTask {
                             val awardCount = task.optInt("awardCount", 0)
                             Log.farm("NPC任务🤖[完成: $title, 奖励: $awardCount 黄金票]")
                         }
-                    } else if (TaskStatus.TODO.name == taskStatus) {
-                        AntFarmRpcCall.doNpcChickenTask(bizKey, "ANTFARM_CAIFU_NPC_TASK")
                     } else if (TaskStatus.TODO.name == taskStatus && taskMode == "TRIGGER") {
                         AntFarmRpcCall.doFarmTask(bizKey)
                         if ("CAIFU_NPC_FUND_TASK" == bizKey) {
@@ -88,6 +86,8 @@ internal object AntFarmGameCenterTask {
                             AntFarmRpcCall.queryGoldCollectionV2()
                         }
                         Log.farm("NPC任务🤖[触发: $title]")
+                    } else if (TaskStatus.TODO.name == taskStatus) {
+                        AntFarmRpcCall.doNpcChickenTask(bizKey, "ANTFARM_CAIFU_NPC_TASK")
                     }
                 }
             }

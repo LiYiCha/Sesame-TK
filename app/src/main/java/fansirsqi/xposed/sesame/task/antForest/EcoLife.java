@@ -156,6 +156,9 @@ public class EcoLife {
      *
      * @param dayPoint 任务的日期标识，用于标识任务的日期
      */
+    /** 餐前/餐后照片路径提取正则（预编译复用） */
+    private static final Pattern IMG_PATH_PATTERN = Pattern.compile("img/(.*)/original");
+
     public static void photoGuangPan(String dayPoint) {
         try {
             if (Status.hasFlagToday("EcoLife::photoGuangPan")) return;
@@ -181,13 +184,12 @@ public class EcoLife {
                 String afterMealsImageUrl = data.optString("afterMealsImageUrl");
                 // 如果餐前和餐后照片URL都存在，进行提取
                 if (!StringUtil.isEmpty(beforeMealsImageUrl) && !StringUtil.isEmpty(afterMealsImageUrl)) {
-                    // 使用正则从URL中提取照片的路径部分
-                    Pattern pattern = Pattern.compile("img/(.*)/original");
-                    Matcher beforeMatcher = pattern.matcher(beforeMealsImageUrl);
+                    // 使用预编译正则从URL中提取照片的路径部分
+                    Matcher beforeMatcher = IMG_PATH_PATTERN.matcher(beforeMealsImageUrl);
                     if (beforeMatcher.find()) {
                         photo.put("before", beforeMatcher.group(1));
                     }
-                    Matcher afterMatcher = pattern.matcher(afterMealsImageUrl);
+                    Matcher afterMatcher = IMG_PATH_PATTERN.matcher(afterMealsImageUrl);
                     if (afterMatcher.find()) {
                         photo.put("after", afterMatcher.group(1));
                     }

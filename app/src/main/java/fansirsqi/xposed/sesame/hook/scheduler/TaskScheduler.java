@@ -57,6 +57,10 @@ public class TaskScheduler {
                     return kotlin.Unit.INSTANCE;
                 }
         );
+        RuntimeHooks.registerToastShower(msg -> {
+            fansirsqi.xposed.sesame.hook.Toast.show(msg);
+            return kotlin.Unit.INSTANCE;
+        });
     }
 
     // 当前正在执行的主任务句柄：停止时用于立即中断（引用由下次提交覆盖，不在任务 finally 中清空以避免误清新任务）

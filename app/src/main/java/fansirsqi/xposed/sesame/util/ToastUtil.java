@@ -8,7 +8,6 @@ import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
 import fansirsqi.xposed.sesame.R;
-import fansirsqi.xposed.sesame.model.BaseModel;
 public class ToastUtil {
     private static Context appContext;
     /**
@@ -29,7 +28,7 @@ public class ToastUtil {
     private static Context getContext() {
         if (appContext == null) {
             try {
-                Context ctx = fansirsqi.xposed.sesame.hook.context.AppContext.getAppContext();
+                Context ctx = RuntimeHooks.getAppContext();
                 if (ctx != null) {
                     appContext = ctx.getApplicationContext();
                 }
@@ -75,7 +74,7 @@ public class ToastUtil {
             
             Toast toast = new Toast(context);
             toast.setDuration(Toast.LENGTH_SHORT);
-            toast.setGravity(toast.getGravity(), toast.getXOffset(), BaseModel.getToastOffsetY().getValue());
+            toast.setGravity(toast.getGravity(), toast.getXOffset(), RuntimeHooks.getToastOffsetY());
             toast.setView(layout);
             toast.show();
         } catch (Exception e) {
@@ -122,7 +121,7 @@ public class ToastUtil {
             
             Toast toast = new Toast(context);
             toast.setDuration(duration);
-            toast.setGravity(toast.getGravity(), toast.getXOffset(), BaseModel.getToastOffsetY().getValue());
+            toast.setGravity(toast.getGravity(), toast.getXOffset(), RuntimeHooks.getToastOffsetY());
             toast.setView(layout);
             return toast;
         } catch (Exception e) {

@@ -3,7 +3,6 @@ package fansirsqi.xposed.sesame.util
 import android.content.Context
 import android.content.pm.PackageManager
 import fansirsqi.xposed.sesame.data.ViewAppInfo
-import fansirsqi.xposed.sesame.hook.context.AppContext
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader

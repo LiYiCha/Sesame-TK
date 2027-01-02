@@ -263,13 +263,42 @@ public class TimeUtil {
     public static Boolean isToday(Long timestamp) {
         return isToday(getCalendarByTimeMillis(timestamp));
     }
-    @SuppressLint("SimpleDateFormat")
-    public static DateFormat getCommonDateFormat() {
-        return new SimpleDateFormat("dd日HH:mm:ss");
+    private static final ThreadLocal<SimpleDateFormat> COMMON_DATE_FORMAT_THREAD_LOCAL =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("dd日HH:mm:ss", Locale.getDefault()));
+    private static final ThreadLocal<SimpleDateFormat> COMMON_DATE_MS_FORMAT_THREAD_LOCAL =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("dd日 HH:mm:ss.SSS", Locale.getDefault()));
+    private static final ThreadLocal<SimpleDateFormat> COMPACT_DATE_FORMAT_THREAD_LOCAL =
+            ThreadLocal.withInitial(() -> new SimpleDateFormat("yyyyMMdd", Locale.getDefault()));
+    private static final ThreadLocal<SimpleDateFormat> ISO_UTC_FORMAT_THREAD_LOCAL =
+            ThreadLocal.withInitial(() -> {
+                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+                sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
+                return sdf;
+            });
+    private static final ThreadLocal<java.util.HashMap<String, SimpleDateFormat>> PATTERN_CACHE =
+            ThreadLocal.withInitial(java.util.HashMap::new);
+
+    private static SimpleDateFormat getCachedFormat(String pattern) {
+        java.util.HashMap<String, SimpleDateFormat> map = PATTERN_CACHE.get();
+        if (map == null) {
+            return new SimpleDateFormat(pattern, Locale.getDefault());
+        }
+        SimpleDateFormat sdf = map.get(pattern);
+        if (sdf == null) {
+            if (map.size() >= 32) {
+                map.clear();
+            }
+            sdf = new SimpleDateFormat(pattern, Locale.getDefault());
+            map.put(pattern, sdf);
+        }
+        return sdf;
     }
-    @SuppressLint("SimpleDateFormat")
+
+    public static DateFormat getCommonDateFormat() {
+        return COMMON_DATE_FORMAT_THREAD_LOCAL.get();
+    }
     public static String getCommonDate(Long timestamp) {
-        return getCommonDateFormat().format(timestamp);
+        return COMMON_DATE_FORMAT_THREAD_LOCAL.get().format(timestamp);
     }
 
     public static final ThreadLocal<SimpleDateFormat> DATE_FORMAT_THREAD_LOCAL = new ThreadLocal<SimpleDateFormat>() {
@@ -317,16 +346,17 @@ public class TimeUtil {
         return simpleDateFormat.format(new Date());
     }
     public static String getFormatDate() {
-        return getFormatDateTime().split(" ")[0];
+        return DATE_FORMAT_THREAD_LOCAL.get().format(new Date());
     }
     public static String getFormatTime() {
-        return getFormatDateTime().split(" ")[1];
+        String dt = getFormatDateTime();
+        int sp = dt.indexOf(' ');
+        return sp >= 0 ? dt.substring(sp + 1) : dt;
     }
     public static String getFormatTime(int offset, String format) {
         Calendar calendar = Calendar.getInstance();
         calendar.add(Calendar.DAY_OF_YEAR, offset);
-        @SuppressLint("SimpleDateFormat") SimpleDateFormat sdf = new SimpleDateFormat(format);
-        return sdf.format(calendar.getTime());
+        return getCachedFormat(format).format(calendar.getTime());
     }
 
     public static long getMinuteTimestamp() {
@@ -354,9 +384,8 @@ public class TimeUtil {
         }
         Date date = c.getTime();
 
-        // 使用固定格式 yyyy-MM-dd
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-        return sdf.format(date);
+        // 复用线程本地 yyyy-MM-dd formatter
+        return DATE_FORMAT_THREAD_LOCAL.get().format(date);
     }
     /**
      * 获取下个月的第一天
@@ -376,10 +405,8 @@ public class TimeUtil {
         return DATE_FORMAT_THREAD_LOCAL.get().format(calendar.getTime());
     }
 
-    // 在TimeUtil.java中添加
     public static String getCommonDate(long timeMillis) {
-        SimpleDateFormat sdf = new SimpleDateFormat("dd日 HH:mm:ss.SSS");
-        return sdf.format(new Date(timeMillis));
+        return COMMON_DATE_MS_FORMAT_THREAD_LOCAL.get().format(new Date(timeMillis));
     }
 
 
@@ -392,7 +419,7 @@ public class TimeUtil {
         if (date == null) {
             date = new Date();
         }
-        return new SimpleDateFormat(str, Locale.getDefault()).format(date);
+        return getCachedFormat(str).format(date);
     }
 
     /**
@@ -416,9 +443,7 @@ public class TimeUtil {
     @SuppressLint("NewApi")
     public static boolean isAfter(String str) {
         try {
-            SimpleDateFormat simpleDateFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'");
-            simpleDateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
-            Date parse = simpleDateFormat.parse(str);
+            Date parse = ISO_UTC_FORMAT_THREAD_LOCAL.get().parse(str);
             if (parse != null) {
                 return Instant.now().isAfter(parse.toInstant());
             }
@@ -471,8 +496,7 @@ public class TimeUtil {
             c.add(Calendar.DATE, plusDay);
         }
         Date date = c.getTime();
-        // 使用 yyyyMMdd 格式，匹配好家无忧卡签到记录中的 date 格式
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", Locale.getDefault());
-        return sdf.format(date);
+        // 复用线程本地 yyyyMMdd formatter，匹配好家无忧卡签到记录中的 date 格式
+        return COMPACT_DATE_FORMAT_THREAD_LOCAL.get().format(date);
     }
 }

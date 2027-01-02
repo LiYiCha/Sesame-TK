@@ -324,5 +324,10 @@ public class BaseModel extends Model {
                 () -> Boolean.TRUE.equals(testLog.getValue()),
                 () -> Boolean.TRUE.equals(errNotify.value)
         );
+        fansirsqi.xposed.sesame.util.RuntimeHooks.registerUiPolicy(
+                () -> Boolean.TRUE.equals(languageSimplifiedChinese.getValue()),
+                () -> toastOffsetY.getValue() != null ? toastOffsetY.getValue() : 0,
+                () -> Boolean.TRUE.equals(enableOnGoing.value)
+        );
     }
 }

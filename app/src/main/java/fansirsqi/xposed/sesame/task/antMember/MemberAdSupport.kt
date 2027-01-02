@@ -34,11 +34,15 @@ internal object MemberAdSupport {
         }
     }
 
+    private val queryParamRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+
     fun extractRawQueryParam(rawUrl: String?, name: String): String? {
         val url = rawUrl?.takeIf { it.isNotBlank() } ?: return null
         val queryStart = url.indexOf('?')
         if (queryStart < 0) return null
-        val regex = Regex("(?:^|&)" + Regex.escape(name) + "=([^&]*)")
+        val regex = queryParamRegexCache.getOrPut(name) {
+            Regex("(?:^|&)" + Regex.escape(name) + "=([^&]*)")
+        }
         return regex.find(url.substring(queryStart + 1))
             ?.groupValues?.getOrNull(1)
             ?.takeIf { it.isNotEmpty() }

@@ -16,6 +16,30 @@ class RuntimeHooksTest {
             testLog = { false },
             errNotify = { false }
         )
+        RuntimeHooks.registerToastShower {}
+        RuntimeHooks.registerAppContextProvider { null }
+        RuntimeHooks.registerUiPolicy(
+            simplifiedChinese = { false },
+            toastOffsetY = { 0 },
+            ongoingNotify = { false }
+        )
+    }
+
+    @Test
+    fun `ui and toast policy reflect registered providers`() {
+        var lastToast = ""
+        RuntimeHooks.registerToastShower { lastToast = it }
+        RuntimeHooks.registerUiPolicy(
+            simplifiedChinese = { true },
+            toastOffsetY = { 120 },
+            ongoingNotify = { true }
+        )
+
+        RuntimeHooks.showToast("hello")
+        assertEquals("hello", lastToast)
+        assertTrue(RuntimeHooks.isSimplifiedChinese())
+        assertEquals(120, RuntimeHooks.getToastOffsetY())
+        assertTrue(RuntimeHooks.isOngoingNotifyEnabled())
     }
 
     @Test

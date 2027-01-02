@@ -59,16 +59,19 @@ object TaskTimeChecker {
      * @param defaultTime 默认时间
      * @return 清理后的时间字符串，如果验证失败返回 null
      */
+    private val MULTI_TIME_REGEX = Regex("\\d{4}.*\\d{4}")
+    private val FOUR_DIGIT_REGEX = Regex("\\d{4}")
+
     private fun cleanAndValidateTime(timeStr: String, defaultTime: String): String {
         try {
             // 移除所有空格、冒号和逗号
             var cleaned = timeStr.replace(":", "").replace(" ", "").replace(",", "").trim()
 
             // 检查是否包含多个时间（比如 "0810 0830" 或 "0810,0820"）
-            if (cleaned.contains(Regex("\\d{4}.*\\d{4}"))) {
+            if (cleaned.contains(MULTI_TIME_REGEX)) {
                 Log.runtime(TAG, "⚠️ 检测到多个时间值，只使用第一个时间")
                 // 提取第一个4位数字
-                val match = Regex("\\d{4}").find(cleaned)
+                val match = FOUR_DIGIT_REGEX.find(cleaned)
                 cleaned = match?.value ?: defaultTime
             }
 

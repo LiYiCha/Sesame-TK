@@ -17,8 +17,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import fansirsqi.xposed.sesame.data.RuntimeInfo
-import fansirsqi.xposed.sesame.hook.Toast
-import fansirsqi.xposed.sesame.model.BaseModel
 import kotlin.concurrent.Volatile
 
 @SuppressLint("StaticFieldLeak")
@@ -51,13 +49,13 @@ object Notify {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 Log.error(TAG, "Missing POST_NOTIFICATIONS permission to send new notification$context")
-                Toast.show("请在设置中开启目标应用通知权限")
+                RuntimeHooks.showToast("请在设置中开启目标应用通知权限")
                 return false
             }
         }
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             Log.error(TAG, "Notifications are disabled for this app.$context")
-            Toast.show("请在设置中开启目标应用通知权限")
+            RuntimeHooks.showToast("请在设置中开启目标应用通知权限")
             return false
         }
         return true
@@ -93,7 +91,7 @@ object Notify {
                     .setSubText("芝麻粒")
                     .setAutoCancel(false)
                     .setContentIntent(pi)
-                if (BaseModel.enableOnGoing.value) {
+                if (RuntimeHooks.isOngoingNotifyEnabled()) {
                     builder!!.setOngoing(true)
                 }
                 NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder!!.build())

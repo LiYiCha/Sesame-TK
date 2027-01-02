@@ -85,10 +85,14 @@ class RpcEntity @JvmOverloads constructor(
             return jo.toString()
         }
 
+    private companion object {
+        val NESTED_JSON_PATTERN: java.util.regex.Pattern =
+            java.util.regex.Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"(\\{.*?\\})\"")
+    }
+
     private fun repairJson(s: String): String {
         try {
-            val pattern = java.util.regex.Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"(\\{.*?\\})\"")
-            val matcher = pattern.matcher(s)
+            val matcher = NESTED_JSON_PATTERN.matcher(s)
             val sb = StringBuffer()
             while (matcher.find()) {
                 val key = matcher.group(1)

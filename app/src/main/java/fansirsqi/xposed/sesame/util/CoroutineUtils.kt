@@ -68,6 +68,12 @@ object CoroutineUtils {
     /** 分段休眠的步长（毫秒），保证停止状态最长该时长内被感知 */
     private const val SLEEP_CHUNK_MS = 200L
     
+    /** 复用的受管作用域，避免每次 runOnDispatcher 都新建 CoroutineScope + SupervisorJob */
+    private val sharedScopes = java.util.concurrent.ConcurrentHashMap<CoroutineDispatcher, CoroutineScope>()
+
+    private fun scopeFor(dispatcher: CoroutineDispatcher): CoroutineScope =
+        sharedScopes.getOrPut(dispatcher) { CoroutineScope(dispatcher + SupervisorJob()) }
+
     /**
      * 在指定调度器上运行协程
      */
@@ -76,9 +82,11 @@ object CoroutineUtils {
         dispatcher: CoroutineDispatcher = Dispatchers.Default,
         block: suspend CoroutineScope.() -> Unit
     ): Job {
-        return CoroutineScope(dispatcher + SupervisorJob()).launch {
+        return scopeFor(dispatcher).launch {
             try {
                 block()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.printStackTrace("协程执行异常", e)
             }

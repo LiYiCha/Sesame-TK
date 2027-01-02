@@ -52,14 +52,17 @@ public class ElemeMallEntity extends MapperEntity {
     public String stockDesc;
     public int restockHour = -1;
 
+    private static final java.util.regex.Pattern HOUR_DIAN_PATTERN = java.util.regex.Pattern.compile("(\\d{1,2})点");
+    private static final java.util.regex.Pattern HOUR_COLON_PATTERN = java.util.regex.Pattern.compile("\\s+(\\d{1,2}):\\d{2}");
+
     public static int parseHourFromTimeDesc(String text) {
         if (text == null || text.isEmpty()) return -1;
         try {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,2})点").matcher(text);
+            java.util.regex.Matcher m = HOUR_DIAN_PATTERN.matcher(text);
             if (m.find()) {
                 return Integer.parseInt(m.group(1));
             }
-            java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("\\s+(\\d{1,2}):\\d{2}").matcher(text);
+            java.util.regex.Matcher m2 = HOUR_COLON_PATTERN.matcher(text);
             if (m2.find()) {
                 return Integer.parseInt(m2.group(1));
             }

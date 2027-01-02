@@ -66,6 +66,10 @@ public class AppContext {
         classLoader = loader;
     }
 
+    static {
+        fansirsqi.xposed.sesame.util.RuntimeHooks.registerAppContextProvider(AppContext::getAppContext);
+    }
+
     /**
      * 设置应用上下文
      */
