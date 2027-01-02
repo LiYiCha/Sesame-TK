@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.task.AnswerAI
+package fansirsqi.xposed.sesame.ui
 
 import android.content.Context
 import android.graphics.Color
@@ -14,7 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import fansirsqi.xposed.sesame.model.ModelField
-import fansirsqi.xposed.sesame.ui.StringDialog
+import fansirsqi.xposed.sesame.task.AnswerAI.OpenAIService
 import fansirsqi.xposed.sesame.util.Log
 import fansirsqi.xposed.sesame.util.ToastUtil
 import org.json.JSONArray

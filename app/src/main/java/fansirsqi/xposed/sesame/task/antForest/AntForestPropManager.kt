@@ -418,7 +418,7 @@ internal class AntForestPropManager(private val host: AntForest) {
 
     fun useDoubleCard(bagObject: JSONObject) {
         try {
-            if (!Status.canDoubleToday()) {
+            if (!Status.canDoubleToday(host.doubleCountLimit?.value ?: 0)) {
                 Log.runtime(TAG, "双击卡使用条件检查: 今日次数已达上限")
                 return
             }

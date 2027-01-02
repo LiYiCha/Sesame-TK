@@ -35,11 +35,11 @@ public class AntDodo extends ModelTask {
      */
     public interface PropGroupType {
         /** 当前图鉴抽卡券 🎴 */
-        String COLLECT_ANIMAL = "COLLECT_ANIMAL";
+        String COLLECT_ANIMAL = fansirsqi.xposed.sesame.entity.AntDodoPropGroupType.COLLECT_ANIMAL;
         /** 好友卡抽卡券 👥 */
-        String ADD_COLLECT_TO_FRIEND_LIMIT = "ADD_COLLECT_TO_FRIEND_LIMIT";
+        String ADD_COLLECT_TO_FRIEND_LIMIT = fansirsqi.xposed.sesame.entity.AntDodoPropGroupType.ADD_COLLECT_TO_FRIEND_LIMIT;
         /** 万能卡 🃏 */
-        String UNIVERSAL_CARD = "UNIVERSAL_CARD";
+        String UNIVERSAL_CARD = fansirsqi.xposed.sesame.entity.AntDodoPropGroupType.UNIVERSAL_CARD;
     }
 
     static final String TAG = AntDodo.class.getSimpleName();

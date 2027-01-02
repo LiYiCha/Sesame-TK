@@ -1,4 +1,4 @@
-package fansirsqi.xposed.sesame.ui;
+package fansirsqi.xposed.sesame.util;
 import lombok.Data;
 /**
  * 非线程安全的引用包装器。

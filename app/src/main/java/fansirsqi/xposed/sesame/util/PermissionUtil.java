@@ -14,11 +14,9 @@ import android.provider.Settings;
 import androidx.appcompat.app.AppCompatActivity;
 
 import fansirsqi.xposed.sesame.data.General;
-import fansirsqi.xposed.sesame.hook.ApplicationHook;
-import fansirsqi.xposed.sesame.task.antForest.AntForestRpcCall;
 /** 权限工具类，用于检查和请求所需权限。 */
 public class PermissionUtil {
-  private static final String TAG = AntForestRpcCall.class.getSimpleName();
+  private static final String TAG = PermissionUtil.class.getSimpleName();
   private static final int REQUEST_EXTERNAL_STORAGE = 1;
   private static final String[] PERMISSIONS_STORAGE = {"android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"};
   /**

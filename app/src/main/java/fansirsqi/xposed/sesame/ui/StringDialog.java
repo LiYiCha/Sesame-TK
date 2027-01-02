@@ -45,7 +45,7 @@ public class StringDialog {
             return;
         }
         if (modelField != null && "aiModelList".equals(modelField.getCode())) {
-            fansirsqi.xposed.sesame.task.AnswerAI.AnswerAiModelDialog.show(c, modelField);
+            fansirsqi.xposed.sesame.ui.AnswerAiModelDialog.show(c, modelField);
             return;
         }
         AlertDialog editDialog = getEditDialog(c);

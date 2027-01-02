@@ -15,7 +15,7 @@ internal class SesameAlchemyStaminaHelper(private val host: SesameAlchemy) {
     /** 检查背包并使用体力药水 */
     fun useStaminaFromBag(beforeStamina: Int? = null): Boolean {
         try {
-            val itemsRes = AntMemberRpcCall.Zmxy.Alchemy.queryAvailableItems()
+            val itemsRes = MemberNewRpcCall.Zmxy.Alchemy.queryAvailableItems()
             val itemsJo = JSONObject(itemsRes)
             if (itemsJo.optBoolean("success")) {
                 val data = itemsJo.optJSONObject("data") ?: return false
@@ -29,7 +29,7 @@ internal class SesameAlchemyStaminaHelper(private val host: SesameAlchemy) {
                     if (expireTime > 0L && expireTime <= nowMs) continue
                     val itemId = item.optString("itemId")
                     if (itemId.isEmpty()) continue
-                    val useRes = AntMemberRpcCall.Zmxy.Alchemy.useItem(itemId, "BOTTLE")
+                    val useRes = MemberNewRpcCall.Zmxy.Alchemy.useItem(itemId, "BOTTLE")
                     val useJo = JSONObject(useRes)
                     val isSuccess = (useJo.optBoolean("success") || useJo.optString("resultCode") == "SUCCESS" || useJo.optString("resultView") == "成功") &&
                             (useJo.optJSONObject("data")?.optBoolean("success", true) != false)
@@ -70,7 +70,7 @@ internal class SesameAlchemyStaminaHelper(private val host: SesameAlchemy) {
         beforeStamina: Int?
     ): Boolean {
         val afterItemsJo = runCatching {
-            JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryAvailableItems())
+            JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryAvailableItems())
         }.getOrNull() ?: return false
         if (!afterItemsJo.optBoolean("success")) return false
         val afterData = afterItemsJo.optJSONObject("data") ?: return false
@@ -90,7 +90,7 @@ internal class SesameAlchemyStaminaHelper(private val host: SesameAlchemy) {
         }
 
         val homeJo = runCatching {
-            JSONObject(AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome())
+            JSONObject(MemberNewRpcCall.Zmxy.Alchemy.alchemyQueryHome())
         }.getOrNull() ?: return false
         if (!homeJo.optBoolean("success")) return false
         val homeData = homeJo.optJSONObject("data") ?: return false
@@ -186,7 +186,7 @@ internal class SesameAlchemyStaminaHelper(private val host: SesameAlchemy) {
                 return false
             }
 
-            val listRes = AntMemberRpcCall.Zmxy.Alchemy.queryListV3()
+            val listRes = MemberNewRpcCall.Zmxy.Alchemy.queryListV3()
             val listJo = JSONObject(listRes)
             if (!listJo.optBoolean("success")) {
                 Log.error(host.TAG, "queryListV3 失败: $listRes")

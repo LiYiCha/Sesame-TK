@@ -199,23 +199,23 @@ public class MemberNew extends BaseCommTask {
             // 使用数组存储初始化方法，便于维护
             @SuppressWarnings("unchecked")
             Supplier<String>[] initTasks = new Supplier[] {
-                () -> AntMemberRpcCall.PlayConsultFacadeConsult(), // 1. 签到页初始化
-                () -> AntMemberRpcCall.queryMemberInfo(),         // 1.1 查询会员信息
-                () -> AntMemberRpcCall.queryVajraPositionCarouselMessage(), // 2. 轮播消息
-                () -> AntMemberRpcCall.queryVajraPositionCarouselMessageNew(), // 3. 金刚位信息
-                () -> AntMemberRpcCall.commonTransFatigue(), // 4. 疲劳度查询
-                () -> AntMemberRpcCall.queryReSignInCardInfo(), // 5. 补签卡查询
-                () -> AntMemberRpcCall.queryCommonDeliveryInfo(), // 6. 投放配置查询
-                () -> AntMemberRpcCall.batchQueryCommonDeliveryInfo(), // 7. 批量投放配置查询
-                () -> AntMemberRpcCall.querySubscribeInfo(), // 8. 订阅状态查询
-                () -> AntMemberRpcCall.queryGameEntranceInfo(), // 9. 游戏入口查询
-                () -> AntMemberRpcCall.querySimpleIndex(), // 10. 大众会员积分查询
-                () -> AntMemberRpcCall.queryGameTaskList(), // 11. 游戏中心任务列表
-                () -> AntMemberRpcCall.queryMultiActivityDelivery(), // 12. 多活动投放咨询
-                () -> AntMemberRpcCall.queryPointsTravelActivity(), // 13. 积分旅行咨询
-                () -> AntMemberRpcCall.queryPointsJointActivity(), // 14. 积分联运咨询
-                () -> AntMemberRpcCall.querySchoolPayActivity(), // 15. 支付活动咨询
-                () -> AntMemberRpcCall.queryPayActivity() // 16. 支付活动咨询2
+                () -> MemberNewRpcCall.PlayConsultFacadeConsult(), // 1. 签到页初始化
+                () -> MemberNewRpcCall.queryMemberInfo(),         // 1.1 查询会员信息
+                () -> MemberNewRpcCall.queryVajraPositionCarouselMessage(), // 2. 轮播消息
+                () -> MemberNewRpcCall.queryVajraPositionCarouselMessageNew(), // 3. 金刚位信息
+                () -> MemberNewRpcCall.commonTransFatigue(), // 4. 疲劳度查询
+                () -> MemberNewRpcCall.queryReSignInCardInfo(), // 5. 补签卡查询
+                () -> MemberNewRpcCall.queryCommonDeliveryInfo(), // 6. 投放配置查询
+                () -> MemberNewRpcCall.batchQueryCommonDeliveryInfo(), // 7. 批量投放配置查询
+                () -> MemberNewRpcCall.querySubscribeInfo(), // 8. 订阅状态查询
+                () -> MemberNewRpcCall.queryGameEntranceInfo(), // 9. 游戏入口查询
+                () -> MemberNewRpcCall.querySimpleIndex(), // 10. 大众会员积分查询
+                () -> MemberNewRpcCall.queryGameTaskList(), // 11. 游戏中心任务列表
+                () -> MemberNewRpcCall.queryMultiActivityDelivery(), // 12. 多活动投放咨询
+                () -> MemberNewRpcCall.queryPointsTravelActivity(), // 13. 积分旅行咨询
+                () -> MemberNewRpcCall.queryPointsJointActivity(), // 14. 积分联运咨询
+                () -> MemberNewRpcCall.querySchoolPayActivity(), // 15. 支付活动咨询
+                () -> MemberNewRpcCall.queryPayActivity() // 16. 支付活动咨询2
             };
             
             for (Supplier<String> task : initTasks) {
@@ -251,7 +251,7 @@ public class MemberNew extends BaseCommTask {
             boolean signDoneToday = Status.hasFlagToday(CompletedKeyEnum.MemberSignIn.name());
             boolean rewardChecked = Status.hasFlagToday("MemberNew_SignAddRewardChecked");
             if (!signDoneToday || !rewardChecked) {
-                JSONObject response = new JSONObject(AntMemberRpcCall.queryMemberSigninCalendar(!signDoneToday));
+                JSONObject response = new JSONObject(MemberNewRpcCall.queryMemberSigninCalendar(!signDoneToday));
                 if (SUCCESS.equalsIgnoreCase(response.optString("resultCode"))) {
                     if (!signDoneToday) {
                         Log.other(this.displayName + "签到获得✅[" + response.optString("signinPoint") +
@@ -364,7 +364,7 @@ public class MemberNew extends BaseCommTask {
     private void handleGame60sSafe() {
         if (hasError1009 || Status.hasFlagToday(GAME60S_FLAG)) return;
         try {
-            String res = AntMemberRpcCall.externalGameHomePage();
+            String res = MemberNewRpcCall.externalGameHomePage();
             JSONObject response;
             try {
                 response = new JSONObject(res);
@@ -429,7 +429,7 @@ public class MemberNew extends BaseCommTask {
                     }
                 }
                 if (gameSource.isEmpty()) {
-                    gameSource = AntMemberRpcCall.GAME60S_SOURCE;
+                    gameSource = MemberNewRpcCall.GAME60S_SOURCE;
                 }
 
                 TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
@@ -459,7 +459,7 @@ public class MemberNew extends BaseCommTask {
 
                 TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
                 if (Thread.currentThread().isInterrupted()) return;
-                String completeRes = AntMemberRpcCall.externalCompleteBrowseTask(sceneExtInfo);
+                String completeRes = MemberNewRpcCall.externalCompleteBrowseTask(sceneExtInfo);
                 JSONObject completeResponse;
                 try {
                     completeResponse = new JSONObject(completeRes);
@@ -482,7 +482,7 @@ public class MemberNew extends BaseCommTask {
 
             TimeUtil.sleep(RandomUtil.nextInt(1500, 3000));
             if (Thread.currentThread().isInterrupted()) return;
-            String prizeRes = AntMemberRpcCall.externalBatchReceiveTaskPrize();
+            String prizeRes = MemberNewRpcCall.externalBatchReceiveTaskPrize();
             JSONObject prizeResponse;
             try {
                 prizeResponse = new JSONObject(prizeRes);
@@ -518,7 +518,7 @@ public class MemberNew extends BaseCommTask {
      */
     private void billCoinBrowseSafe() {
         try {
-            JSONObject shop = new JSONObject(AntMemberRpcCall.queryBillCoinShop());
+            JSONObject shop = new JSONObject(MemberNewRpcCall.queryBillCoinShop());
             if (!"200".equals(shop.optString("resultCode"))) {
                 Log.error(TAG, "贴贴币目录查询失败: " + shop);
                 return;
@@ -528,7 +528,7 @@ public class MemberNew extends BaseCommTask {
             int pageNo = 1;
             while (pageNo <= 50) {
                 TimeUtil.sleep(RandomUtil.nextInt(2000, 4000));
-                JSONObject resp = new JSONObject(AntMemberRpcCall.queryBillCoinProducts(pageNo));
+                JSONObject resp = new JSONObject(MemberNewRpcCall.queryBillCoinProducts(pageNo));
                 if (!resp.optBoolean("success")) {
                     Log.error(TAG, "贴贴币商品列表查询失败: " + resp);
                     return;
@@ -562,7 +562,7 @@ public class MemberNew extends BaseCommTask {
     private void handleTaskSuccessSafe() {
         if (hasError1009) return;
         try {
-            JSONObject response = new JSONObject(AntMemberRpcCall.queryAccumulateTask());
+            JSONObject response = new JSONObject(MemberNewRpcCall.queryAccumulateTask());
             if (response.optBoolean("success")) {
                 JSONArray availableTaskProcessList = response.optJSONArray("availableTaskProcessList");
                 if (availableTaskProcessList == null || availableTaskProcessList.length() == 0) {
@@ -586,7 +586,7 @@ public class MemberNew extends BaseCommTask {
                                 String awardRelatedOutBizNo = stageProcess.optString("awardRelatedOutBizNo");
                                 int awardPoint = stageProcess.optInt("awardPoint");
                                 
-                                JSONObject result = new JSONObject(AntMemberRpcCall.receivePointAward(taskProcessId, awardRelatedOutBizNo));
+                                JSONObject result = new JSONObject(MemberNewRpcCall.receivePointAward(taskProcessId, awardRelatedOutBizNo));
                                 if (result.optBoolean("success")) {
                                     Log.other(this.displayName + "当前进度[" + currentCount + "/" + targetCount + "]处理阶段奖励");
                                     Log.other(this.displayName + "领取奖励✅+" + awardPoint + "积分");
@@ -630,7 +630,7 @@ public class MemberNew extends BaseCommTask {
         while (retryCount < MAX_RETRY_TIMES && pageNo <= 64) {
             try {
                 TimeUtil.sleep(RandomUtil.nextInt(5000, 7000));
-                JSONObject response = new JSONObject(AntMemberRpcCall.signPageTaskList(pageNo, session));
+                JSONObject response = new JSONObject(MemberNewRpcCall.signPageTaskList(pageNo, session));
                 TimeUtil.sleep(RandomUtil.nextInt(3000, 5000));
 
                 if (response.optBoolean("success")) {
@@ -722,7 +722,7 @@ public class MemberNew extends BaseCommTask {
     public void queryPointCertSafe(int page, int pageSize, boolean isRecursive) {
         if (hasError1009) return;
         try {
-            JSONObject response = new JSONObject(AntMemberRpcCall.queryPointCert(page, pageSize));
+            JSONObject response = new JSONObject(MemberNewRpcCall.queryPointCert(page, pageSize));
             TimeUtil.sleep(RandomUtil.nextInt(3000, 5000));
             
             if (SUCCESS.equalsIgnoreCase(response.optString("resultCode"))) {
@@ -740,7 +740,7 @@ public class MemberNew extends BaseCommTask {
                             
                             TimeUtil.sleep(this.executeIntervalInt);
                             
-                            JSONObject receiveResult = new JSONObject(AntMemberRpcCall.receivePointByUser(certId));
+                            JSONObject receiveResult = new JSONObject(MemberNewRpcCall.receivePointByUser(certId));
                             if (SUCCESS.equalsIgnoreCase(receiveResult.optString("resultCode"))) {
                                 Log.other(this.displayName + "领取奖励✅[" + bizTitle + "]#" + pointAmount + "积分");
                             } else {
@@ -773,7 +773,7 @@ public class MemberNew extends BaseCommTask {
                 return;
             }
             long time = System.currentTimeMillis();
-            JSONObject requestString = new JSONObject(AntMemberRpcCall.signPageTaskList());
+            JSONObject requestString = new JSONObject(MemberNewRpcCall.signPageTaskList());
             if (!requestString.optBoolean("success")) {
                 Status.setFlagToday("memTaskListQueryFacade");
                 Log.error(TAG,"signPageTaskList任务列表出错❌:"+requestString);
@@ -830,7 +830,7 @@ public class MemberNew extends BaseCommTask {
     private void queryAllStatusTaskListSafe(int depth) {
         if (depth >= 3) return;
         try {
-            JSONObject response = new JSONObject(AntMemberRpcCall.queryAllStatusTaskListNew());
+            JSONObject response = new JSONObject(MemberNewRpcCall.queryAllStatusTaskListNew());
             if (response.optBoolean("success")) {
                 // 只有成功返回后，才设置今日已完成标记
                 Status.setFlagToday("queryAllStatusTaskList");
@@ -874,7 +874,7 @@ public class MemberNew extends BaseCommTask {
                 return;
             }
             
-            JSONObject response = new JSONObject(AntMemberRpcCall.signPageTaskList());
+            JSONObject response = new JSONObject(MemberNewRpcCall.signPageTaskList());
             
             if (!response.optBoolean("success")) {
                 Log.error(TAG, "会员任务列表请求失败: " + response);

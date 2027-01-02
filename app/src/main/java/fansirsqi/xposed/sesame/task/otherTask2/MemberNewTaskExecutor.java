@@ -138,7 +138,7 @@ final class MemberNewTaskExecutor {
                     TimeUtil.sleep(RandomUtil.nextInt(16000, 22000));
                 }
 
-                JSONObject response = new JSONObject(AntMemberRpcCall.adTaskFinish(bizId));
+                JSONObject response = new JSONObject(MemberNewRpcCall.adTaskFinish(bizId));
                 
                 host.sleepRandomTime();
                 
@@ -253,7 +253,7 @@ final class MemberNewTaskExecutor {
             if (taskInfo == null) return false;
             
             // 申请任务
-            JSONObject applyResult = new JSONObject(AntMemberRpcCall.applyTask(taskInfo.taskName, taskInfo.taskId));
+            JSONObject applyResult = new JSONObject(MemberNewRpcCall.applyTask(taskInfo.taskName, taskInfo.taskId));
             
             // 检查1009错误
             if (applyResult.optInt("error", 0) == 1009) {
@@ -318,7 +318,7 @@ final class MemberNewTaskExecutor {
             String bizParam = taskInfo.businessId;
             String bizSubType = (taskInfo.businessSubType != null && !taskInfo.businessSubType.isEmpty()) ? taskInfo.businessSubType : "UNLIMITED";
             String bizType = (taskInfo.businessType != null && !taskInfo.businessType.isEmpty()) ? taskInfo.businessType : "BROWSE";
-            JSONObject executeResult = new JSONObject(AntMemberRpcCall.executeTask(bizParam, bizSubType, bizType));
+            JSONObject executeResult = new JSONObject(MemberNewRpcCall.executeTask(bizParam, bizSubType, bizType));
             
             // 检查1009错误
             if (executeResult.optInt("error", 0) == 1009) {
@@ -457,7 +457,7 @@ final class MemberNewTaskExecutor {
                 try {
                     if (host.hasError1009) break;
                     // 申请任务
-                    String applyRes = AntMemberRpcCall.applyTask(taskName, taskId);
+                    String applyRes = MemberNewRpcCall.applyTask(taskName, taskId);
                     if (MemberNewParsers.isResponseError1009(applyRes)) {
                         host.hasError1009 = true;
                         Log.error(host.TAG, "申请游戏任务触发1009错误");
@@ -471,7 +471,7 @@ final class MemberNewTaskExecutor {
                     } else {
                         if (host.hasError1009) break;
                         Log.runtime(host.TAG, "使用applyTask2申请游戏任务");
-                        String applyRes2 = AntMemberRpcCall.applyTask2(taskId);
+                        String applyRes2 = MemberNewRpcCall.applyTask2(taskId);
                         if (MemberNewParsers.isResponseError1009(applyRes2)) {
                             host.hasError1009 = true;
                             Log.error(host.TAG, "申请2游戏任务触发1009错误");
@@ -483,7 +483,7 @@ final class MemberNewTaskExecutor {
 
                     if (host.hasError1009) break;
                     // 执行NGFE更新
-                    String executeRes = AntMemberRpcCall.ngfeUpdate(ngfeKey);
+                    String executeRes = MemberNewRpcCall.ngfeUpdate(ngfeKey);
                     if (MemberNewParsers.isResponseError1009(executeRes)) {
                         host.hasError1009 = true;
                         Log.error(host.TAG, "执行游戏任务触发1009错误");

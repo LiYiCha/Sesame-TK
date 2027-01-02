@@ -49,7 +49,7 @@ final class MemberNewFloatingBallExecutor {
             List<JSONObject> ballObjects = new ArrayList<>();
             Set<String> seenBallKeys = new HashSet<>();
 
-            String queryResponse = fansirsqi.xposed.sesame.task.otherTask2.AntMemberRpcCall.querySignFloatingBall();
+            String queryResponse = MemberNewRpcCall.querySignFloatingBall();
             JSONObject json = (queryResponse != null && !queryResponse.isEmpty())
                     ? new JSONObject(queryResponse) : null;
             if (json != null) {
@@ -208,7 +208,7 @@ final class MemberNewFloatingBallExecutor {
                     int awardNum = currentTaskInfo.optInt("awardNum");
 
                     JSONObject triggerResult = new JSONObject(
-                            fansirsqi.xposed.sesame.task.otherTask2.AntMemberRpcCall.triggerSignFloatingBall(taskBizNo));
+                            MemberNewRpcCall.triggerSignFloatingBall(taskBizNo));
 
                     if (host.checkBoxError1009(triggerResult)) {
                         Log.error(tag, "开宝箱触发1009错误");
@@ -281,7 +281,7 @@ final class MemberNewFloatingBallExecutor {
                         if (applyJo != null && applyJo.optBoolean("success")) {
                             TimeUtil.sleep(RandomUtil.nextInt(16000, 22000));
                             JSONObject finishJo = new JSONObject(
-                                    fansirsqi.xposed.sesame.task.otherTask2.AntMemberRpcCall.adTaskFinish(adBizId));
+                                    MemberNewRpcCall.adTaskFinish(adBizId));
                             if (finishJo.optBoolean("success") || "0".equals(finishJo.optString("errCode"))) {
                                 completedCount++;
                                 Log.other(displayName + "完成✅[宝箱广告" + completedCount + "]#" + awardNum + "积分");
@@ -325,7 +325,7 @@ final class MemberNewFloatingBallExecutor {
                 int waitTime = RandomUtil.nextInt(16000, 31000);
                 TimeUtil.sleep(waitTime);
 
-                String triggerStr = fansirsqi.xposed.sesame.task.otherTask2.AntMemberRpcCall
+                String triggerStr = MemberNewRpcCall
                         .triggerAdTask(taskBizNo, taskType);
                 if (triggerStr == null || triggerStr.trim().isEmpty()) {
                     Log.error(tag, "触发宝箱广告任务返回为空");

@@ -5,8 +5,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.io.File;
 
-import fansirsqi.xposed.sesame.ui.SettingActivity;
-import fansirsqi.xposed.sesame.ui.WebSettingsActivity;
 import fansirsqi.xposed.sesame.util.Files;
 import fansirsqi.xposed.sesame.util.JsonUtil;
 import fansirsqi.xposed.sesame.util.Log;
@@ -101,14 +99,11 @@ public class UIConfig {
     }
 
     @JsonIgnore
-    public Class<?> getTargetActivityClass() {
-        return switch (uiOption) {
-            case UI_OPTION_WEB -> WebSettingsActivity.class;
-            case UI_OPTION_NEW -> SettingActivity.class;
-            default -> {
-                Log.runtime(TAG, "未知的 UI 选项: " + uiOption);
-                yield WebSettingsActivity.class;
-            }
-        };
+    public boolean isWebUiOption() {
+        if (!UI_OPTION_WEB.equals(uiOption) && !UI_OPTION_NEW.equals(uiOption)) {
+            Log.runtime(TAG, "未知的 UI 选项: " + uiOption);
+            return true;
+        }
+        return UI_OPTION_WEB.equals(uiOption);
     }
 }

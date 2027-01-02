@@ -1,8 +1,6 @@
 package fansirsqi.xposed.sesame.data
 
 import com.fasterxml.jackson.databind.JsonMappingException
-import fansirsqi.xposed.sesame.model.Model
-import fansirsqi.xposed.sesame.task.antForest.AntForest
 import fansirsqi.xposed.sesame.util.Files
 import fansirsqi.xposed.sesame.util.JsonUtil
 import fansirsqi.xposed.sesame.util.Log
@@ -344,9 +342,8 @@ class Status {
         }
 
         @JvmStatic
-        fun canDoubleToday(): Boolean {
-            val task = Model.getModel(AntForest::class.java) ?: return false
-            return INSTANCE.doubleTimes < (task.doubleCountLimit?.value ?: 0)
+        fun canDoubleToday(doubleCountLimit: Int): Boolean {
+            return INSTANCE.doubleTimes < doubleCountLimit
         }
 
         @JvmStatic

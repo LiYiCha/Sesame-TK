@@ -1,7 +1,5 @@
 package fansirsqi.xposed.sesame.entity
 
-import fansirsqi.xposed.sesame.task.antDodo.AntDodo
-
 class OtherEntity(id: String, name: String) : MapperEntity() {
     init {
         this.id = id
@@ -36,9 +34,17 @@ object OtherEntityProvider {
 
     @JvmStatic
     fun listPropGroupOptions(): List<OtherEntity> = listOf(
-        OtherEntity(AntDodo.PropGroupType.COLLECT_ANIMAL, "当前图鉴抽卡券 🎴"),
-        OtherEntity(AntDodo.PropGroupType.ADD_COLLECT_TO_FRIEND_LIMIT, "好友卡抽卡券 👥"),
-        OtherEntity(AntDodo.PropGroupType.UNIVERSAL_CARD, "万能卡 🃏")
+        OtherEntity(AntDodoPropGroupType.COLLECT_ANIMAL, "当前图鉴抽卡券 🎴"),
+        OtherEntity(AntDodoPropGroupType.ADD_COLLECT_TO_FRIEND_LIMIT, "好友卡抽卡券 👥"),
+        OtherEntity(AntDodoPropGroupType.UNIVERSAL_CARD, "万能卡 🃏")
     )
 
+}
+/**
+ * 神奇物种道具组常量（下沉到 entity 层，供任务与实体选项共享）。
+ */
+object AntDodoPropGroupType {
+    const val COLLECT_ANIMAL = "COLLECT_ANIMAL"
+    const val ADD_COLLECT_TO_FRIEND_LIMIT = "ADD_COLLECT_TO_FRIEND_LIMIT"
+    const val UNIVERSAL_CARD = "UNIVERSAL_CARD"
 }

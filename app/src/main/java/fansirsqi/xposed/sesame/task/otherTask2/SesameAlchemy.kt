@@ -5,7 +5,7 @@ import fansirsqi.xposed.sesame.hook.RequestManager
 import fansirsqi.xposed.sesame.util.DataStore
 import fansirsqi.xposed.sesame.task.otherTask.GoldBeanPark
 import fansirsqi.xposed.sesame.task.otherTask.OtherTask
-import fansirsqi.xposed.sesame.task.otherTask2.AntMemberRpcCall
+import fansirsqi.xposed.sesame.task.otherTask2.MemberNewRpcCall
 import fansirsqi.xposed.sesame.util.GlobalThreadPools
 import fansirsqi.xposed.sesame.util.GlobalThreadPools.sleepCompat
 import fansirsqi.xposed.sesame.util.Log
@@ -101,7 +101,7 @@ class SesameAlchemy {
     private fun alchemyExecute(){
 
         // ================= Step 1: 自动炼金 (消耗芝麻粒升级) =================
-        val homeRes = AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome()
+        val homeRes = MemberNewRpcCall.Zmxy.Alchemy.alchemyQueryHome()
         val homeJo = JSONObject(homeRes)
         if (homeJo.optBoolean("success")) {
             val data = homeJo.optJSONObject("data")
@@ -136,14 +136,14 @@ class SesameAlchemy {
                 // 循环炼金逻辑
                 while (attemptCount < maxAttempts && !capReached) {
                     sleepCompat(1500)
-                    val alchemyRes = AntMemberRpcCall.Zmxy.Alchemy.alchemyExecute()
+                    val alchemyRes = MemberNewRpcCall.Zmxy.Alchemy.alchemyExecute()
                     val alchemyJo = JSONObject(alchemyRes)
                     attemptCount++
 
                     // 每5轮查一次体力，低于等于70就补充药水保持爆棚
                     if (!staminaRecoveryExhausted && attemptCount % 5 == 0) {
                         try {
-                            val checkJo = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome())
+                            val checkJo = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.alchemyQueryHome())
                             val checkData = checkJo.optJSONObject("data")
                             if (checkJo.optBoolean("success") && checkData != null) {
                                 val curStamina = checkData.optInt("staminaCurrent", 0)
@@ -255,7 +255,7 @@ class SesameAlchemy {
     /** 查询金豆累计状态（null=查询失败） */
     private fun queryGoldenBeanStatus(): JSONObject? {
         return try {
-            val jo = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryGoldenBean())
+            val jo = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryGoldenBean())
             if (jo.optBoolean("success")) jo.optJSONObject("data") else null
         } catch (e: Exception) {
             null
@@ -273,7 +273,7 @@ class SesameAlchemy {
                 val pending = before.optInt("pendingBeans", 0)
                 if (pending > 10) {
                     // 进入金豆页面触发自动领取
-                    AntMemberRpcCall.Zmxy.Alchemy.goldenBeanIndex()
+                    MemberNewRpcCall.Zmxy.Alchemy.goldenBeanIndex()
                     sleepCompat(2000)
 
                     val after = queryGoldenBeanStatus()
@@ -306,20 +306,20 @@ class SesameAlchemy {
     private fun init(){
         try {
             // 初始化任务列表？
-            AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryCheckIn("alchemy")
+            MemberNewRpcCall.Zmxy.Alchemy.alchemyQueryCheckIn("alchemy")
             // 查询饭补
-            AntMemberRpcCall.Zmxy.Alchemy.queryTimeLimitedTask()
+            MemberNewRpcCall.Zmxy.Alchemy.queryTimeLimitedTask()
             sleepCompat(1000)
             // 查询主页
-            AntMemberRpcCall.Zmxy.Alchemy.alchemyQueryHome()
+            MemberNewRpcCall.Zmxy.Alchemy.alchemyQueryHome()
             sleepCompat(1000)
             // queryCreditFeedback
-            AntMemberRpcCall.Zmxy.Alchemy.queryCreditFeedback()
+            MemberNewRpcCall.Zmxy.Alchemy.queryCreditFeedback()
             // 查询上次操作任务
-            AntMemberRpcCall.Zmxy.Alchemy.queryLastOperateTask()
+            MemberNewRpcCall.Zmxy.Alchemy.queryLastOperateTask()
             sleepCompat(1000)
             // queryEntryList
-            AntMemberRpcCall.Zmxy.Alchemy.queryEntryList(version)
+            MemberNewRpcCall.Zmxy.Alchemy.queryEntryList(version)
             sleepCompat(1000)
         }catch (e: Exception){
             Log.error(TAG, "init: $e")
@@ -328,7 +328,7 @@ class SesameAlchemy {
 
     private fun collectTask(){
         try {
-            val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.collectCreditFeedback())
+            val result = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.collectCreditFeedback())
             if (result.optBoolean("success")){
                Log.other("$TAG 一键领取成功")
             }else{
@@ -342,7 +342,7 @@ class SesameAlchemy {
     private fun claimNextDayAward() {
         try {
             if (Status.hasFlagToday("SesameAlchemy_NextDayAward")) return
-            val awardRes = AntMemberRpcCall.Zmxy.Alchemy.claimAward()
+            val awardRes = MemberNewRpcCall.Zmxy.Alchemy.claimAward()
             val jo = JSONObject(awardRes)
             if (jo.optBoolean("success")) {
                 val data = jo.optJSONObject("data")
@@ -381,7 +381,7 @@ class SesameAlchemy {
     /** 开启芝麻炼金宝箱（含“得到更多”任务与二次开箱） */
     private fun openTreasureBox() {
         try {
-            val queryRes = AntMemberRpcCall.Zmxy.Alchemy.queryTreasureBox()
+            val queryRes = MemberNewRpcCall.Zmxy.Alchemy.queryTreasureBox()
             val queryJo = JSONObject(queryRes)
             if (queryJo.optBoolean("success")) {
                 val data = queryJo.optJSONObject("data") ?: return
@@ -389,7 +389,7 @@ class SesameAlchemy {
                 val rewardAmountStr = data.optString("rewardAmount", "0")
                 val rewardAmount = rewardAmountStr.toIntOrNull() ?: data.optInt("rewardAmount", 0)
                 if (hasBox && rewardAmount > 0) {
-                    val openRes = AntMemberRpcCall.Zmxy.Alchemy.openTreasureBox()
+                    val openRes = MemberNewRpcCall.Zmxy.Alchemy.openTreasureBox()
                     val openJo = JSONObject(openRes)
                     if (openJo.optBoolean("success")) {
                         val openData = openJo.optJSONObject("data")
@@ -412,7 +412,7 @@ class SesameAlchemy {
     private fun handleBoxGetMore() {
         try {
             sleepCompat(1500)
-            val listRes = AntMemberRpcCall.Zmxy.Alchemy.queryListV3()
+            val listRes = MemberNewRpcCall.Zmxy.Alchemy.queryListV3()
             val listJo = JSONObject(listRes)
             if (!listJo.optBoolean("success")) return
             val data = listJo.optJSONObject("data") ?: return
@@ -461,14 +461,14 @@ class SesameAlchemy {
 
             if (finishedTask) {
                 sleepCompat(2000)
-                val queryRes = AntMemberRpcCall.Zmxy.Alchemy.queryTreasureBox()
+                val queryRes = MemberNewRpcCall.Zmxy.Alchemy.queryTreasureBox()
                 val queryJo = JSONObject(queryRes)
                 if (queryJo.optBoolean("success")) {
                     val boxData = queryJo.optJSONObject("data") ?: return
                     val rewardAmountStr = boxData.optString("rewardAmount", "0")
                     val rewardAmount = rewardAmountStr.toIntOrNull() ?: boxData.optInt("rewardAmount", 0)
                     if (rewardAmount > 0) {
-                        val openRes = AntMemberRpcCall.Zmxy.Alchemy.openTreasureBox()
+                        val openRes = MemberNewRpcCall.Zmxy.Alchemy.openTreasureBox()
                         val openJo = JSONObject(openRes)
                         if (openJo.optBoolean("success")) {
                             val got = openJo.optJSONObject("data")?.optInt("rewardAmount", rewardAmount) ?: rewardAmount
@@ -487,11 +487,11 @@ class SesameAlchemy {
     /** 一键收取炼金反馈芝麻粒 */
     private fun collectAlchemyCredit() {
         try {
-            val queryRes = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryCreditFeedback())
+            val queryRes = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryCreditFeedback())
             if (!queryRes.optBoolean("success")) return
             val vos = queryRes.optJSONArray("creditFeedbackVOS")
             if (vos == null || vos.length() == 0) return
-            val collectRes = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.collectCreditFeedback())
+            val collectRes = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.collectCreditFeedback())
             if (collectRes.optBoolean("success")) {
                 val totalPoints = collectRes.optJSONObject("data")?.optInt("totalPoints", 0) ?: 0
                 Log.other("$TAG 一键收取芝麻粒 $totalPoints 粒 (共 ${vos.length()} 项)")
@@ -503,7 +503,7 @@ class SesameAlchemy {
 
     private fun queryCollectTask(){
         try {
-            val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryCreditFeedback())
+            val result = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryCreditFeedback())
             if (result.optBoolean("success")){
                 val creditFeedbackVOS = result.optJSONArray("creditFeedbackVOS")
                 if (creditFeedbackVOS != null && creditFeedbackVOS.length() > 0) {
@@ -524,7 +524,7 @@ class SesameAlchemy {
             }
             // 动态获取今日日期，格式为 yyyyMMdd
             val today = TimeUtil.getDateStr2().replace("-", "")
-            val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.completeCheckInTask(today, "alchemy"))
+            val result = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.completeCheckInTask(today, "alchemy"))
             if (result.optBoolean("success")){
                 val data = result.getJSONObject("data")
                 val zmlNum = data.optInt("zmlNum")
@@ -543,7 +543,7 @@ class SesameAlchemy {
             if (Status.hasFlagToday("SesameAlchemy_SignIn")){
                 return
             }
-            val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryEntryList(version))
+            val result = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryEntryList(version))
             if (result.optBoolean("success")){
                 val data = result.getJSONObject("data")
                 val entryList = data.getJSONArray("entryList")
@@ -567,7 +567,7 @@ class SesameAlchemy {
     /** 生活记录确认回查：主源 queryLastOperateTask 未确认时，退任务列表按 templateId+recordId+finishFlag 兜底 */
     private fun confirmLifeRecord(templateId: String, recordId: String): Boolean {
         try {
-            val last = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryLastOperateTask())
+            val last = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryLastOperateTask())
             val vo = last.optJSONObject("data")?.optJSONObject("lastOperateTaskVO")
             if (vo != null && vo.optString("templateId") == templateId &&
                 vo.optString("recordId") == recordId && vo.optBoolean("finishFlag")
@@ -578,7 +578,7 @@ class SesameAlchemy {
             Log.error(TAG, "生活记录回查异常: $e")
         }
         try {
-            val list = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryListV3())
+            val list = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryListV3())
             val data = list.optJSONObject("data")
             val matched = listOf("toCompleteVOS", "waitJoinTaskVOS", "waitCompleteTaskVOS").any { key ->
                 val arr = data?.optJSONArray(key) ?: return@any false
@@ -611,7 +611,7 @@ class SesameAlchemy {
                 hasNewTasks = false
                 loopCount++
 
-                val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.queryListV3())
+                val result = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.queryListV3())
                 if (result.optBoolean("success")){
                     val data = result.getJSONObject("data")
                     // 多任务源：toCompleteVOS + waitJoinTaskVOS + waitCompleteTaskVOS
@@ -749,7 +749,7 @@ class SesameAlchemy {
     internal fun joinActivity(templateId: String, title: String = ""): String{
         var recordId = ""
         try {
-            val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.joinActivity(templateId))
+            val result = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.joinActivity(templateId))
 
             if (result.optBoolean("success")){
                 val data = result.getJSONObject("data")
@@ -775,9 +775,9 @@ class SesameAlchemy {
     internal fun feedbackTask(templateId: String, changeRewardType: String? = null){
         try {
             val resultStr = if (changeRewardType != null) {
-                AntMemberRpcCall.Zmxy.Alchemy.taskFeedback(templateId, changeRewardType)
+                MemberNewRpcCall.Zmxy.Alchemy.taskFeedback(templateId, changeRewardType)
             } else {
-                AntMemberRpcCall.Zmxy.Alchemy.taskFeedback(templateId)
+                MemberNewRpcCall.Zmxy.Alchemy.taskFeedback(templateId)
             }
             val result = JSONObject(resultStr)
             if (result.optBoolean("success")){
@@ -792,7 +792,7 @@ class SesameAlchemy {
     // 完成任务
     internal fun pushActivity(recordId: String, title: String): Pair<Boolean, String> {
         try {
-            val result = JSONObject(AntMemberRpcCall.Zmxy.Alchemy.pushActivity(recordId))
+            val result = JSONObject(MemberNewRpcCall.Zmxy.Alchemy.pushActivity(recordId))
             if (result.optBoolean("success")){
                 Log.other("$TAG 完成[$title]")
                 return Pair(true, "")

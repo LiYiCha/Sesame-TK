@@ -246,7 +246,7 @@ public class SettingActivity extends BaseActivity {
             case 5: // 切换到新 UI
                 UIConfig.INSTANCE.setUiOption(UI_OPTION_WEB);
                 if (UIConfig.save()) {
-                    Intent intent = new Intent(this, UIConfig.INSTANCE.getTargetActivityClass());
+                    Intent intent = new Intent(this, UIConfigNavigator.getTargetActivityClass());
                     intent.putExtra("userId", this.userId);
                     intent.putExtra("userName", this.userName);
                     finish();

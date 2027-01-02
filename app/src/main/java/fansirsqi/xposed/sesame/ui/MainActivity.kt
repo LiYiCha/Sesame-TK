@@ -392,7 +392,7 @@ class MainActivity : BaseActivity() {
 
     private fun goSettingActivity(index: Int) {
             val userEntity = userEntityArray[index]
-            val targetActivity = UIConfig.INSTANCE.targetActivityClass
+            val targetActivity = UIConfigNavigator.getTargetActivityClass()
             val intent = Intent(this, targetActivity)
             if (userEntity != null) {
                 intent.putExtra("userId", userEntity.userId)

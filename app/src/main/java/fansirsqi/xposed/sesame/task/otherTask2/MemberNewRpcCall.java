@@ -9,7 +9,7 @@ import fansirsqi.xposed.sesame.hook.RequestManager;
 import fansirsqi.xposed.sesame.util.RandomUtil;
 import java.util.UUID;
 
-public class AntMemberRpcCall {
+public class MemberNewRpcCall {
     public static String executeTask(String bizParam, String bizSubType, String bizType) {
         return executeTask(bizParam, bizSubType, bizType, null);
     }
