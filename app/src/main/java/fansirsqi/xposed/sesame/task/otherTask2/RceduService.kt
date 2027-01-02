@@ -27,10 +27,10 @@ class RceduService {
         val result = CommonRequest().dailyTaskQuery()
         try {
             if (result.optBoolean("success")){
-                val result = result.optJSONObject("result")
-                val dailyTasks = result.optJSONArray("dailyTasks")
+                val inner = result.optJSONObject("result")
+                val dailyTasks = inner?.optJSONArray("dailyTasks") ?: return
                 for (i in 0 until dailyTasks.length()) {
-                    val task = dailyTasks.optJSONObject(i)
+                    val task = dailyTasks.optJSONObject(i) ?: continue
                     val code = task.optString("code")
                     val status = task.optString("status")
                     if(!status.equals("RECEIVED")){

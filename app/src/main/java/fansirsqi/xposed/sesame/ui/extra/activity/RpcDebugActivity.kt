@@ -39,6 +39,7 @@ import java.util.regex.Pattern
  */
 class RpcDebugActivity : AppCompatActivity() {
     companion object {
+        private val NESTED_JSON_PATTERN: Pattern = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"(\\{.*?\\})\"")
         private const val ACTION_RPC_TEST = "com.eg.android.AlipayGphone.sesame.rpctest"
         private const val ACTION_RPC_RESPONSE = "com.eg.android.AlipayGphone.sesame.rpcresponse"
         const val EXTRA_FILL_TITLE = "extra_fill_title"
@@ -205,12 +206,11 @@ class RpcDebugActivity : AppCompatActivity() {
 
     private fun repairJson(s: String): String {
         try {
-            val pattern = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"(\\{.*?\\})\"")
-            val matcher = pattern.matcher(s)
+            val matcher = NESTED_JSON_PATTERN.matcher(s)
             val sb = StringBuffer()
             while (matcher.find()) {
-                val key = matcher.group(1)
-                val inner = matcher.group(2)
+                val key = matcher.group(1) ?: continue
+                val inner = matcher.group(2) ?: continue
                 val innerUnescaped = inner.replace("\\\"", "\"")
                 val innerEscaped = innerUnescaped.replace("\"", "\\\"")
                 matcher.appendReplacement(sb, Matcher.quoteReplacement("\"$key\":\"$innerEscaped\""))

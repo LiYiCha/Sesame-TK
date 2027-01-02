@@ -86,7 +86,7 @@ internal object AntFarmQuestionTask {
             if (!cacheHit) {
                 Log.runtime(TAG, "缓存未命中，尝试使用AI答题：$title")
                 answer = AnswerAI.getAnswer(title, JsonUtil.jsonArrayToList(labels), "farm")
-                if (answer == null || answer.isEmpty()) {
+                if (answer.isEmpty()) {
                     answer = labels.getString(0) // 默认选择第一个选项
                 }
             }

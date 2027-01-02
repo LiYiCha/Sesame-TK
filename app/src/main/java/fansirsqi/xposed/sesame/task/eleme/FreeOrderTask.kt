@@ -58,7 +58,7 @@ object FreeOrderTask {
                 return
             }
 
-            Thread.sleep(RandomUtil.nextGaussianLong(400, 800))
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(400, 800))
             val mainPageResp = LuckyStarRpcCall.queryEtmdHomepage(cookie, modules = "[\"mainPage\"]")
             val etmdHomeData = mainPageResp?.optJSONObject("data") ?: mainPageResp
             val mainPageData = etmdHomeData?.optJSONObject("mainPage")?.optJSONObject("data")
@@ -115,7 +115,7 @@ object FreeOrderTask {
                 return
             }
 
-            Thread.sleep(RandomUtil.nextGaussianLong(400, 800))
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(400, 800))
             val signRes = LuckyStarRpcCall.recordEtmdSignIn(cookie, copyId)
             when {
                 signRes.isSuccess -> {
@@ -146,7 +146,7 @@ object FreeOrderTask {
         var maxDraws = 10
         while (count > 0 && maxDraws > 0) {
             maxDraws--
-            Thread.sleep(RandomUtil.nextGaussianLong(900, 1500))
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(900, 1500))
             val drawRes = LuckyStarRpcCall.drawEtmdIcon(cookie, unionParams = unionParams)
             val dataObj = (drawRes.data?.optJSONObject("data") ?: drawRes.data)
                 ?: (drawRes.rawJson?.optJSONObject("data")?.let { it.optJSONObject("data") ?: it })

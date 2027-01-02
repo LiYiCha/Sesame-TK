@@ -95,8 +95,8 @@ class RpcEntity @JvmOverloads constructor(
             val matcher = NESTED_JSON_PATTERN.matcher(s)
             val sb = StringBuffer()
             while (matcher.find()) {
-                val key = matcher.group(1)
-                val inner = matcher.group(2)
+                val key = matcher.group(1) ?: continue
+                val inner = matcher.group(2) ?: continue
                 val innerUnescaped = inner.replace("\\\"", "\"")
                 val innerEscaped = innerUnescaped.replace("\"", "\\\"")
                 matcher.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement("\"$key\":\"$innerEscaped\""))

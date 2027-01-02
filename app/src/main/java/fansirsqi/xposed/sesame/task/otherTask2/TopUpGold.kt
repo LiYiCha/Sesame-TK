@@ -65,7 +65,7 @@ class TopUpGold {
                         Status.setFlagToday("topUpGold_signed_in")
                     }
                 }
-                Thread.sleep(RandomUtil.nextGaussianLong(1500, 3000))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(1500, 3000))
             }
 
             val processedTasks = mutableSetOf<String>()
@@ -134,7 +134,7 @@ class TopUpGold {
                 }
 
                 val sleepSeconds = maxOf(taskBrowseTime, 5)
-                Thread.sleep(sleepSeconds * 1000L)
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(sleepSeconds * 1000L)
 
                 val completeSuccess = queryTaskStatus(token, userId, taskId, taskRecordId)
                 if (completeSuccess) {
@@ -149,9 +149,9 @@ class TopUpGold {
                 if (completedCount > 0 && completedCount % 3 == 0) {
                     val longSleep = RandomUtil.nextGaussianLong(10000, 15000)
                     Log.other(TAG, "☕ 已完成 $completedCount 个任务，随机休眠 ${longSleep / 1000} 秒...")
-                    Thread.sleep(longSleep)
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(longSleep)
                 } else {
-                    Thread.sleep(RandomUtil.nextGaussianLong(3000, 4500))
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(3000, 4500))
                 }
             }
 
@@ -255,7 +255,7 @@ class TopUpGold {
                 .build()
 
             client.newCall(syncRequest).execute().close()
-            Thread.sleep(1000)
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(1000)
 
             // 2. UI Info
             val uiUrl = "https://gdbizweb.alipay-eco.com/gdbizweb/ui/info?channelSource=self&token=$token&version=3"

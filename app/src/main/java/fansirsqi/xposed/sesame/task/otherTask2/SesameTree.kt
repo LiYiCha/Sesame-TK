@@ -133,7 +133,7 @@ class SesameTree {
                 if (taskId.isEmpty()) {
                     taskId = task.optString("taskId") ?: ""
                 }
-                if (taskId.isEmpty()||taskId==null) {
+                if (taskId.isEmpty()) {
                     continue
                 }
                 val taskProcessStatus = task.optString("taskProcessStatus")
@@ -507,7 +507,7 @@ class SesameTree {
                 }
 
                 val extInfo = treeInfo.optJSONObject("extInfo")
-                val zhimaTreeHomePageQueryResult = extInfo.optJSONObject("zhimaTreeHomePageQueryResult")
+                val zhimaTreeHomePageQueryResult = extInfo?.optJSONObject("zhimaTreeHomePageQueryResult")
                     ?: throw IllegalStateException("zhimaTreeHomePageQueryResult is null")
 
                 // 检查净化值是否足够
@@ -584,7 +584,7 @@ class SesameTree {
             val treeInfo = CommonRequest().sesameTreeInfo()
             if (treeInfo.optBoolean("success")) {
                 val extInfo = treeInfo.optJSONObject("extInfo")
-                val zhimaTreeHomePageQueryResult = extInfo.optJSONObject("zhimaTreeHomePageQueryResult")
+                val zhimaTreeHomePageQueryResult = extInfo?.optJSONObject("zhimaTreeHomePageQueryResult")
 
                 if (zhimaTreeHomePageQueryResult != null) {
                     // 获取所需字段

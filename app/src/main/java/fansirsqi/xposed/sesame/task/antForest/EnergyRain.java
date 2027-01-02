@@ -46,7 +46,7 @@ public class EnergyRain {
     static void energyRain() {
         try {
             JSONObject joEnergyRainHome = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
-            Thread.sleep(300);
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(300);
             if (ResChecker.checkRes(TAG + "查询森林能量雨主页失败:", joEnergyRainHome)) {
                 if (joEnergyRainHome.getBoolean("canPlayToday")) {
                     startEnergyRain();
@@ -54,7 +54,7 @@ public class EnergyRain {
                 if (joEnergyRainHome.getBoolean("canGrantStatus")) {
                     Log.runtime(TAG,"有送能量雨的机会");
                     JSONObject joEnergyRainCanGrantList = new JSONObject(AntForestRpcCall.queryEnergyRainCanGrantList());
-                    Thread.sleep(300);
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(300);
                     JSONArray grantInfos = joEnergyRainCanGrantList.getJSONArray("grantInfos");
                     Set<String> set = giveEnergyRainList.getValue();
                     String uid;
@@ -84,7 +84,7 @@ public class EnergyRain {
                     }
                 }
             }
-            Thread.sleep(300);
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(300);
             joEnergyRainHome = new JSONObject(AntForestRpcCall.queryEnergyRainHome());
             if (ResChecker.checkRes(TAG + "查询森林能量雨主页失败:", joEnergyRainHome) && joEnergyRainHome.getBoolean("canPlayToday")) {
                 startEnergyRain();

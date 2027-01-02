@@ -60,7 +60,7 @@ object baoguo {
     private fun executeTaskFlow() {
         // 1. 每日签到
         signIn()
-        Thread.sleep(RandomUtil.nextLong(1500, 2500))
+        fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextLong(1500, 2500))
 
         var hasDoneAnyTask = false
 
@@ -124,7 +124,7 @@ object baoguo {
                             continue
                         }
                         // 报名成功后等待拟真间隔
-                        Thread.sleep(RandomUtil.nextLong(2000, 3500))
+                        fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextLong(2000, 3500))
                     }
 
                     // Step B: 若为小游戏类任务，上报小游戏浏览/游玩时长
@@ -140,7 +140,7 @@ object baoguo {
                         } catch (e: Throwable) {
                             Log.error(TAG, "包裹游历📦上报游戏时长失败: $e")
                         }
-                        Thread.sleep(RandomUtil.nextLong(2500, 4000))
+                        fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextLong(2500, 4000))
                     }
 
                     // Step C: EVENT_TRIGGER 任务由事件驱动（如小游戏时长上报），不可调用 promoprod send（必报 10000005）
@@ -164,7 +164,7 @@ object baoguo {
                         TaskBlacklist.autoAddToBlacklist(taskId, title, errorCode, errorMsg)
                     }
 
-                    Thread.sleep(RandomUtil.nextLong(2500, 4500))
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextLong(2500, 4500))
                 }
             } catch (e: Exception) {
                 Log.error(TAG, "处理任务中心[$tci]异常: ${e.message}")
@@ -173,7 +173,7 @@ object baoguo {
 
         // 3. 棋盘游历（投骰子）
         handleBoardRoll()
-        Thread.sleep(RandomUtil.nextLong(1500, 2500))
+        fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextLong(1500, 2500))
 
         // 4. 一键领取包裹地图所有奖励
         val rewardRes = if (hasDoneAnyTask) {
@@ -220,7 +220,7 @@ object baoguo {
                         break
                     }
                 }
-                Thread.sleep(RandomUtil.nextLong(2000, 3500))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextLong(2000, 3500))
             }
         } catch (e: Exception) {
             Log.error(TAG, "棋盘掷骰子异常: ${e.message}")

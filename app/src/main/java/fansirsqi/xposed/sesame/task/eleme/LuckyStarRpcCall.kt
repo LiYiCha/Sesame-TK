@@ -1048,7 +1048,7 @@ object LuckyStarRpcCall {
                         skipped405++
                     }
                 }
-                Thread.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(3000, 5000))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(3000, 5000))
                 continue
             }
 
@@ -1083,7 +1083,7 @@ object LuckyStarRpcCall {
                         val is417 = r.errorCode == "417" || r.errorMsg.contains("417")
                         if (is417 && scenceCode.isNotEmpty() && curBizScene != scenceCode) {
                             curBizScene = scenceCode
-                            Thread.sleep(2000)
+                            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(2000)
                             continue
                         }
                         val errDetail = if (!r.isSuccess) "${r.errorCode}::${r.errorMsg}" else lastTriggerRaw.take(240)
@@ -1092,7 +1092,7 @@ object LuckyStarRpcCall {
                     }
                     done = true
                     step++
-                    Thread.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(2200, 3500))
+                    fansirsqi.xposed.sesame.util.ThreadUtil.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(2200, 3500))
                 }
                 if (done) {
                     actedCount++
@@ -1103,7 +1103,7 @@ object LuckyStarRpcCall {
         }
 
         // 等待服务端异步落库后重查
-        Thread.sleep(2500)
+        fansirsqi.xposed.sesame.util.ThreadUtil.sleep(2500)
 
         val secondResp = queryTaskList(cookie, collectionId = collectionId, bizScene = bizScene)
         val freshList = extractTaskArray(secondResp) ?: list
@@ -1187,7 +1187,7 @@ object LuckyStarRpcCall {
                         }
                     }
                 }
-                Thread.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(2200, 3100))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(fansirsqi.xposed.sesame.util.RandomUtil.nextGaussianLong(2200, 3100))
             }
         }
 

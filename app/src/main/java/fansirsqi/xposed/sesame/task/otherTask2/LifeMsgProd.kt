@@ -521,8 +521,8 @@ class LifeMsgProd {
     fun doPrize(mainTitle:String):Boolean{
         val prize = CommonRequest().lifeMsgProdBuildingReward(accessId)
         val components = prize.optJSONObject("components")
-        val data = components.optJSONObject("independent_component_luckdraw_02378770_industry_luckdraw_action")
-        if(data.optBoolean("isSuccess")){
+        val data = components?.optJSONObject("independent_component_luckdraw_02378770_industry_luckdraw_action")
+        if (data?.optBoolean("isSuccess") == true) {
             Log.other(TAG, "领取[$mainTitle]建筑奖励成功")
             return true
         }else{

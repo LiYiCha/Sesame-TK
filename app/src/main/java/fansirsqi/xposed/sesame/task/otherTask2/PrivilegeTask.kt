@@ -301,7 +301,7 @@ class PrivilegeTask {
                             return
                         }
                         // 回查确认
-                        Thread.sleep(800)
+                        fansirsqi.xposed.sesame.util.ThreadUtil.sleep(800)
                         confirmCheckInAfterAction()
                     }
                     "DO_TASK" -> {
@@ -368,7 +368,7 @@ class PrivilegeTask {
             try {
                 // 领取前咨询（真实流程为 prize.trigger 的前置步骤）
                 CommonRequest().consultTrialPrize()
-                Thread.sleep(1500)
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(1500)
 
                 // 1. 查询触发前
                 queryTrialAwards(month = false)
@@ -386,7 +386,7 @@ class PrivilegeTask {
                     val id = results?.optJSONObject(i)?.optString("sendOrderId").orEmpty()
                     if (id.isNotBlank()) sendOrderIds.put(id)
                 }
-                Thread.sleep(1500)
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(1500)
 
                 // 3. 回查确认
                 val afterDaily = queryTrialAwards(month = false)
@@ -476,7 +476,7 @@ class PrivilegeTask {
                                 val desc = r.optString("resultMessage", r.optString("resultDesc", ""))
                                 if (desc.isNotEmpty()) Log.error(TAG, "月权益领取失败: $desc")
                             }
-                            Thread.sleep(500)
+                            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(500)
                         }
                     }
                 }

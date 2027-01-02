@@ -161,7 +161,7 @@ object ElemeGashaponTask {
                         subRemaining--
                         runsLeft--
                         if (subRemaining > 0) {
-                            Thread.sleep(RandomUtil.nextGaussianLong(800, 1400))
+                            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(800, 1400))
                         }
                     }
                 }
@@ -176,7 +176,7 @@ object ElemeGashaponTask {
             var lotteryBlocked = false
 
             while (ticketBalance >= LOTTERY_COST && draws < MAX_LOTTERY_DRAWS_PER_RUN && !Thread.currentThread().isInterrupted) {
-                Thread.sleep(RandomUtil.nextGaussianLong(900, 1500))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(900, 1500))
                 val lotteryRes = callLottery(session)
                 if (!lotteryRes.ok) {
                     lotteryBlocked = true
@@ -289,7 +289,7 @@ object ElemeGashaponTask {
                     rewardTotal += gain
                     Log.other("饿了么", "$label · 领奖 $title 抽奖机会 ×$gain")
                 }
-                Thread.sleep(RandomUtil.nextGaussianLong(800, 1400))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(800, 1400))
             }
             refreshSingleTask(cookie, missionDefId, collectionId, queryBizScene)?.let { currentTask = it }
         }
@@ -333,7 +333,7 @@ object ElemeGashaponTask {
                 break
             }
 
-            Thread.sleep(RandomUtil.nextGaussianLong(500, 900))
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(500, 900))
             val finishRes = callFinishExternalTask(session)
             if (!finishRes.ok) {
                 Log.other("饿了么", "$label ❌ [$title] 通知外部任务完成失败: ${formatMtopError(finishRes)}")
@@ -349,7 +349,7 @@ object ElemeGashaponTask {
             Log.other("饿了么", "$label · 打点 $title（外部联动第 $round 阶段完成）")
 
             // 等待饿了么服务端异步落库后刷新状态并即时领奖，解锁下一阶段 token
-            Thread.sleep(RandomUtil.nextGaussianLong(1800, 2600))
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(1800, 2600))
             val afterTask = refreshSingleTask(cookie, missionDefId, collectionId, queryBizScene) ?: continue
             currentTask = afterTask
 
@@ -386,7 +386,7 @@ object ElemeGashaponTask {
                         Log.other("饿了么", "$label ❌ 领奖失败 $title: ${prizeRes.errorCode}::${prizeRes.errorMsg}")
                     }
                 }
-                Thread.sleep(RandomUtil.nextGaussianLong(1200, 1800))
+                fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(1200, 1800))
             }
         }
 
@@ -619,7 +619,7 @@ object ElemeGashaponTask {
 
         for (step in 1..maxClicks) {
             if (Thread.currentThread().isInterrupted) break
-            Thread.sleep(RandomUtil.nextGaussianLong(1400, 2200))
+            fansirsqi.xposed.sesame.util.ThreadUtil.sleep(RandomUtil.nextGaussianLong(1400, 2200))
 
             if (feedsEnabled) {
                 val rewardRes = callFeedsRewardV2(session, feedsUuid, step)

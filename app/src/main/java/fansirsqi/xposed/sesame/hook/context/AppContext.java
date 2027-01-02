@@ -22,7 +22,6 @@ public class AppContext {
 
     private static ClassLoader classLoader = null;
 
-    @Getter
     @SuppressLint("StaticFieldLeak")
     private static Context context = null;
 
